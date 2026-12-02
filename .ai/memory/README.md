@@ -1,0 +1,12 @@
+# FORELUME Development Memory
+
+Each meaningful session record is immutable and is named `memory-YYYY-MM-DD-HH-mm-ss.md` in UTC. Create it with `npm run memory:create`, complete the substantive sections, then run `npm run memory:validate` and `npm run context:index`.
+
+Do not record secrets, connection strings, account identifiers, private raw data, or routine noise. Existing historical/decision documents in this folder are retained; only files matching the timestamped naming convention are session records.
+
+## Memory index
+
+<!-- MEMORY_INDEX:START -->
+- [memory-2026-12-02-14-11-06.md](memory-2026-12-02-14-11-06.md) — FORELUME recovery and portable context implementation (documentation)
+- [memory-2026-12-02-14-18-30.md](memory-2026-12-02-14-18-30.md) — Memory validation correction and Vite startup investigation (maintenance)
+<!-- MEMORY_INDEX:END -->

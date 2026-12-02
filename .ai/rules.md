@@ -1,0 +1,12 @@
+# FORELUME repository rules
+
+- Runtime code is plain JavaScript with ES modules; do not introduce a build step for Vercel API files.
+- Keep core ingest logic in `lib/`; wrappers in `lambda/` and `scripts/` must stay thin.
+- Save raw responses before parsing when `RAW_STORE` is enabled.
+- Preserve forecast point-in-time semantics: `valid_utc` must be after `as_of_utc`; do not score with later information.
+- Use `getPool("writer")`, `getPool("reader")`, or `getPool("admin")` for their intended database boundary.
+- Whitelist database column names; bind values through PostgreSQL parameters.
+- Keep code paths idempotent where a source wrapper can be replayed.
+- Do not claim database, AWS, Neon, Vercel, alarm, or recovery success without running the account-specific operation.
+- Add a focused test for reusable logic when practical. Run `npm run test` and a relevant build after application changes.
+- Document durable architecture changes in `ai-context.md` and `.ai/memory/architecture.md`.
