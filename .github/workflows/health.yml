@@ -1,0 +1,16 @@
+name: health-check
+
+on:
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Is the data fresh?
+        run: |
+          out=$(curl -fsS "${{ secrets.SITE_URL }}/api/health")
+          echo "$out"
+          echo "$out" | grep -q '"status":"fresh"'
