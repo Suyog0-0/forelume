@@ -1,0 +1,35 @@
+name: ingest
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: metar or forecast
+        default: metar
+        type: choice
+        options: [metar, forecast]
+  # Enable only if EventBridge or Lambda is unavailable.
+  # schedule:
+  #   - cron: "10,40 * * *"
+  #   - cron: "17 */3 * * *"
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Run the pipeline
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          RAW_STORE: db
+        run: |
+          MODE="${{ github.event.inputs.mode }}"
+          if [ -z "$MODE" ]; then
+            if [ "${{ github.event.schedule }}" = "17 */3 * * *" ]; then MODE=forecast; else MODE=metar; fi
+          fi
+          node scripts/run-ingest.js "$MODE"

@@ -1,0 +1,42 @@
+{
+  "name": "forelume",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Forecasts, illuminated by reality.",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "api": "node --env-file=.env scripts/dev-api.js",
+    "migrate": "node --env-file=.env scripts/migrate.js",
+    "seed": "node --env-file=.env scripts/seed.js",
+    "ingest": "node --env-file=.env scripts/run-ingest.js",
+    "check": "node scripts/check-sources.js",
+    "test": "node --test",
+    "build:lambda": "esbuild lambda/ingest.js --bundle --platform=node --target=node20 --format=cjs --external:@aws-sdk/* --external:pg-native --outfile=dist-lambda/index.js",
+    "memory:create": "node scripts/memory/create-memory.js",
+    "memory:list": "node scripts/memory/list-memory.js",
+    "memory:validate": "node scripts/memory/validate-memory.js",
+    "memory:search": "node scripts/memory/search-memory.js",
+    "memory:summary": "node scripts/memory/generate-summary.js",
+    "memory:conflicts": "node scripts/memory/detect-conflicts.js",
+    "context:index": "node scripts/ai-context/update-context-index.js",
+    "context:validate": "node scripts/ai-context/validate-context.js",
+    "context:decisions": "node scripts/ai-context/check-decisions.js"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.940.0",
+    "express": "^5.2.1",
+    "pg": "^8.16.3",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "recharts": "^3.5.1"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^5.1.1",
+    "esbuild": "^0.27.0",
+    "rollup": "npm:@rollup/wasm-node@4.69.3",
+    "vite": "^7.2.2"
+  }
+}
