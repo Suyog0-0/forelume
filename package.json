@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Forecasts, illuminated by reality.",
   "scripts": {
-    "dev": "vite",
+    "dev": "node scripts/dev.js",
     "build": "vite build",
     "preview": "vite preview",
     "api": "node --env-file=.env scripts/dev-api.js",

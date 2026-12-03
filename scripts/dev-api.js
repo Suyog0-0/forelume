@@ -12,4 +12,5 @@ app.get("/api/compare", compare);
 app.get("/api/scoreboard", scoreboard);
 app.get("/api/ops", ops);
 
-app.listen(5000, () => console.log("FORELUME API listening at http://localhost:5000"));
+const port = Number(process.env.API_PORT || 5000);
+app.listen(port, () => console.log(`FORELUME API listening at http://localhost:${port}`));
