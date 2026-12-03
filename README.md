@@ -169,6 +169,7 @@ node --env-file=.env.neon scripts/dev-api.js
 | `DATABASE_URL` | Yes for pipeline/API | Pooled PostgreSQL URL used by writers and by default readers. |
 | `DATABASE_URL_DIRECT` | Yes for migration/recovery tools | Direct PostgreSQL URL; local development can reuse `DATABASE_URL`. |
 | `DATABASE_URL_READONLY` | Recommended in deployment | Optional least-privilege URL used by API readers. |
+| `API_PORT` | No | Local Express API port; defaults to `5000` and is set to `5001` locally to avoid macOS AirPlay port conflicts. |
 | `RAW_STORE` | Yes | `s3`, `db`, or `none`; use `db` locally and `s3` on Lambda. |
 | `RAW_BUCKET` | When `RAW_STORE=s3` | Private S3 bucket for raw wrapper JSON. |
 | `AWC_BASE` | No | Configurable NOAA AWC API base; defaults to `https://aviationweather.gov/api/data`. |

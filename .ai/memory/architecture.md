@@ -19,3 +19,7 @@ Pipeline code uses the writer pool. Dashboard API code uses a reader pool and ca
 ## UTC storage, Nepal display
 
 All database values and schedule expressions stay in UTC. The React dashboard uses `Asia/Kathmandu` at display time only, avoiding mixed-zone storage errors.
+
+## Hosted PostgreSQL connection boundaries
+
+Neon uses a direct connection for migrations and administrative scripts and a pooled connection for the local API and deployed read API. The local `.env.neon` file may contain these account credentials, but credentials must never be copied into tracked context, examples, frontend variables, or deployment documentation. Vercel receives only the required server-side database variables through its environment settings.

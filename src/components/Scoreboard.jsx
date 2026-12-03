@@ -21,30 +21,35 @@ export default function Scoreboard() {
   const cell = (bucket, model) => rows.find((row) => row.lead_bucket === bucket && row.model_label === model);
 
   return (
-    <section>
+    <section className="scoreboard">
       <div className="panel-heading">
-        <div><p className="eyebrow">Skill</p><h2>Scoreboard</h2></div>
-        <p className="small">MAE is lower-is-better. Bias is forecast minus observation.</p>
+        <div><p className="eyebrow">Verification</p><h2>Forecast performance</h2></div>
       </div>
-      <p className="small">Persistence is the honest baseline: weather stays as it was at the forecast’s as-of time. Small samples need more data.</p>
+      <p className="scoreboard-intro">Evaluate how accurately each model predicts airport conditions. Mean absolute error (MAE) is lower-is-better; bias is forecast minus observation.</p>
       <div className="controls"><label>Variable<select value={variable} onChange={(event) => setVariable(event.target.value)}>
         <option value="temp">Temperature</option><option value="dew">Dew point</option><option value="wind">Wind speed</option>
       </select></label></div>
       {error && <p className="warn">{error}</p>}
-      {rows.length === 0 && !error && <p className="small empty-note">No scored forecasts yet. Scores appear only after forecast times become observed.</p>}
+      {!data && !error && <p className="loading-state">Loading performance data…</p>}
+      {data && rows.length === 0 && !error && <div className="empty-state"><strong>No verified forecasts yet</strong><p>Scores appear once a model prediction can be matched to an actual airport observation at the same time.</p></div>}
       {rows.length > 0 && (
-        <div className="table-wrap"><table className="scoreboard">
-          <thead><tr><th>Lead time</th>{models.map((model) => <th key={model}>{model}</th>)}</tr></thead>
-          <tbody>{buckets.map((bucket) => {
+        <div className="score-groups">{buckets.map((bucket) => {
             const cells = models.map((model) => cell(bucket, model));
             const best = Math.min(...cells.filter((entry) => entry?.mae !== null).map((entry) => Number(entry.mae)));
-            return <tr key={bucket}><td className="lead-cell">{bucket}</td>{cells.map((entry, index) => (
-              <td key={models[index]} className={entry && Number(entry.mae) === best ? "best" : ""}>
-                {entry ? <><strong>{entry.mae} {UNIT[variable]}</strong><span>Baseline {entry.mae_persistence ?? "n/a"}</span><span>bias {entry.bias === null ? "n/a" : `${entry.bias > 0 ? "+" : ""}${entry.bias}`} · n {entry.n}</span></> : "n/a"}
-              </td>
-            ))}</tr>;
-          })}</tbody>
-        </table></div>
+            return <section className="score-bucket" key={bucket}>
+              <h3>{bucket}<span>lead time</span></h3>
+              {cells.map((entry, index) => (
+                <div className={`score-model${entry && Number(entry.mae) === best ? " is-best" : ""}`} key={models[index]}>
+                  <div className="score-model-top"><strong>{models[index]}</strong>{entry && <span>n = {entry.n}</span>}</div>
+                  {entry ? <div className="score-values">
+                    <span><small>MAE</small><b>{entry.mae ?? "—"} {UNIT[variable]}</b></span>
+                    <span><small>Bias</small><b>{entry.bias === null ? "n/a" : `${entry.bias > 0 ? "+" : ""}${entry.bias}`} {UNIT[variable]}</b></span>
+                    <span><small>Persistence</small><b>{entry.mae_persistence ?? "n/a"} {UNIT[variable]}</b></span>
+                  </div> : <p className="small">No scored samples</p>}
+                </div>
+              ))}
+            </section>;
+          })}</div>
       )}
     </section>
   );
