@@ -142,24 +142,22 @@ The second METAR ingest should create no new observation rows unless the source 
 
 ### Run the dashboard
 
-Use two terminals:
+Run the combined local dashboard and API with one command:
 
 ```powershell
-# Terminal 1
-npm run api
-
-# Terminal 2
 npm run dev
 ```
 
-Vite prints the dashboard address. The local development proxy forwards `/api/*` to `http://localhost:5000`.
+Vite prints the dashboard address and the API listens on `API_PORT` (5000 by default; this workstation uses 5001). Vite forwards `/api/*` to that API. `npm run api` starts only the API and is for running it separately; do not run it alongside `npm run dev`, because the combined command already starts the API.
+
+The dev server and `npm run api` load `.env` first, then `.env.neon`; matching values in `.env.neon` take precedence. This lets local reads use the available Neon database when `.env` still points to an unstarted local PostgreSQL service. Both files are git-ignored. To use local PostgreSQL instead, remove or rename `.env.neon` and start the database configured in `.env`.
 
 To use Neon rather than local PostgreSQL, create a git-ignored `.env.neon` from `.env.example`, set pooled and direct connection strings, then run:
 
 ```powershell
 node --experimental-strip-types --env-file=.env.neon scripts/migrate.ts
 node --experimental-strip-types --env-file=.env.neon scripts/seed.ts
-node --experimental-strip-types --env-file=.env.neon scripts/dev-api.ts
+npm run api
 ```
 
 ## Environment variables

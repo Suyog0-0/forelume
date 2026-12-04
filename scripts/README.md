@@ -27,7 +27,7 @@ After a meaningful session: create one memory record, complete it with confirmed
 | `npm run check` | Checks the live NOAA and Open-Meteo sources without database writes. |
 | `npm run ingest -- metar [hours]` | Ingests METAR data; default is three hours. |
 | `npm run ingest -- forecast` | Ingests one forecast snapshot per configured model. |
-| `npm run api` | Starts the local Express adapter at port 5000. |
+| `npm run api` | Starts only the local Express adapter on `API_PORT` (5000 by default), loading `.env` and then `.env.neon` when present. Values in `.env.neon` override matching `.env` values. `npm run dev` already starts the API and Vite together. |
 | `npm run replay -- <yyyy/mm/dd[/hh]>` | Reprocesses saved raw wrappers below a date/hour prefix. |
 | `npm run checksum -- <ISO timestamp>` | Prints counts/checksums for replay or restore comparison. |
 | `npm run sql -- <file.sql>` | Runs a SQL file through the admin database connection. |
