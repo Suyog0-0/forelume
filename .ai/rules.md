@@ -1,6 +1,7 @@
 # FORELUME repository rules
 
 - Runtime code uses strict TypeScript with ES modules. Keep Vercel API handlers compatible with Vercel's TypeScript function discovery and avoid adding a separate API build step.
+- Local launch commands load `.env` followed by `.env.neon` when present; do not copy environment values into tracked files. `npm run dev` starts the API and Vite together, so do not start a second API with `npm run api` at the same time.
 - Keep core ingest logic in `lib/`; wrappers in `lambda/` and `scripts/` must stay thin.
 - Save raw responses before parsing when `RAW_STORE` is enabled.
 - Preserve forecast point-in-time semantics: `valid_utc` must be after `as_of_utc`; do not score with later information.

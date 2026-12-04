@@ -9,7 +9,7 @@
 
 ## During implementation
 
-- Keep changes scoped, modular, and compatible with existing Node.js ES modules.
+- Keep changes scoped, modular, and compatible with the repository's strict TypeScript ES modules.
 - Do not replace established architecture with inferred requirements.
 - Validate inputs, preserve raw-first/idempotent pipeline behavior, and retain database read/write separation.
 - Use context automation rather than manually recreating repeated indexes or validation checks.
