@@ -12,7 +12,6 @@
     "resolveJsonModule": true,
     "esModuleInterop": true,
     "skipLibCheck": true,
-    "types": ["node"],
     "allowImportingTsExtensions": true
   },
   "include": ["src", "api", "lib", "config", "lambda", "scripts", "test", "vite.config.ts"]
