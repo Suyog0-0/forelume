@@ -1,6 +1,6 @@
 # FORELUME repository rules
 
-- Runtime code is plain JavaScript with ES modules; do not introduce a build step for Vercel API files.
+- Runtime code uses strict TypeScript with ES modules. Keep Vercel API handlers compatible with Vercel's TypeScript function discovery and avoid adding a separate API build step.
 - Keep core ingest logic in `lib/`; wrappers in `lambda/` and `scripts/` must stay thin.
 - Save raw responses before parsing when `RAW_STORE` is enabled.
 - Preserve forecast point-in-time semantics: `valid_utc` must be after `as_of_utc`; do not score with later information.

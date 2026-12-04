@@ -22,7 +22,7 @@ The older root-level `ai-context.md` and `spec.md` remain compatibility summarie
 
 ## Development rules
 
-- Preserve the Node.js ES-module, PostgreSQL, React, and Vite architecture already in the repository.
+- Preserve the TypeScript ES-module, PostgreSQL, React, and Vite architecture already in the repository. Type-check with `npm run typecheck` and run TS scripts with the configured Node type-stripping commands.
 - Keep raw-first ingestion, point-in-time forecast semantics, idempotency, and reader/writer separation intact.
 - Validate external input and use parameterized SQL. Keep secrets in ignored environment files or provider secret stores.
 - Run the smallest relevant tests and builds; report only observed results. Clearly separate local code verification from database, AWS, Neon, Vercel, and GitHub configuration.

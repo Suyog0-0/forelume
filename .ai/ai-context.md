@@ -22,7 +22,7 @@ See [../docs/implementation-progress.md](../docs/implementation-progress.md) for
 
 ## Code conventions
 
-- Plain JavaScript ES modules; retain thin wrappers in `lambda/` and `scripts/`, with shared ingest logic in `lib/`.
+- Strict TypeScript ES modules; retain thin wrappers in `lambda/` and `scripts/`, with shared ingest logic in `lib/`.
 - Use the database pool for its boundary: writer for ingestion, reader for the API, admin for migration/recovery tooling.
 - Whitelist SQL identifiers and bind values. Keep request parameters clamped before queries.
 - Save raw source wrappers before parsing whenever `RAW_STORE` is enabled; raw replay must remain safe to repeat.

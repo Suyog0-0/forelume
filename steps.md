@@ -4,7 +4,7 @@ This is the repository’s status-aware execution guide. It follows the supplied
 
 ## Part 0 — Local tools, accounts, and project setup
 
-1. Install Node.js 20.6+ (Node 22 LTS is the intended baseline), Git, Docker Desktop, a PostgreSQL viewer, and `pg_dump`/`pg_restore`.
+1. Install Node.js 22.6+ (Node 22 LTS is the intended baseline for local TypeScript type stripping), Git, Docker Desktop, a PostgreSQL viewer, and `pg_dump`/`pg_restore`. The bundled Lambda output targets Node 20.
 2. Create GitHub, Neon, Vercel, and AWS sandbox access. Confirm current plan limits and whether the work is permitted by upstream free-use terms.
 3. Run `npm ci`, copy `.env.example` to `.env`, and start the local PostgreSQL container from the README.
 4. Record AWS sandbox results in `docs/sandbox-check.md` before relying on EventBridge or Lambda.
@@ -15,7 +15,7 @@ This is the repository’s status-aware execution guide. It follows the supplied
 
 1. Start local PostgreSQL and use `npm run migrate` then `npm run seed`.
 2. Check that `station` contains VNKT, `model` contains the configured models, and `schema_migration` contains both migrations.
-3. Create Neon, copy pooled/direct URLs to a git-ignored `.env.neon`, then run the same migration and seed commands through `node --env-file=.env.neon`.
+3. Create Neon, copy pooled/direct URLs to a git-ignored `.env.neon`, then run the migration and seed TypeScript scripts with `node --experimental-strip-types --env-file=.env.neon scripts/migrate.ts` and `scripts/seed.ts`.
 
 **Done when:** local and Neon schemas exist, are seeded, and display two applied migrations.
 
@@ -32,7 +32,7 @@ This is the repository’s status-aware execution guide. It follows the supplied
 
 1. Validate one ingest against Neon from the laptop.
 2. Create a private, encrypted raw S3 bucket and a minimal Lambda role.
-3. Build `lambda/ingest.js` with `npm run build:lambda`, upload `lambda.zip`, use `index.handler`, set the documented environment variables, memory, timeout, and no VPC.
+3. Build `lambda/ingest.ts` with `npm run build:lambda`, upload `lambda.zip`, use `index.handler`, set the documented environment variables, memory, timeout, and no VPC.
 4. Run the `check`, seven-day METAR, forecast, and repeat-METAR Lambda test events.
 5. Configure both EventBridge schedules. Only enable scheduled GitHub fallback if AWS scheduling or Lambda cannot run.
 
