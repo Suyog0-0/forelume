@@ -1,6 +1,6 @@
 # Implementation progress
 
-Last updated: 3 Dec 2026 (Asia/Kathmandu)
+Last updated: 4 Dec 2026 (Asia/Kathmandu)
 
 This record distinguishes committed code from account-specific actions. It does not mark a deployment or database exercise complete unless it was actually run.
 
@@ -10,12 +10,12 @@ This record distinguishes committed code from account-specific actions. It does 
 | 1. Database | Migrations, seed, role template, migration runner, and git-ignored Neon environment file configured. | Neon migrations applied; 1 station and 3 models seeded; initial ingestion inserted 336 METAR and 216 forecast records. | Verify API reads, idempotency, and DQ output against the hosted database. |
 | 2. Pipeline | Source adapters, retries, raw store, validation, idempotent loader, source check, CLI, replay/checksum utilities implemented. | `npm run check` passed: VNKT 48/48; all 3 models required fields. Unit tests passed. | Run local/Neon ingestion and inspect real rows/DQ output. |
 | 3. AWS collection | Lambda wrapper and disabled GitHub fallback workflow implemented. | `npm run build:lambda` passed. | S3/IAM/Lambda/EventBridge setup, Lambda test events, and automated collection. |
-| 4. API/dashboard | API handlers, local adapter, React dashboard, responsive styles, empty/error/stale states implemented. Rollup is configured to use the WebAssembly package in this environment. | Vite serves HTTP 200 with the TypeScript entry; all five database query functions work against the configured Neon database. | Local `.env` API calls fail because the configured PostgreSQL endpoint at `127.0.0.1:5433` is not running. Neon health is currently stale (oldest observation 1,515 minutes); scoreboard has no scored rows yet. |
-| 5. Vercel | Deployment requirements documented; server-side Neon variable names are defined. | Vercel project/deployment not run. | Configure Vercel environment variables and deploy publicly. |
+| 4. API/dashboard | API handlers, local adapter, React dashboard, responsive styles, empty/error/stale states implemented. Rollup is configured to use the WebAssembly package in this environment. | Vite serves HTTP 200 with the TypeScript entry. All five endpoints return HTTP 200 JSON on the public Vercel domain; Neon query checks pass. | Local `.env` API calls fail because the configured PostgreSQL endpoint at `127.0.0.1:5433` is not running. Neon health is stale (about 25 hours); scoreboard has no scored rows yet. |
+| 5. Vercel | Deployment requirements documented; server-side Neon variables are configured. | Production deployments for commits `427d867` and `b96683d` are READY. The final build logs contain no `TS2688` errors. Public `forelume.vercel.app` serves the dashboard and all five API endpoints as HTTP 200 JSON. | Refresh stale source data; health is currently `stale`, and the scoreboard has no scored pairs. Remove the temporary Automation Protection Bypass secret created by `vercel curl` after verification. |
 | 6. Proof layer | Demo SQL, replay/checksum utilities, roles template, data dictionary/decisions docs present. | Unit tests cover helpers; no database evidence exists. | Run constraints, point-in-time, replay, tuning, roles, and restore drills; save real evidence. |
 | 7. Monitoring | Health and disabled fallback workflows present. | Workflow not run. | Configure SNS/CloudWatch and GitHub `SITE_URL`; test alerts/health. |
 | 8. Docs/demo | README, architecture, steps, context, dictionary, decisions, findings template, and portable `.ai/` context/memory automation written. | Context validation, memory creation/validation/index/search/summary/conflict checks, and documented-decision checks passed. | Add real finding, screenshot, evidence, rehearsal, and teardown record. |
-| 9. TypeScript migration | Frontend, API handlers, database/data access, ingestion/adapters, scripts, tests, config, and context utilities migrated to `.ts`/`.tsx`; strict compiler settings include tests and reject JavaScript. | Typecheck, tests, Vite build, Lambda bundle, memory validation, context validation, decision checks, and diff check passed during this migration. | Live dashboard/API and production deployment still require environment/account verification. |
+| 9. TypeScript migration | Frontend, API handlers, database/data access, ingestion/adapters, scripts, tests, config, and context utilities migrated to `.ts`/`.tsx`; strict compiler settings include tests and reject JavaScript. | Typecheck, 10 tests, Vite build, Lambda bundle, memory/context checks, audit, and Vercel Production deployment passed. | No source migration work remains. Local database availability and current data freshness remain environment/operations tasks. |
 
 ## Verification log
 
@@ -33,6 +33,7 @@ This record distinguishes committed code from account-specific actions. It does 
 | TypeScript migration checks (4 Dec 2026) | `npm run typecheck`, `npm test` (10 tests), `npm run build`, `npm run build:lambda`, `npm run memory:validate`, `npm run context:validate`, `npm run context:decisions`, and `git diff --check` passed. Vite reports its existing large-client-chunk warning. |
 | Dependency audit (4 Dec 2026) | `npm audit` initially found one low-severity esbuild development-server advisory. Updated esbuild to 0.28.2; the repeated audit reported zero vulnerabilities, and typecheck, tests, both builds, and `git diff --check` passed again. |
 | TypeScript runtime check (4 Dec 2026) | Dev server returned HTTP 200 and served `/src/main.tsx`. With `.env`, all five API paths returned JSON 500 due to `connect ECONNREFUSED 127.0.0.1:5433`. With `.env.neon`, all five underlying read queries completed: latest, compare (46 observed points, 3 models), scoreboard (0 rows), ops (2 runs), and health (`stale`). |
+| GitHub/Vercel deployment (4 Dec 2026) | Commits `427d867` and `b96683d` pushed to `main`. Vercel deployed `b96683d` as Production `READY`; build logs show Vite and all API functions complete without the earlier Node typings diagnostics. Public `forelume.vercel.app` returned the expected page and 200 JSON for health/latest/compare/scoreboard/ops. |
 
 ## Important implementation decisions
 
@@ -43,4 +44,4 @@ This record distinguishes committed code from account-specific actions. It does 
 
 ## External blockers
 
-The Neon connection configuration is available in the local git-ignored `.env.neon` file. Neon migration, seed, and initial ingestion are verified as recorded above. API reads, AWS, Vercel, alarms, and real evidence capture remain unverified until executed. Credentials are deliberately excluded from this tracked progress record. Docker access and other account-specific cloud operations are not represented as complete without observed results.
+The Neon connection configuration is available in the local git-ignored `.env.neon` file. Neon migration, seed, ingestion, and read queries are verified as recorded above. AWS, alarms, and real evidence capture remain unverified. Local API calls need a reachable database at the `.env` target. Credentials are deliberately excluded from this tracked progress record. The branch preview alias is SSO protected; deployment verification used the public project domain and Vercel CLI. The CLI created one automation bypass secret during the check; remove it in Vercel Project Settings → Deployment Protection. Docker and other account-specific operations are not represented as complete without observed results.
