@@ -8,7 +8,7 @@
     "dev": "node --experimental-strip-types scripts/dev.ts",
     "build": "vite build",
     "preview": "vite preview",
-    "api": "node --experimental-strip-types --env-file=.env scripts/dev-api.ts",
+    "api": "node --experimental-strip-types --env-file-if-exists=.env --env-file-if-exists=.env.neon scripts/dev-api.ts",
     "migrate": "node --experimental-strip-types --env-file=.env scripts/migrate.ts",
     "seed": "node --experimental-strip-types --env-file=.env scripts/seed.ts",
     "ingest": "node --experimental-strip-types --env-file=.env scripts/run-ingest.ts",

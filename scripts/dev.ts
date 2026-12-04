@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 
 const children: ChildProcess[] = [
-  spawn(process.execPath, ["--experimental-strip-types", "--env-file=.env", "scripts/dev-api.ts"], { stdio: "inherit", env: process.env }),
+  spawn(process.execPath, ["--experimental-strip-types", "--env-file-if-exists=.env", "--env-file-if-exists=.env.neon", "scripts/dev-api.ts"], { stdio: "inherit", env: process.env }),
   spawn(process.execPath, ["node_modules/vite/bin/vite.js", ...process.argv.slice(2)], { stdio: "inherit", env: process.env }),
 ];
 let shuttingDown = false;
