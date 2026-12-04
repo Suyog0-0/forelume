@@ -1,20 +1,21 @@
 # Implementation progress
 
-Last updated: 2 Dec 2026 (Asia/Kathmandu)
+Last updated: 3 Dec 2026 (Asia/Kathmandu)
 
 This record distinguishes committed code from account-specific actions. It does not mark a deployment or database exercise complete unless it was actually run.
 
 | Roadmap part | Code/documentation state | Verified | Remaining manual work |
 |---|---|---|---|
 | 0. Tooling and setup | Complete repository setup: package manifest/lockfile, environment template, Vite entry, ignore rules, scripts. | Node 24.18.0 detected; dependencies installed. | Docker/PostgreSQL availability and account/sandbox checklist. |
-| 1. Database | Migrations, seed, role template, and migration runner implemented. | Static review and Lambda/client build only; no database migration run. | Start local PostgreSQL; run/inspect local and Neon migrations. |
+| 1. Database | Migrations, seed, role template, migration runner, and git-ignored Neon environment file configured. | Neon migrations applied; 1 station and 3 models seeded; initial ingestion inserted 336 METAR and 216 forecast records. | Verify API reads, idempotency, and DQ output against the hosted database. |
 | 2. Pipeline | Source adapters, retries, raw store, validation, idempotent loader, source check, CLI, replay/checksum utilities implemented. | `npm run check` passed: VNKT 48/48; all 3 models required fields. Unit tests passed. | Run local/Neon ingestion and inspect real rows/DQ output. |
 | 3. AWS collection | Lambda wrapper and disabled GitHub fallback workflow implemented. | `npm run build:lambda` passed. | S3/IAM/Lambda/EventBridge setup, Lambda test events, and automated collection. |
-| 4. API/dashboard | API handlers, local adapter, React dashboard, responsive styles, empty/error/stale states implemented. Rollup is configured to use the WebAssembly package in this environment. | `npm.cmd run dev` started and served HTTP 200; `npm.cmd run build` passed. | Start API/database and exercise all endpoints and dashboard against data. |
-| 5. Vercel | Deployment requirements documented. | Not run. | Configure secret and deploy publicly. |
+| 4. API/dashboard | API handlers, local adapter, React dashboard, responsive styles, empty/error/stale states implemented. Rollup is configured to use the WebAssembly package in this environment. | Vite serves HTTP 200 with the TypeScript entry; all five database query functions work against the configured Neon database. | Local `.env` API calls fail because the configured PostgreSQL endpoint at `127.0.0.1:5433` is not running. Neon health is currently stale (oldest observation 1,515 minutes); scoreboard has no scored rows yet. |
+| 5. Vercel | Deployment requirements documented; server-side Neon variable names are defined. | Vercel project/deployment not run. | Configure Vercel environment variables and deploy publicly. |
 | 6. Proof layer | Demo SQL, replay/checksum utilities, roles template, data dictionary/decisions docs present. | Unit tests cover helpers; no database evidence exists. | Run constraints, point-in-time, replay, tuning, roles, and restore drills; save real evidence. |
 | 7. Monitoring | Health and disabled fallback workflows present. | Workflow not run. | Configure SNS/CloudWatch and GitHub `SITE_URL`; test alerts/health. |
 | 8. Docs/demo | README, architecture, steps, context, dictionary, decisions, findings template, and portable `.ai/` context/memory automation written. | Context validation, memory creation/validation/index/search/summary/conflict checks, and documented-decision checks passed. | Add real finding, screenshot, evidence, rehearsal, and teardown record. |
+| 9. TypeScript migration | Frontend, API handlers, database/data access, ingestion/adapters, scripts, tests, config, and context utilities migrated to `.ts`/`.tsx`; strict compiler settings include tests and reject JavaScript. | Typecheck, tests, Vite build, Lambda bundle, memory validation, context validation, decision checks, and diff check passed during this migration. | Live dashboard/API and production deployment still require environment/account verification. |
 
 ## Verification log
 
@@ -24,6 +25,14 @@ This record distinguishes committed code from account-specific actions. It does 
 | `npm.cmd run build` | Passed after configuring `@rollup/wasm-node`; Recharts produces a size warning only. |
 | `npm.cmd run build:lambda` | Re-run successfully: esbuild generated `dist-lambda/index.js`. |
 | `npm.cmd run check` with public network access | Re-run successfully: VNKT returned 48/48 reports (newest 14 minutes old); ECMWF IFS, NCEP GFS, and DWD ICON each returned 96 valid hourly values with all requested fields. |
+| `node --env-file=.env.neon scripts/migrate.js` | Passed with Neon network access: migrations `001_init.sql` and `002_views.sql` applied. |
+| `node --env-file=.env.neon scripts/seed.js` | Passed: 1 station and 3 models seeded. |
+| `node --env-file=.env.neon scripts/run-ingest.js metar 168` | Passed: 336 METAR records inserted; raw wrapper stored in PostgreSQL. |
+| `node --env-file=.env.neon scripts/run-ingest.js forecast` | Passed: 216 forecast records inserted; 72 existing records skipped; raw wrapper stored in PostgreSQL. |
+| `npm run test`, `npm run build`, `npm run context:validate`, `git diff --check` | Passed: 6 tests, production Vite build, context validation, and whitespace validation. |
+| TypeScript migration checks (4 Dec 2026) | `npm run typecheck`, `npm test` (10 tests), `npm run build`, `npm run build:lambda`, `npm run memory:validate`, `npm run context:validate`, `npm run context:decisions`, and `git diff --check` passed. Vite reports its existing large-client-chunk warning. |
+| Dependency audit (4 Dec 2026) | `npm audit` initially found one low-severity esbuild development-server advisory. Updated esbuild to 0.28.2; the repeated audit reported zero vulnerabilities, and typecheck, tests, both builds, and `git diff --check` passed again. |
+| TypeScript runtime check (4 Dec 2026) | Dev server returned HTTP 200 and served `/src/main.tsx`. With `.env`, all five API paths returned JSON 500 due to `connect ECONNREFUSED 127.0.0.1:5433`. With `.env.neon`, all five underlying read queries completed: latest, compare (46 observed points, 3 models), scoreboard (0 rows), ops (2 runs), and health (`stale`). |
 
 ## Important implementation decisions
 
@@ -34,4 +43,4 @@ This record distinguishes committed code from account-specific actions. It does 
 
 ## External blockers
 
-No database URL, local PostgreSQL service, AWS sandbox session, Neon project, Vercel project, or GitHub repository secret was supplied in this workspace. No `.env` or `.env.neon` exists; Docker access failed at the local named pipe. Those operations are intentionally not attempted or represented as complete.
+The Neon connection configuration is available in the local git-ignored `.env.neon` file. Neon migration, seed, and initial ingestion are verified as recorded above. API reads, AWS, Vercel, alarms, and real evidence capture remain unverified until executed. Credentials are deliberately excluded from this tracked progress record. Docker access and other account-specific cloud operations are not represented as complete without observed results.

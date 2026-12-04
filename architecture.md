@@ -152,7 +152,7 @@ The API is read-only and uses `DATABASE_URL_READONLY` when available. Query para
 - The Ops API exposes data age, run status, rejects, completeness, and row counts.
 - CloudWatch should alarm on Lambda errors and two hours without an invocation.
 - The GitHub Actions health check calls `/api/health` hourly, providing a monitor outside the AWS sandbox.
-- `scripts/replay.js` reloads saved raw wrappers; `scripts/checksum.js` compares before/after counts and checksums.
+- `scripts/replay.ts` reloads saved raw wrappers; `scripts/checksum.ts` compares before/after counts and checksums.
 - The database proof exercises use a local scratch table for `EXPLAIN ANALYZE`, separate writer/reader roles, and a tested `pg_dump`/`pg_restore` recovery drill.
 
 ## Security boundary

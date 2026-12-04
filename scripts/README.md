@@ -2,7 +2,7 @@
 
 ## AI context and memory automation
 
-These Node.js scripts use no new dependencies and are safe to run repeatedly. They work on ordinary Markdown files, so no AI-vendor-specific tool or configuration is required. All memory timestamps are UTC.
+These TypeScript scripts use Node.js type stripping and no additional runtime dependencies. They work on ordinary Markdown files, so no AI-vendor-specific tool or configuration is required. All memory timestamps are UTC.
 
 | Command | Purpose |
 |---|---|
@@ -28,8 +28,8 @@ After a meaningful session: create one memory record, complete it with confirmed
 | `npm run ingest -- metar [hours]` | Ingests METAR data; default is three hours. |
 | `npm run ingest -- forecast` | Ingests one forecast snapshot per configured model. |
 | `npm run api` | Starts the local Express adapter at port 5000. |
-| `node --env-file=.env scripts/replay.js <yyyy/mm/dd[/hh]>` | Reprocesses saved raw wrappers below a date/hour prefix. |
-| `node --env-file=.env scripts/checksum.js <ISO timestamp>` | Prints counts/checksums for replay or restore comparison. |
-| `node --env-file=.env scripts/run-sql.js <file.sql>` | Runs a SQL file through the admin database connection. |
+| `npm run replay -- <yyyy/mm/dd[/hh]>` | Reprocesses saved raw wrappers below a date/hour prefix. |
+| `npm run checksum -- <ISO timestamp>` | Prints counts/checksums for replay or restore comparison. |
+| `npm run sql -- <file.sql>` | Runs a SQL file through the admin database connection. |
 
 Scripts do not contain credentials. Read their usage comments before applying a command to a hosted database. Replay is idempotent for observations and forecasts, but a recovery drill should always begin with a checksum and a deliberately bounded target window.

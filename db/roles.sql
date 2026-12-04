@@ -1,5 +1,5 @@
 -- Do not commit this file after replacing the placeholder passwords.
--- Run as an administrator: node --env-file=.env.neon scripts/run-sql.js db/roles.sql
+-- Run as an administrator: node --experimental-strip-types --env-file=.env.neon scripts/run-sql.ts db/roles.sql
 CREATE ROLE ingest_writer LOGIN PASSWORD 'CHANGE_ME_1';
 CREATE ROLE api_reader LOGIN PASSWORD 'CHANGE_ME_2';
 

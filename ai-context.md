@@ -14,7 +14,7 @@ FORELUME verifies weather forecasts at Kathmandu’s VNKT airport. It stores off
 
 ## Architecture
 
-`lib/pipeline.js` owns fetching, raw-first persistence, validation, idempotent writes, DQ logs, and score refresh. `lambda/ingest.js` and `scripts/run-ingest.js` are thin callers. API files call query helpers in `lib/queries.js` using the reader pool. PostgreSQL migrations define integrity rules and the scored-pair materialized view.
+`lib/pipeline.ts` owns fetching, raw-first persistence, validation, idempotent writes, DQ logs, and score refresh. `lambda/ingest.ts` and `scripts/run-ingest.ts` are thin callers. API files call query helpers in `lib/queries.ts` using the reader pool. PostgreSQL migrations define integrity rules and the scored-pair materialized view.
 
 All storage/scheduling timestamps are UTC. The UI formats timestamps in `Asia/Kathmandu` only. Forecast records retain `as_of_utc` and `valid_utc`; database constraints enforce that valid time is in the future relative to as-of time.
 
@@ -23,12 +23,20 @@ All storage/scheduling timestamps are UTC. The UI formats timestamps in `Asia/Ka
 - Environment configuration: `.env.example` is safe to commit; `.env*` is ignored except the example file.
 - Raw storage modes: `s3`, `db`, or `none`; database is the local/fallback mode.
 - Natural keys: observations use `(station_id, report_time)`; forecasts use `(station_id, model_id, as_of_utc, valid_utc)`.
-- API parameters: validate using `lib/params.js`; never interpolate untrusted fields into SQL.
+- API parameters: validate using `lib/params.ts`; never interpolate untrusted fields into SQL.
 - Dashboard: components fetch their own bounded read endpoints; `App` refreshes current observation and ops data each minute.
 
 ## Confirmed verification
 
 On 2 Dec 2026 in the project workspace: six unit tests passed; the Vite production build and Lambda esbuild bundle passed; direct NOAA/Open-Meteo source check passed (VNKT 48/48 reports, all three configured models exposed required hourly values). Database, cloud, deployment, and monitoring operations are not yet verified.
+
+## Dashboard UI
+
+The dashboard has light and dark themes driven by design tokens (`src/styles/tokens.css`) and shared primitives in `src/components/ui/`. See `.ai/memory/architecture.md` for the structure. Visual verification used a mock API returning the shapes in `lib/queries.ts`; it has not been checked against the live database.
+
+## TypeScript migration
+
+Application, API, database, ingestion, CLI, test, and context-automation sources use `.ts`/`.tsx`. `tsconfig.json` enables strict checks, excludes JavaScript, and includes tests. Node scripts run with `--experimental-strip-types`; the Lambda bundle is built from `lambda/ingest.ts`.
 
 ## Constraints
 

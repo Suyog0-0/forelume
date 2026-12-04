@@ -103,7 +103,7 @@ Temperature, dew point, and wind speed are scored. Wind direction, visibility, a
 
 ### Prerequisites
 
-- Node.js 20.6+ (Node 22 LTS is the intended deployment baseline)
+- Node.js 22.6+ for local TypeScript stripping (Node 22 LTS is the intended baseline; the bundled Lambda output targets Node 20)
 - npm and Git
 - Docker Desktop and PostgreSQL client tools for the local database path
 - A Neon project for hosted data, and AWS/Vercel/GitHub accounts for deployment
@@ -157,9 +157,9 @@ Vite prints the dashboard address. The local development proxy forwards `/api/*`
 To use Neon rather than local PostgreSQL, create a git-ignored `.env.neon` from `.env.example`, set pooled and direct connection strings, then run:
 
 ```powershell
-node --env-file=.env.neon scripts/migrate.js
-node --env-file=.env.neon scripts/seed.js
-node --env-file=.env.neon scripts/dev-api.js
+node --experimental-strip-types --env-file=.env.neon scripts/migrate.ts
+node --experimental-strip-types --env-file=.env.neon scripts/seed.ts
+node --experimental-strip-types --env-file=.env.neon scripts/dev-api.ts
 ```
 
 ## Environment variables
@@ -194,7 +194,7 @@ Invalid `variable`, `lead`, and `hours` parameters safely fall back to defaults 
 
 1. Create a Neon database and apply migrations/seed using its direct and pooled connection URLs.
 2. Create a private encrypted S3 bucket and an IAM Lambda role limited to `s3:PutObject` beneath `raw/*`, plus CloudWatch logs.
-3. Build the Lambda bundle with `npm run build:lambda`. Zip **the generated `index.js` file**, not its folder. In PowerShell from `dist-lambda/`: `tar -a -c -f ../lambda.zip index.js`.
+3. Build the TypeScript Lambda source with `npm run build:lambda`. Zip **the generated `index.js` file**, not its folder. In PowerShell from `dist-lambda/`: `tar -a -c -f ../lambda.zip index.js`.
 4. Configure Lambda `mvr-ingest` with Node.js, 256 MB, a 2-minute timeout, no VPC, and `DATABASE_URL`, `RAW_STORE=s3`, `RAW_BUCKET`, and `AWC_BASE`. Its handler is `index.handler`.
 5. Create UTC EventBridge schedules: `10,40 * * * ? *` for `{"mode":"metar"}` and `15 0/3 * * ? *` for `{"mode":"forecast"}`.
 6. Import the repository into Vercel as a Vite project. Add `DATABASE_URL_READONLY` (or `DATABASE_URL` until least-privilege roles are created) and deploy.
@@ -209,8 +209,8 @@ The repository includes the materials required by the database proof layer:
 - `db/demo/01_as_of.sql`: demonstrates point-in-time forecast correctness.
 - `db/demo/02_constraints.sql`: shows range, future-forecast, and foreign-key rejection.
 - `db/demo/03_tuning_setup.sql`: creates a local-only scratch table for `EXPLAIN ANALYZE` indexing evidence.
-- `scripts/replay.js`: rebuilds rows from saved raw wrappers.
-- `scripts/checksum.js`: compares row counts and deterministic checksums before/after replay or restore.
+- `scripts/replay.ts`: rebuilds rows from saved raw wrappers.
+- `scripts/checksum.ts`: compares row counts and deterministic checksums before/after replay or restore.
 - `db/roles.sql`: templates separate `ingest_writer` and `api_reader` roles. Replace placeholders locally; do not commit real passwords.
 
 Run evidence exercises against your own database and record actual commands, timings, screenshots, and checksums under `docs/evidence/`. This repository does not pretend those account-specific drills have already run.
