@@ -6,7 +6,7 @@ FORELUME verifies weather forecasts at Kathmandu’s VNKT airport. It stores off
 
 ## Stack
 
-- Node.js ES modules; Node 20 target for the Lambda bundle.
+- Strict TypeScript ES modules; Node 20 target for the bundled Lambda output. Local TypeScript scripts require Node 22.6+ type stripping.
 - PostgreSQL via `pg`; Neon is the intended hosted database.
 - React, Vite, and Recharts for the dashboard.
 - Express only as the local adapter for Vercel-compatible API handlers.
@@ -21,6 +21,7 @@ All storage/scheduling timestamps are UTC. The UI formats timestamps in `Asia/Ka
 ## Key patterns
 
 - Environment configuration: `.env.example` is safe to commit; `.env*` is ignored except the example file.
+- Local dev/API configuration: both commands load `.env`, then `.env.neon` when present. `.env.neon` overrides matching file values; shell environment variables override both. `npm run dev` starts Vite and the API together; use `npm run api` by itself only when starting the API separately.
 - Raw storage modes: `s3`, `db`, or `none`; database is the local/fallback mode.
 - Natural keys: observations use `(station_id, report_time)`; forecasts use `(station_id, model_id, as_of_utc, valid_utc)`.
 - API parameters: validate using `lib/params.ts`; never interpolate untrusted fields into SQL.
@@ -28,11 +29,11 @@ All storage/scheduling timestamps are UTC. The UI formats timestamps in `Asia/Ka
 
 ## Confirmed verification
 
-On 2 Dec 2026 in the project workspace: six unit tests passed; the Vite production build and Lambda esbuild bundle passed; direct NOAA/Open-Meteo source check passed (VNKT 48/48 reports, all three configured models exposed required hourly values). Database, cloud, deployment, and monitoring operations are not yet verified.
+On 4 Dec 2026 in the project workspace: strict type-checking and 10 tests passed; Vite and Lambda builds passed; dependency audit reported zero vulnerabilities. Local `npm run dev` served the page and all five proxied API routes returned HTTP 200 JSON. The public Vercel deployment for commit `3fc21c0` is READY and its API endpoints return JSON. The available dataset is stale and has no scored pairs; AWS and monitoring operations remain unverified.
 
 ## Dashboard UI
 
-The dashboard has light and dark themes driven by design tokens (`src/styles/tokens.css`) and shared primitives in `src/components/ui/`. See `.ai/memory/architecture.md` for the structure. Visual verification used a mock API returning the shapes in `lib/queries.ts`; it has not been checked against the live database.
+The dashboard has light and dark themes driven by design tokens (`src/styles/tokens.css`) and shared primitives in `src/components/ui/`. See `.ai/memory/architecture.md` for the structure. The dashboard and API have been checked against the configured Neon data; current freshness and scoreboard limitations are recorded in `docs/implementation-progress.md`.
 
 ## TypeScript migration
 
