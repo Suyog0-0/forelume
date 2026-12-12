@@ -223,3 +223,9 @@ The code foundation, dashboard, Lambda bundle, workflows, database schema, recov
 - Forecast data: [Open-Meteo](https://open-meteo.com/) (CC BY 4.0) and its underlying forecast models.
 
 Open-Meteo’s free-use terms and Vercel Hobby’s terms must be checked with the current provider documentation and confirmed with the project mentor before any company-associated use. Model identifiers can change; run `npm run check` before relying on a deployment.
+
+## Weather comparison workspace
+
+The dashboard now includes a comparison workspace for historical observations, forecast verification, and station-to-station overlays. It reads station inventory and timestamps from PostgreSQL rather than presenting a fixed list. Historical mode overlays the selected dates with the same dates one year earlier; location mode plots selected station observations together; forecast mode filters retained forecast snapshots by lead and joins observations at the exact valid timestamp. A missing actual value is left unscored.
+
+Current data coverage is deliberately explicit: the checked-in station configuration seeds VNKT only, and the recurring ingestion pipeline collects AWC METARs plus Open-Meteo forecast snapshots for configured stations. This is a short-running operational archive, not a decades-long historical climate dataset. Nepalese city coverage, international city coverage, long-range observations (such as NOAA/NCEI or NASA POWER), ERA5 reanalysis, METAR history, TAF forecasts, visibility, and pressure forecast verification require separate source integrations and station onboarding. The UI reports only stations present in the database and does not synthesize missing records. All stored and queried timestamps are UTC; chart labels use Nepal local time to match the existing dashboard.

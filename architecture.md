@@ -35,6 +35,8 @@ flowchart LR
   IN --> PG[("PostgreSQL / Neon")]
   WEB["React dashboard"] --> VF["Vercel read-only API"]
   VF --> PG
+  VF --> DHM["DHM live aviation METAR feed"]
+  VF --> AWC["AWC live METAR API"]
   GH["GitHub Actions\nfallback + health check"] -.-> IN
   GH -.-> PG
 ```
@@ -60,6 +62,10 @@ The ingest core is intentionally portable. Lambda, a command-line script, and Gi
 ### Observations
 
 The Aviation Weather Center response is keyed by `reportTime`, not `receiptTime`, because receipt can precede report by one or two minutes. `rawOb` is required for an observation to be stored. A custom User-Agent is sent, requests retry transient 429/5xx/network failures up to three times, and the endpoint base is configurable through `AWC_BASE`.
+
+The dashboard's read-only source-comparison endpoint subscribes to DHM's public MFD aviation feed and reads the `METAR_CODED` report for Kathmandu Airport. It parses the METAR temperature group from that report. NOAA's latest VNKT METAR is fetched from the live Aviation Weather Center API, with the latest stored database report as a fallback if the live request fails. Neither source is ingested into or scored against the forecast tables by this comparison route. A signed and absolute difference is returned only when both reports are no older than two hours and their timestamps differ by no more than 60 minutes. Both values are airport METAR reports; a difference measures report disagreement and cannot establish which source is wrong. The UI shows each source's value, timestamp, freshness, and a clear waiting state when a pair is not eligible.
+
+The DHM source uses the Node.js global `WebSocket`; the package therefore declares Node.js 22.6 or newer for local scripts and serverless functions.
 
 Specific normalization rules:
 
@@ -140,6 +146,7 @@ erDiagram
 | `/api/latest` | Live card | Latest valid VNKT observation, age, and next six model hours. |
 | `/api/compare` | Chart | Observation line and forecasts around a lead time for `temp`, `dew`, or `wind`. |
 | `/api/scoreboard` | Scoreboard | Variable-specific MAE, bias, baseline MAE, and sample count. |
+| `/api/report-comparison` | Source comparison | DHM Kathmandu airport METAR temperature versus live NOAA AWC VNKT METAR (latest database value as fallback); returns freshness, timestamps, signed difference, and absolute gap only for an eligible pair. |
 | `/api/ops` | Operations panel | Last run per kind, freshness, completeness, DQ issues, and row counts. |
 | `/api/health` | External monitor | `fresh` when an airport report is 120 minutes old or newer; otherwise `stale`. |
 

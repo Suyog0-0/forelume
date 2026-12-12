@@ -4,6 +4,9 @@
   "version": "0.1.0",
   "type": "module",
   "description": "Forecasts, illuminated by reality.",
+  "engines": {
+    "node": ">=22.6.0"
+  },
   "scripts": {
     "dev": "node --experimental-strip-types scripts/dev.ts",
     "build": "vite build",

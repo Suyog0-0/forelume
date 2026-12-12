@@ -1,33 +1,57 @@
 import { useCallback, useEffect, useState } from "react";
-import { getLatest, getOps } from "./api";
-import type { LatestResponse, OpsResponse } from "./contracts";
+import { getLatest, getOps, getStations } from "./api";
+import type { AnalysisStation, LatestResponse, OpsResponse } from "./contracts";
 import { useTheme } from "./theme";
 import LiveCard from "./components/LiveCard";
 import CompareChart from "./components/CompareChart";
 import Scoreboard from "./components/Scoreboard";
+import ReportComparison from "./components/ReportComparison";
 import OpsPanel from "./components/OpsPanel";
 import ThemeToggle from "./components/ThemeToggle";
+import WeatherWorkspace from "./components/WeatherWorkspace";
+import SimpleWeather, { type WeatherApiStatus } from "./components/SimpleWeather";
 import "./styles/tokens.css";
 import "./styles/base.css";
 import "./styles/ui.css";
 import "./App.css";
 
 export default function App() {
+  const [experience, setExperience] = useState(() => window.location.hash === "#simple" ? "simple" : "detailed");
   const [latest, setLatest] = useState<LatestResponse | null>(null);
+  const [stations, setStations] = useState<AnalysisStation[]>([]);
   const [ops, setOps] = useState<OpsResponse | null>(null);
   const [error, setError] = useState("");
+  const [latestRefreshing, setLatestRefreshing] = useState(false);
+  const [latestAttemptAt, setLatestAttemptAt] = useState<string | null>(null);
+  const [simpleApiStatus, setSimpleApiStatus] = useState<WeatherApiStatus>("checking");
   const [theme, toggleTheme] = useTheme();
+  const apiStatus = experience === "simple" ? simpleApiStatus : error ? "unavailable" : "connected";
+  const apiStatusLabel = experience === "simple"
+    ? apiStatus === "checking" ? "Checking weather" : apiStatus === "connected" ? "Weather data available" : apiStatus === "degraded" ? "Using last weather data" : "Weather unavailable"
+    : apiStatus === "connected" ? "Station API available" : "Station API unavailable";
 
-  const load = useCallback(() => {
-    getLatest().then(setLatest).then(() => setError("")).catch(() => setError("Could not reach the API. The dashboard will retry automatically."));
-    getOps().then(setOps).catch(() => undefined);
+  const loadLatest = useCallback(async () => {
+    setLatestRefreshing(true);
+    setLatestAttemptAt(new Date().toISOString());
+    try { setLatest(await getLatest()); setError(""); }
+    catch { setError("The station archive could not be checked. The last available report is retained."); }
+    finally { setLatestRefreshing(false); }
   }, []);
 
   useEffect(() => {
-    load();
-    const timer = window.setInterval(load, 60_000);
-    return () => window.clearInterval(timer);
-  }, [load]);
+    if (experience !== "detailed") return;
+    let active = true;
+    void loadLatest();
+    getStations().then((result) => { if (active) setStations(result.stations); }).catch(() => { if (active) setStations([]); });
+    getOps().then((result) => { if (active) setOps(result); }).catch(() => undefined);
+    return () => { active = false; };
+  }, [experience, loadLatest]);
+
+  useEffect(() => {
+    const syncExperience = () => setExperience(window.location.hash === "#simple" ? "simple" : "detailed");
+    window.addEventListener("hashchange", syncExperience);
+    return () => window.removeEventListener("hashchange", syncExperience);
+  }, []);
 
   return (
     <>
@@ -35,21 +59,24 @@ export default function App() {
       <header className="topbar">
         <div className="topbar-inner">
           <a className="brand" href="#top" aria-label="Forelume home"><span className="brand-mark" aria-hidden="true">F</span>Forelume</a>
-          <nav className="topnav" aria-label="Dashboard sections"><a href="#analysis">Analysis</a><a href="#skill">Forecast skill</a><a href="#operations">Operations</a></nav>
+          <nav className="topnav" aria-label="Weather experiences"><a href="#simple" aria-current={experience === "simple" ? "page" : undefined}>Simple Weather</a><a href="#detailed" aria-current={experience === "detailed" ? "page" : undefined}>Detailed Weather</a>{experience === "detailed" && <><a href="#weather-workspace">Comparison</a><a href="#analysis">Forecast skill</a><a href="#source-comparison">Reports</a><a href="#operations">Operations</a></>}</nav>
           <div className="topbar-actions">
-            <span className={`connection${error ? " is-down" : ""}`} role="status"><i aria-hidden="true" /><span className="connection-text">{error ? "Data connection issue" : "Live data"}</span></span>
+            <span className={`connection${apiStatus === "unavailable" || apiStatus === "degraded" ? " is-down" : ""}`} role="status"><i aria-hidden="true" /><span className="connection-text">{apiStatusLabel}</span></span>
             <ThemeToggle theme={theme} onToggle={toggleTheme} />
           </div>
         </div>
       </header>
       <main className="page" id="main">
-        {error && <div className="banner" role="alert">{error}</div>}
-        <div className="page-head" id="top"><h1>Kathmandu forecast verification</h1><p>A live airport study (VNKT) that compares weather-model forecasts with official METAR observations.</p></div>
-        <div className="stack"><LiveCard data={latest} /><div className="analysis-grid"><CompareChart /><Scoreboard /></div><OpsPanel ops={ops} /></div>
-        <footer className="footer">
+        {error && experience === "detailed" && <div className="banner" role="alert">{error}</div>}
+        <div hidden={experience !== "simple"}><SimpleWeather active={experience === "simple"} onStatusChange={setSimpleApiStatus} /></div>
+        <div hidden={experience !== "detailed"} id="detailed">
+          <div className="page-head" id="top"><div><h1>Detailed weather dashboard</h1><p>Comprehensive aviation observations, historical records, forecasts, model verification, and source transparency for Kathmandu.</p></div><span className="experience-badge">Professional · Advanced</span></div>
+          <div className="stack"><LiveCard data={latest} refreshing={latestRefreshing} lastAttemptAt={latestAttemptAt} onRefresh={loadLatest} /><WeatherWorkspace stations={stations} active={experience === "detailed"} /><div className="analysis-grid" id="analysis"><CompareChart active={experience === "detailed"} /><Scoreboard active={experience === "detailed"} /></div><ReportComparison active={experience === "detailed"} /><OpsPanel ops={ops} /></div>
+          <footer className="footer">
           <p>Observations from <a href="https://aviationweather.gov/" target="_blank" rel="noreferrer">NOAA Aviation Weather Center</a>. Forecast data by <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a> (CC BY 4.0), from the underlying weather models.</p>
           <p>One airport and a short collection period cannot support seasonal claims. Whole-degree temperature reports create an error floor of about 0.5°C.</p>
-        </footer>
+          </footer>
+        </div>
       </main>
     </>
   );

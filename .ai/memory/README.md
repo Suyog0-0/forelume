@@ -10,4 +10,6 @@ Do not record secrets, connection strings, account identifiers, private raw data
 - [memory-2026-12-02-14-11-06.md](memory-2026-12-02-14-11-06.md) — FORELUME recovery and portable context implementation (documentation)
 - [memory-2026-12-02-14-18-30.md](memory-2026-12-02-14-18-30.md) — Memory validation correction and Vite startup investigation (maintenance)
 - [memory-2026-12-04-10-46-24.md](memory-2026-12-04-10-46-24.md) — Local dashboard API connection fix (maintenance)
+- [memory-2026-12-04-11-56-32.md](memory-2026-12-04-11-56-32.md) — Kathmandu report source comparison (feature)
+- [memory-2026-12-06-04-33-58.md](memory-2026-12-06-04-33-58.md) — DHM report availability and comparison table repair (bugfix)
 <!-- MEMORY_INDEX:END -->

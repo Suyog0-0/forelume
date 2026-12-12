@@ -20,6 +20,8 @@ After a meaningful session: create one memory record, complete it with confirmed
 
 ## FORELUME application automation
 
+The application requires Node.js 22.6 or later. This is declared in `package.json` and is needed for native TypeScript execution and the DHM live-feed WebSocket.
+
 | Command | Purpose |
 |---|---|
 | `npm run migrate` | Applies unapplied SQL migrations using the admin URL. |

@@ -8,6 +8,7 @@ import Panel from "./ui/Panel";
 import Segmented from "./ui/Segmented";
 import Notice from "./ui/Notice";
 import Skeleton from "./ui/Skeleton";
+import { modelName, stationName } from "../displayNames";
 
 type ChartRow = { t: string; observed?: number | null; [model: string]: string | number | null | undefined };
 const UNITS: Record<Variable, string> = { temp: "°C", dew: "°C", wind: "kt" };
@@ -29,18 +30,19 @@ function ChartTooltip({ active, payload, label, unit, variable }: ChartTooltipPr
 }
 function LegendSwatch({ color, dash = "" }: { color: string; dash?: string }) { return <svg className="legend-swatch" width="20" height="8" viewBox="0 0 20 8" aria-hidden="true"><line x1="0" y1="4" x2="20" y2="4" stroke={color} strokeWidth="2" strokeDasharray={dash} strokeLinecap="round" /></svg>; }
 
-export default function CompareChart() {
+export default function CompareChart({ active: enabled = true }: { active?: boolean }) {
   const [variable, setVariable] = useState<Variable>("temp");
   const [lead, setLead] = useState(6);
   const [hours, setHours] = useState(48);
   const [data, setData] = useState<CompareResponse | null>(null);
   const [error, setError] = useState("");
   useEffect(() => {
-    let active = true;
+    if (!enabled) return;
+    let current = true;
     setData(null); setError("");
-    getCompare(variable, lead, hours).then((result) => { if (active) setData(result); }).catch(() => { if (active) setError("Could not load the chart data."); });
-    return () => { active = false; };
-  }, [variable, lead, hours]);
+    getCompare(variable, lead, hours).then((result) => { if (current) setData(result); }).catch(() => { if (current) setError("Could not load the chart data."); });
+    return () => { current = false; };
+  }, [enabled, variable, lead, hours]);
   const byTime = new Map<string, ChartRow>();
   if (data) {
     for (const point of data.observed) byTime.set(point.t, { ...(byTime.get(point.t) ?? { t: point.t }), observed: point.value });
@@ -49,10 +51,10 @@ export default function CompareChart() {
   const rows = [...byTime.values()].sort((a, b) => a.t.localeCompare(b.t));
   const models = data?.models ?? [];
   const unit = UNITS[variable];
-  return <Panel id="analysis" title="Forecast vs actual" description="Compare model predictions with observed airport conditions. Forecasts shown within ±2 hours of the selected lead." toolbar={<><Segmented label="Variable" value={variable} options={VARIABLE_OPTIONS} onChange={setVariable} /><Segmented label="Lead time" value={lead} options={LEAD_OPTIONS} onChange={setLead} /><Segmented label="Window" value={hours} options={WINDOW_OPTIONS} onChange={setHours} /></>}>
+  return <Panel id="analysis" title="Forecast verification" description="Compare model predictions with airport observations. Forecast lead is matched within ±2 hours." toolbar={<><Segmented label="Weather variable" value={variable} options={VARIABLE_OPTIONS} onChange={setVariable} /><Segmented label="Forecast lead" value={lead} options={LEAD_OPTIONS} onChange={setLead} /><Segmented label="Time window" value={hours} options={WINDOW_OPTIONS} onChange={setHours} /></>}>
     {error && <Notice tone="warn" title={error} />}{!data && !error && <Skeleton height={320} label="Loading comparison data" />}
     {data && models.length === 0 && rows.length > 0 && <div className="notice-gap"><Notice title="Forecast comparisons are being prepared">Observed measurements are available. Forecast lines appear when model snapshots and later observations overlap.</Notice></div>}
-    {rows.length > 0 && <><p className="chart-caption">{VARIABLES[variable]} <span>in {unit}, Nepal time</span></p><div className="chart-wrap"><ResponsiveContainer width="100%" height="100%"><LineChart data={rows} margin={{ left: 0, right: 8, top: 8, bottom: 0 }}><CartesianGrid stroke="var(--chart-grid)" vertical={false} /><XAxis dataKey="t" tickFormatter={formatNpt} minTickGap={56} tickMargin={8} tickLine={false} axisLine={{ stroke: "var(--chart-grid)" }} tick={{ fill: "var(--chart-axis)", fontSize: 12 }} /><YAxis tickFormatter={(value: number) => `${value}`} width={36} tickMargin={4} tickLine={false} axisLine={false} tick={{ fill: "var(--chart-axis)", fontSize: 12 }} domain={["auto", "auto"]} /><Tooltip content={<ChartTooltip unit={unit} variable={VARIABLES[variable]} />} cursor={{ stroke: "var(--border-strong)", strokeDasharray: "3 3" }} /><Line dataKey="observed" name="Observed · airport" stroke={OBSERVED_COLOR} strokeWidth={2.25} activeDot={{ r: 4, fill: OBSERVED_COLOR, stroke: "var(--surface)", strokeWidth: 2 }} dot={false} connectNulls isAnimationActive={false} />{models.map((model, index) => <Line key={model.code} dataKey={model.code} name={`${model.label} · forecast`} stroke={seriesColor(index)} strokeWidth={1.75} strokeDasharray={dashFor(index)} activeDot={{ r: 3.5, stroke: "var(--surface)", strokeWidth: 2 }} dot={false} connectNulls isAnimationActive={false} />)}</LineChart></ResponsiveContainer></div><ul className="chart-legend" aria-label="Chart series"><li><LegendSwatch color={OBSERVED_COLOR} />Observed · airport</li>{models.map((model, index) => <li key={model.code}><LegendSwatch color={seriesColor(index)} dash={dashFor(index)} />{model.label} · forecast</li>)}</ul></>}
+    {rows.length > 0 && <><p className="chart-caption">{VARIABLES[variable]} <span>in {unit}, Nepal time</span></p><div className="chart-wrap"><ResponsiveContainer width="100%" height="100%"><LineChart data={rows} margin={{ left: 0, right: 8, top: 8, bottom: 0 }}><CartesianGrid stroke="var(--chart-grid)" vertical={false} /><XAxis dataKey="t" tickFormatter={formatNpt} minTickGap={56} tickMargin={8} tickLine={false} axisLine={{ stroke: "var(--chart-grid)" }} tick={{ fill: "var(--chart-axis)", fontSize: 12 }} /><YAxis tickFormatter={(value: number) => `${value}`} width={36} tickMargin={4} tickLine={false} axisLine={false} tick={{ fill: "var(--chart-axis)", fontSize: 12 }} domain={["auto", "auto"]} /><Tooltip content={<ChartTooltip unit={unit} variable={VARIABLES[variable]} />} cursor={{ stroke: "var(--border-strong)", strokeDasharray: "3 3" }} /><Line dataKey="observed" name={`Observations · ${stationName("VNKT")}`} stroke={OBSERVED_COLOR} strokeWidth={2.25} activeDot={{ r: 4, fill: OBSERVED_COLOR, stroke: "var(--surface)", strokeWidth: 2 }} dot={false} connectNulls isAnimationActive={false} />{models.map((model, index) => <Line key={model.code} dataKey={model.code} name={`${modelName(model.code, model.label)} forecast`} stroke={seriesColor(index)} strokeWidth={1.75} strokeDasharray={dashFor(index)} activeDot={{ r: 3.5, stroke: "var(--surface)", strokeWidth: 2 }} dot={false} connectNulls isAnimationActive={false} />)}</LineChart></ResponsiveContainer></div><ul className="chart-legend" aria-label="Chart series"><li><LegendSwatch color={OBSERVED_COLOR} />Observations · {stationName("VNKT")}</li>{models.map((model, index) => <li key={model.code}><LegendSwatch color={seriesColor(index)} dash={dashFor(index)} />{modelName(model.code, model.label)} forecast · {stationName("VNKT")}</li>)}</ul></>}
     {data && rows.length === 0 && !error && <Notice title="No readings in this window">There are no observations or forecast points for this period. Try a wider time window.</Notice>}
   </Panel>;
 }

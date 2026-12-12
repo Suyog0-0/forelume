@@ -11,6 +11,7 @@ This is a concise companion to the authoritative [architecture](../architecture.
 5. Show temperature, dew point, and wind accuracy by lead time with MAE, bias, persistence baseline, and sample sizes.
 6. Provide read-only latest, comparison, scoreboard, operations, and health endpoints plus a responsive dashboard.
 7. Support demonstrable constraints, raw replay, checksums, query tuning, least-privilege roles, and recovery drills.
+8. Show the latest DHM Nepal MFD and NOAA AWC Kathmandu airport METAR temperature reports in a readable, responsive table. Calculate signed and absolute differences only when both reports are no older than two hours and timestamps are within 60 minutes. Label the result as report disagreement; do not claim it proves which source is wrong.
 
 ## Constraints
 

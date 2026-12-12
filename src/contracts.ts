@@ -22,6 +22,7 @@ export interface Observation {
   weather_text: string | null;
   flight_category: string | null;
   raw_metar: string;
+  receipt_time?: string | null;
 }
 
 export interface ForecastPoint {
@@ -37,6 +38,7 @@ export interface LatestResponse {
   observation: Observation | null;
   age_minutes: number | null;
   next_hours: ForecastPoint[];
+  checked_at: string;
 }
 
 export interface SeriesPoint { t: string; value: number | null }
@@ -60,6 +62,28 @@ export interface ScoreRow {
 }
 export interface ScoreboardResponse { variable: Variable; rows: ScoreRow[] }
 
+export type ReportSourceStatus = "current" | "stale" | "missing" | "unavailable";
+export type ReportComparisonStatus = "comparable" | "time-mismatch" | "stale-source" | "missing-source" | "source-error";
+export interface TemperatureReport {
+  source: "DHM Nepal" | "NOAA AWC";
+  station: string;
+  value_c: number | null;
+  report_time: string | null;
+  age_minutes: number | null;
+  status: ReportSourceStatus;
+}
+export interface ReportComparisonResponse {
+  dhm: TemperatureReport;
+  awc: TemperatureReport;
+  status: ReportComparisonStatus;
+  time_delta_minutes: number | null;
+  difference_c: number | null;
+  absolute_difference_c: number | null;
+  pair_window_minutes: number;
+  message: string | null;
+  checked_at: string;
+}
+
 export interface IngestRun {
   kind: string;
   status: string;
@@ -81,4 +105,24 @@ export interface OpsResponse {
   counts: { observations: number; forecasts: number; scored_pairs: number };
 }
 
-export interface HealthResponse { ok: boolean; status: "fresh" | "stale"; obs_age_minutes: number | null }
+export interface HealthResponse { api: { status: string; latency_ms: number }; database: { status: "connected" | "unavailable"; latency_ms?: number; code?: string | null }; status: "fresh" | "stale" | "degraded" | "unavailable"; obs_age_minutes: number | null; external_sources?: Record<string, { status: "available" | "unavailable"; http_status?: number; latency_ms: number; error?: string }> }
+export interface AnalysisStation extends Station { last_observation: string | null; last_forecast: string | null; first_observation: string | null; first_forecast_valid: string | null; last_forecast_valid: string | null }
+export interface WeatherAnalysisResponse { mode: "history" | "forecast" | "locations"; variable: Variable; stations: Station[]; series: Array<{ icao: string; name: string; t: string; value?: number | null; series?: string; model_code?: string; model_label?: string; issued_at?: string; lead_hours?: number; forecast?: number | null; actual?: number | null; actual_t?: string | null }>; message: string }
+
+export interface NepalPlace { id: number; name: string; province: string | null; district: string | null; latitude: number; longitude: number; elevation_m: number | null; timezone: string; country: "Nepal" }
+export interface NepalWeatherResponse {
+  location: { latitude: number; longitude: number };
+  station: Pick<Station, "icao" | "name" | "lat" | "lon" | "elev_m">;
+  source: string;
+  data_type: string;
+  timezone: string;
+  forecast_retrieved_at: string;
+  forecast: {
+    latitude: number; longitude: number; elevation?: number; timezone: string;
+    current: Record<string, number | string | null>; current_units?: Record<string, string>;
+    hourly: Record<string, Array<number | string | null>>; hourly_units?: Record<string, string>;
+    daily: Record<string, Array<number | string | null>>; daily_units?: Record<string, string>;
+  };
+  station_report: { station: Pick<Station, "icao" | "name" | "lat" | "lon" | "elev_m">; observation: Observation | null; age_minutes: number | null; checked_at: string | null; attempted_at: string; status: "available" | "missing" | "unavailable"; error?: string };
+}
+export interface StationReportResponse { station: Pick<Station, "icao" | "name" | "lat" | "lon" | "elev_m">; observation: Observation | null; age_minutes: number | null; checked_at: string; attempted_at: string; status: "available" | "missing" }

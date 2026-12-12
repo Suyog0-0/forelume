@@ -4,6 +4,12 @@ export function formatNpt(timestamp: string): string {
   });
 }
 
+export function formatNptDetailed(timestamp: string): string {
+  return new Date(timestamp).toLocaleString("en-GB", {
+    timeZone: "Asia/Kathmandu", dateStyle: "medium", timeStyle: "short",
+  });
+}
+
 export function ageText(minutes: number | null | undefined): string {
   if (minutes == null) return "no data";
   if (!Number.isFinite(minutes) || minutes < 0) return "age unavailable";
