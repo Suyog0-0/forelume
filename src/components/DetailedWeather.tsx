@@ -1,6 +1,9 @@
-import { Suspense, lazy, useCallback, useEffect, useState } from "react";
-import { getCachedResponse, getLatest, getOps, getStations, isAbortError } from "../api";
-import type { AnalysisStation, LatestResponse, OpsResponse } from "../contracts";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from "react";
+import { getCachedResponse, getLatest, getNepalWeather, getOps, getScoreboard, getStations, getStationReport, isAbortError } from "../api";
+import type { AnalysisStation, LatestResponse, NepalWeatherResponse, OpsResponse, ScoreboardResponse, StationReportResponse } from "../contracts";
+import { modelName } from "../displayNames";
+import { buildSimpleComparison, formatRelativeMinutes } from "../simpleComparison";
+import { formatTempWhole, pickNewestObservation } from "../weatherTruth";
 import LiveCard from "./LiveCard";
 import LiveComparisonAnalytics from "./LiveComparisonAnalytics";
 import WeatherWorkspace from "./WeatherWorkspace";
@@ -90,6 +93,15 @@ export default function DetailedWeather({ onStatusChange }: { onStatusChange?: (
     () => getCachedResponse<{ stations: AnalysisStation[] }>("/api/stations")?.data.stations ?? [],
   );
   const [ops, setOps] = useState<OpsResponse | null>(() => getCachedResponse<OpsResponse>("/api/ops")?.data ?? null);
+  const [weather, setWeather] = useState<NepalWeatherResponse | null>(
+    () => getCachedResponse<NepalWeatherResponse>("nepal-weather:forecast")?.data ?? null,
+  );
+  const [stationReport, setStationReport] = useState<StationReportResponse | null>(
+    () => getCachedResponse<StationReportResponse>("station-report")?.data ?? null,
+  );
+  const [scoreboard, setScoreboard] = useState<ScoreboardResponse | null>(
+    () => getCachedResponse<ScoreboardResponse>("/api/scoreboard?variable=temp")?.data ?? null,
+  );
   const [error, setError] = useState("");
   const [latestRefreshing, setLatestRefreshing] = useState(false);
   const [latestAttemptAt, setLatestAttemptAt] = useState<string | null>(null);
@@ -135,8 +147,70 @@ export default function DetailedWeather({ onStatusChange }: { onStatusChange?: (
     getOps(controller.signal)
       .then((result) => setOps(result))
       .catch(() => undefined);
+    getStationReport(false, controller.signal)
+      .then((result) => setStationReport(result))
+      .catch(() => undefined);
+    getNepalWeather({ includeReport: false, signal: controller.signal })
+      .then((result) => setWeather(result))
+      .catch(() => undefined);
+    getScoreboard("temp", controller.signal)
+      .then((result) => setScoreboard(result))
+      .catch(() => undefined);
     return () => controller.abort();
   }, [loadLatest]);
+
+  const whatMatters = useMemo(() => {
+    const canonicalObs = pickNewestObservation(stationReport?.observation, latest?.observation);
+    const obsTemp = formatTempWhole(canonicalObs?.temp_c);
+    const obsMs = canonicalObs?.report_time ? Date.parse(canonicalObs.report_time) : Number.NaN;
+    const ageMin = Number.isFinite(obsMs) ? Math.max(0, Math.round((Date.now() - obsMs) / 60_000)) : (latest?.age_minutes ?? null);
+    const obsNote = canonicalObs ? `VNKT · ${formatRelativeMinutes(ageMin, "Just reported")}` : "Station report unavailable";
+
+    let diffValue = "Pending match";
+    let diffNote = "Awaiting aligned forecast hour";
+    let diffTone: "is-forecast" | "is-ok" | "" = "";
+    if (weather && canonicalObs) {
+      const merged: NepalWeatherResponse = {
+        ...weather,
+        station_report: {
+          station: stationReport?.station ?? { icao: "VNKT", name: "Kathmandu/Tribhuvan Intl", lat: 27.6981, lon: 85.3592, elev_m: 1338 },
+          observation: canonicalObs,
+          history: stationReport?.history,
+          source: stationReport?.source,
+          age_minutes: ageMin,
+          checked_at: stationReport?.checked_at ?? latest?.checked_at ?? null,
+          attempted_at: stationReport?.attempted_at ?? new Date().toISOString(),
+          status: "available",
+        },
+      };
+      const summary = buildSimpleComparison(merged);
+      if (summary.currentDiff) {
+        const { diff_c, abs_diff_c } = summary.currentDiff;
+        if (abs_diff_c < 0.05) {
+          diffValue = "In agreement";
+          diffTone = "is-ok";
+        } else {
+          diffValue = `${abs_diff_c.toFixed(1)}°C ${diff_c > 0 ? "warmer" : "cooler"}`;
+          diffTone = "is-forecast";
+        }
+        diffNote = `Open-Meteo vs airport (${Math.round(summary.currentDiff.time_gap_minutes)} min gap)`;
+      }
+    }
+
+    const bestTemp = (scoreboard?.rows ?? [])
+      .filter((row): row is typeof row & { mae: number } => row.mae !== null)
+      .sort((a, b) => a.mae - b.mae)[0];
+    const modelValue = bestTemp ? modelName(bestTemp.model_code, bestTemp.model_label) : "No verified scores";
+    const modelNote = bestTemp ? `${bestTemp.mae.toFixed(1)}°C MAE · ${bestTemp.n} matched hrs` : "Waiting for matched archive pairs";
+
+    const opsValue = ops ? `${ops.observations_24h}/${ops.expected_24h} reports` : "Checking…";
+    const opsNote = ops ? `Last 24h retained · ${ops.counts.scored_pairs} scored pairs` : "Loading pipeline status";
+    const opsTone: "is-ok" | "is-warn" | "" = ops
+      ? (ops.obs_age_minutes !== null && ops.obs_age_minutes > 90 ? "is-warn" : "is-ok")
+      : "";
+
+    return { obsTemp, obsNote, diffValue, diffNote, diffTone, modelValue, modelNote, opsValue, opsNote, opsTone };
+  }, [stationReport, latest, weather, scoreboard, ops]);
 
   useEffect(() => {
     if (typeof IntersectionObserver === "undefined") return;
@@ -212,6 +286,35 @@ export default function DetailedWeather({ onStatusChange }: { onStatusChange?: (
             onRefresh={() => void loadLatest(true)}
           />
         </SectionChapter>
+
+        <section className="what-matters" aria-label="What matters summary">
+          <div className="what-matters-head">
+            <h2>What matters right now</h2>
+            <p>Quick orientation before exploring the analytical sections below.</p>
+          </div>
+          <div className="what-matters-grid">
+            <div className="what-matters-item">
+              <span className="what-matters-label">Airport observation</span>
+              <strong className="what-matters-value is-airport">{whatMatters.obsTemp}</strong>
+              <span className="what-matters-note">{whatMatters.obsNote}</span>
+            </div>
+            <div className="what-matters-item">
+              <span className="what-matters-label">Forecast vs actual</span>
+              <strong className={`what-matters-value ${whatMatters.diffTone}`.trim()}>{whatMatters.diffValue}</strong>
+              <span className="what-matters-note">{whatMatters.diffNote}</span>
+            </div>
+            <div className="what-matters-item">
+              <span className="what-matters-label">Top temperature model</span>
+              <strong className="what-matters-value">{whatMatters.modelValue}</strong>
+              <span className="what-matters-note">{whatMatters.modelNote}</span>
+            </div>
+            <div className="what-matters-item">
+              <span className="what-matters-label">Archive coverage</span>
+              <strong className={`what-matters-value ${whatMatters.opsTone}`.trim()}>{whatMatters.opsValue}</strong>
+              <span className="what-matters-note">{whatMatters.opsNote}</span>
+            </div>
+          </div>
+        </section>
 
         <SectionChapter
           id="live-source-analytics"

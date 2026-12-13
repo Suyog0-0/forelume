@@ -5,6 +5,7 @@ import { formatNpt } from "../time";
 import { modelName, stationName } from "../displayNames";
 import Panel from "./ui/Panel";
 import Notice from "./ui/Notice";
+import Select from "./ui/Select";
 import Skeleton from "./ui/Skeleton";
 
 const WeatherWorkspaceChart = lazy(() => import("./WeatherWorkspaceChart"));
@@ -123,6 +124,8 @@ export default function WeatherWorkspace({ stations, active: activeExperience = 
   const hasForecastValues = (data?.series ?? []).some((point) => point.model_code === effectiveModel && typeof point.forecast === "number" && Number.isFinite(point.forecast));
   const latestPairs = selected.map((icao) => matchedPoints.filter((point) => point.icao === icao).sort((a, b) => String(a.t).localeCompare(String(b.t))).at(-1)).filter((point) => point !== undefined);
 
+  const maxSelectable = Math.min(5, Math.max(1, stations.length));
+  const multiStationAvailable = stations.length >= 2;
   const resetFilters = () => {
     setMode("history");
     setVariable("temp");
@@ -133,6 +136,7 @@ export default function WeatherWorkspace({ stations, active: activeExperience = 
   };
 
   const changeMode = (next: Mode) => {
+    if (next === "locations" && !multiStationAvailable) return;
     setMode(next);
     if (next === "forecast") {
       const selectedStations = stations.filter((station) => selected.includes(station.icao));
@@ -150,18 +154,71 @@ export default function WeatherWorkspace({ stations, active: activeExperience = 
     <Panel
       id="weather-workspace"
       title="Historical & seasonal archive"
-      description="Compare retained station history against the previous year, other Nepal stations, or past model runs."
+      description="Compare retained Kathmandu Airport records against last year, archived forecasts, or other Nepal stations when available."
       toolbar={<div className="filter-workspace">
     <div className="filter-group filter-group-primary"><div className="filter-group-heading"><span>Comparison settings</span><small>Updates apply automatically</small></div><div className="filter-fields">
-      <label className="filter-field filter-mode">Dataset mode<select value={mode} onChange={(e) => changeMode(e.target.value as Mode)}><option value="history">Observed archive + previous year</option><option value="forecast">Archived forecast vs actual</option><option value="locations">Compare station locations</option></select></label>
-      <label className="filter-field">Parameter<select value={variable} onChange={(e) => setVariable(e.target.value as Variable)}><option value="temp">Temperature</option><option value="dew">Dew point</option><option value="wind">Wind speed</option></select></label>
-      {mode === "forecast" && <><label className="filter-field">Forecast model<select value={effectiveModel} onChange={(e) => setForecastModel(e.target.value)}>{(modelOptions.length ? modelOptions : [[forecastModel, "ECMWF IFS"]] as Array<[string, string]>).map(([code, label]) => <option key={code} value={code}>{modelName(code, label)}</option>)}</select></label><label className="filter-field">Forecast lead<select value={lead} onChange={(e) => setLead(Number(e.target.value))}>{[6, 12, 24, 48].map((hour) => <option key={hour} value={hour}>{hour} hours</option>)}</select></label></>}
+      <Select label="Dataset mode" className="filter-mode" value={mode} onChange={(e) => changeMode(e.target.value as Mode)}>
+        <option value="history">Observed archive + previous year</option>
+        <option value="forecast">Archived forecast vs actual</option>
+        <option value="locations" disabled={!multiStationAvailable}>
+          Compare station locations{!multiStationAvailable ? " (needs 2+)" : ""}
+        </option>
+      </Select>
+      <Select label="Parameter" value={variable} onChange={(e) => setVariable(e.target.value as Variable)}>
+        <option value="temp">Temperature</option>
+        <option value="dew">Dew point</option>
+        <option value="wind">Wind speed</option>
+      </Select>
+      {mode === "forecast" && (
+        <>
+          <Select label="Forecast model" value={effectiveModel} onChange={(e) => setForecastModel(e.target.value)}>
+            {(modelOptions.length ? modelOptions : [[forecastModel, "ECMWF IFS"]] as Array<[string, string]>).map(([code, label]) => (
+              <option key={code} value={code}>{modelName(code, label)}</option>
+            ))}
+          </Select>
+          <Select label="Forecast lead" value={lead} onChange={(e) => setLead(Number(e.target.value))}>
+            {[6, 12, 24, 48].map((hour) => <option key={hour} value={hour}>{hour} hours</option>)}
+          </Select>
+        </>
+      )}
     </div></div>
     <div className="filter-group filter-group-range"><div className="filter-group-heading"><span>Locations and time</span><button type="button" className="filter-reset" onClick={resetFilters}>Reset filters</button></div><div className="filter-fields filter-fields-range">
-      <div className="filter-field filter-stations"><span className="filter-field-label" id="station-filter-label">Stations <span className="field-help">{selected.length} of 5 selected</span></span><div className="station-options" role="group" aria-labelledby="station-filter-label">{stations.length ? stations.map((station) => { const checked = selected.includes(station.icao); return <label className="station-option" key={station.icao}><input type="checkbox" checked={checked} disabled={!checked && selected.length >= 5} onChange={(e) => setSelected(e.target.checked ? [...selected, station.icao].slice(0, 5) : selected.filter((code) => code !== station.icao))} /><span className="station-name" title={stationName(station.icao, station.name, true)}>{stationName(station.icao, station.name, true)}</span></label>; }) : <span className="station-empty">Loading stations…</span>}</div></div>
+      <div className="filter-field filter-stations">
+        <span className="filter-field-label" id="station-filter-label">
+          {stations.length <= 1 ? "Station" : "Stations"}{" "}
+          <span className="field-help">
+            {stations.length <= 1 ? "Active feed" : `${selected.length} of ${maxSelectable} selected`}
+          </span>
+        </span>
+        <div className="station-options" role="group" aria-labelledby="station-filter-label">
+          {stations.length ? stations.map((station) => {
+            const checked = selected.includes(station.icao);
+            return (
+              <label className="station-option" key={station.icao}>
+                <input
+                  type="checkbox"
+                  checked={checked}
+                  disabled={(!checked && selected.length >= maxSelectable) || (checked && selected.length <= 1)}
+                  onChange={(e) => setSelected(e.target.checked ? [...selected, station.icao].slice(0, maxSelectable) : selected.filter((code) => code !== station.icao))}
+                />
+                <span className="station-name" title={stationName(station.icao, station.name, true)}>
+                  {stationName(station.icao, station.name, true)}
+                </span>
+              </label>
+            );
+          }) : <span className="station-empty">Loading stations…</span>}
+        </div>
+        {stations.length === 1 && (
+          <span className="filter-hint">1 station active (VNKT) — other Nepal airports do not publish NOAA AWC feeds.</span>
+        )}
+      </div>
       <div className="date-range"><span className="filter-field-label">Time window <span className="required-mark">Required</span></span><div className="date-range-inputs"><label className="filter-field">From<input type="datetime-local" required max={to || undefined} value={from} onChange={(e) => setCustomFrom(e.target.value)} /></label><span className="range-separator" aria-hidden="true">to</span><label className="filter-field">To<input type="datetime-local" required min={from || undefined} value={to} onChange={(e) => setCustomTo(e.target.value)} /></label></div></div>
     </div>{rangeInvalid && <p className="filter-error" role="alert">Choose both dates and make sure To is not earlier than From.</p>}</div>
   </div>}>
+    <div className="section-guide">
+      <span><strong>What this shows</strong> {mode === "forecast" ? "Archived model predictions vs recorded VNKT airport weather." : "Recorded VNKT airport weather over the chosen window (with prior-year baseline when archived)."}</span>
+      <span><strong>Focus on</strong> {mode === "forecast" ? "How closely the dashed forecast tracks real daytime highs and overnight lows." : "Overall trend, seasonal shifts, and any gaps in airport reporting."}</span>
+    </div>
     {error && <Notice tone="warn" title={error} />}
     <p className="analysis-note">{data?.message ?? "Loading source and station coverage…"}</p>
     {!data && !error && !rangeInvalid && <Skeleton height={368} label="Loading weather analysis" />}

@@ -72,7 +72,7 @@ export default function Scoreboard({ active: enabled = true }: { active?: boolea
       id="skill"
       className="scoreboard"
       title="Forecast performance"
-      description="Lowest error wins against repeating the last airport reading."
+      description="Ranks forecast models by average error (MAE) against repeating the last airport reading."
       toolbar={
         <>
           <Segmented label="Variable" value={variable} options={VARIABLE_OPTIONS} onChange={setVariable} />
@@ -92,6 +92,12 @@ export default function Scoreboard({ active: enabled = true }: { active?: boolea
       )}
       {!!rows?.length && (
         <>
+          <div className="panel-pad" style={{ paddingBottom: 0 }}>
+            <div className="section-guide" style={{ marginBottom: 0 }}>
+              <span><strong>What this shows</strong> Average forecast error (MAE) across matched airport timestamps.</span>
+              <span><strong>Focus on</strong> Lower MAE beating the grey persistence bar, backed by sufficient sample counts.</span>
+            </div>
+          </div>
           {bestRow && (
             <div className="sb-winner-strip">
               <div className="sb-winner-copy">
@@ -112,10 +118,10 @@ export default function Scoreboard({ active: enabled = true }: { active?: boolea
             <div className="sb-chart-pad">
               <div className="sb-chart-wrap">
                 <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={chartData} margin={{ top: 8, right: 12, left: -8, bottom: 0 }}>
+                  <BarChart data={chartData} margin={{ top: 8, right: 12, left: 4, bottom: 0 }}>
                     <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" vertical={false} />
                     <XAxis dataKey="model" tickLine={false} axisLine={{ stroke: "var(--chart-grid)" }} tick={{ fill: "var(--chart-axis)", fontSize: 11 }} />
-                    <YAxis width={38} unit={` ${UNIT[variable]}`} tickLine={false} axisLine={false} tick={{ fill: "var(--chart-axis)", fontSize: 11 }} />
+                    <YAxis width={46} unit={` ${UNIT[variable]}`} tickLine={false} axisLine={false} tick={{ fill: "var(--chart-axis)", fontSize: 11 }} />
                     <Tooltip
                       formatter={(val, name) => [`${Number(val).toFixed(2)} ${UNIT[variable]}`, name === "mae" ? "Model MAE" : "Persistence MAE"]}
                       labelFormatter={(_, payload) => payload?.[0]?.payload?.label ?? ""}

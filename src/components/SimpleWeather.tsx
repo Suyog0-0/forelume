@@ -4,6 +4,7 @@ import { formatNpt, formatNptDetailed } from "../time";
 import { useNepalWeather } from "../useNepalWeather";
 import { weatherCondition, weatherSummary } from "../weather";
 import { formatRelativeMinutes, nptDateKey, parseNptIso } from "../simpleComparison";
+import { resolveCanonicalHeroReading } from "../weatherTruth";
 import Icon from "./ui/Icon";
 import { MetricIcon } from "./icons/AppIcon";
 import WeatherIcon from "./icons/WeatherIcon";
@@ -54,7 +55,7 @@ function stationFreshness(ageMinutes: number | null, hasTimestamp: boolean) {
   return { label: "Recent report", tone: "ok" as const, stale: false };
 }
 
-function HeroWeather({ weather, loading, todayIndex }: { weather: NepalWeatherResponse | null; loading: boolean; todayIndex: number }) {
+function HeroWeather({ weather, loading, todayIndex, now }: { weather: NepalWeatherResponse | null; loading: boolean; todayIndex: number; now: number }) {
   if (loading && !weather) {
     return (
       <section className="sw-hero sw-hero-loading" aria-label="Current weather">
@@ -66,17 +67,21 @@ function HeroWeather({ weather, loading, todayIndex }: { weather: NepalWeatherRe
   const current = weather.forecast.current;
   const daily = weather.forecast.daily;
   const condition = weatherCondition(current.weather_code);
-  const latest = n(current.temperature_2m);
   const rainChance = n(daily.precipitation_probability_max?.[todayIndex]);
   const humidity = n(current.relative_humidity_2m);
   const windSpeed = n(current.wind_speed_10m);
   const windDir = n(current.wind_direction_10m);
+  const heroReading = resolveCanonicalHeroReading({
+    stationObservation: weather.station_report.observation,
+    forecastCurrentTemp: n(current.temperature_2m),
+    nowMs: now,
+  });
   const nearTermRainChance = upcomingHours(weather)
     .slice(0, 24)
     .map(({ index }) => n(weather.forecast.hourly.precipitation_probability?.[index]))
     .filter((value): value is number => value !== null)
     .reduce<number | null>((max, value) => max === null ? value : Math.max(max, value), null);
-  const summary = weatherSummary({ code: current.weather_code, temperature: latest, rainChance: nearTermRainChance, windSpeed });
+  const summary = weatherSummary({ code: current.weather_code, temperature: heroReading.tempWhole, rainChance: nearTermRainChance, windSpeed });
   const modelTime = typeof current.time === "string" && validTime(current.time) ? current.time : null;
 
   const extraFacts: Array<{ label: string; value: string; icon: "cloud" | "gauge" | "eye" }> = [
@@ -93,18 +98,21 @@ function HeroWeather({ weather, loading, todayIndex }: { weather: NepalWeatherRe
           <Icon name="map-pin" size={14} />
           <span>Kathmandu, Nepal</span>
         </div>
-        {modelTime && (
-          <span className="sw-updated">
-            <Icon name="clock" size={13} />
-            {formatNpt(new Date(parseNptIso(modelTime)).toISOString())} NPT
-          </span>
-        )}
+        <div className="sw-hero-source-badges">
+          <StatusBadge tone={heroReading.freshness.tone}>{heroReading.sourceBadgeLabel}</StatusBadge>
+          {modelTime && (
+            <span className="sw-updated">
+              <Icon name="clock" size={13} />
+              {formatNpt(new Date(parseNptIso(modelTime)).toISOString())} NPT
+            </span>
+          )}
+        </div>
       </div>
 
       <div className="sw-hero-grid">
         <div className="sw-hero-primary">
           <div className="sw-temp-row">
-            <strong className="sw-temp">{latest === null ? "—" : Math.round(latest)}<span>°C</span></strong>
+            <strong className="sw-temp">{heroReading.tempWhole === null ? "—" : heroReading.tempWhole}<span>°C</span></strong>
             <div className="sw-condition-badge">
               <span className="wx-icon-badge" data-wx-tone={condition.tone}>
                 <WeatherIcon className="sw-hero-icon" condition={condition.icon} size={32} label={condition.label} animate />
@@ -112,6 +120,9 @@ function HeroWeather({ weather, loading, todayIndex }: { weather: NepalWeatherRe
               <div>
                 <p className="sw-condition-label">
                   <span className="wx-chip" data-wx-tone={condition.tone}>{condition.label}</span>
+                  {heroReading.sourceKind === "airport" && heroReading.modelEstimateWhole !== null && (
+                    <span className="meta-sample-pill">Model est: {heroReading.modelEstimateWhole}°C</span>
+                  )}
                 </p>
                 <p className="sw-summary">{summary}</p>
               </div>
@@ -235,7 +246,7 @@ export default function SimpleWeather({ active = false, onStatusChange }: { acti
         </div>
       )}
 
-      {(weather && current) ? <HeroWeather weather={weather} loading={state.loading} todayIndex={todayDailyIndex} /> : state.loading ? <HeroWeather weather={null} loading todayIndex={0} /> : null}
+      {(weather && current) ? <HeroWeather weather={weather} loading={state.loading} todayIndex={todayDailyIndex} now={now} /> : state.loading ? <HeroWeather weather={null} loading todayIndex={0} now={now} /> : null}
 
       {!weather && state.loading && (
         <Panel className="sw-comparison-panel" title="Hourly forecast & source comparison" description="Loading airport observations and upcoming forecast hours.">

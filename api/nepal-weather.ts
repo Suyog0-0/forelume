@@ -3,7 +3,7 @@ import type { ApiHandler } from "./http";
 import { cached } from "../lib/cache.ts";
 import { fetchNepalWeather } from "../lib/sources/nepal-weather.ts";
 import { logApiFailure } from "../lib/diagnostics.ts";
-import { getLatestObservation } from "../lib/queries.ts";
+import { getCanonicalStationSnapshot } from "../lib/station-live.ts";
 
 const STATION_ICAO = "VNKT";
 const stationConfig = configuredStations.find((station) => station.icao === STATION_ICAO);
@@ -27,13 +27,21 @@ const handler: ApiHandler = async (request, response) => {
   );
 
   const stationCheck = includeReport
-    ? getLatestObservation(STATION_ICAO, { forceRefresh })
-        .then((report) => ({ report, error: null as string | null, checkedAt: report?.checked_at ?? new Date().toISOString() }))
+    ? getCanonicalStationSnapshot(STATION_ICAO, { forceRefresh })
+        .then(({ snapshot, age_minutes, cacheState, recoveredFromRuntime }) => ({
+          station: snapshot.station,
+          observation: snapshot.observation,
+          history: snapshot.history,
+          source: snapshot.source,
+          age_minutes,
+          checkedAt: snapshot.checked_at,
+          error: cacheState === "stale" || recoveredFromRuntime ? "Showing most recent valid station reading." : null,
+        }))
         .catch((error: unknown) => {
           logApiFailure("station-report-check", error, started, { station: STATION_ICAO });
-          return { report: null, error: "The station archive could not be checked.", checkedAt: null };
+          return { station: stationLocation, observation: null, history: [], source: "db-archive" as const, age_minutes: null, checkedAt: null, error: "The station archive could not be checked." };
         })
-    : Promise.resolve({ report: null, error: null as string | null, checkedAt: null as string | null });
+    : Promise.resolve({ station: stationLocation, observation: null, history: [], source: "db-archive" as const, age_minutes: null, checkedAt: null as string | null, error: null as string | null });
 
   try {
     const [{ value: forecastEntry }, stationResult] = await Promise.all([forecastPromise, stationCheck]);
@@ -47,12 +55,14 @@ const handler: ApiHandler = async (request, response) => {
       forecast_retrieved_at: forecastEntry.retrievedAt,
       forecast: forecastEntry.forecast,
       station_report: {
-        station: stationResult.report?.station ?? stationLocation,
-        observation: stationResult.report?.observation ?? null,
-        age_minutes: stationResult.report?.age_minutes ?? null,
+        station: stationResult.station,
+        observation: stationResult.observation,
+        history: stationResult.history,
+        source: stationResult.source,
+        age_minutes: stationResult.age_minutes,
         checked_at: stationResult.checkedAt,
         attempted_at: attemptedAt,
-        status: !includeReport ? "missing" : stationResult.error ? "unavailable" : stationResult.report ? "available" : "missing",
+        status: !includeReport ? "missing" : stationResult.error ? "unavailable" : stationResult.observation ? "available" : "missing",
         ...(stationResult.error ? { error: stationResult.error } : {}),
       },
     });

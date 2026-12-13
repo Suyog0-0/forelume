@@ -7,6 +7,7 @@ import { modelName, stationName } from "../displayNames";
 import Icon from "./ui/Icon";
 import Notice from "./ui/Notice";
 import Panel from "./ui/Panel";
+import Select from "./ui/Select";
 import Skeleton from "./ui/Skeleton";
 import StatusBadge from "./ui/StatusBadge";
 
@@ -115,10 +116,24 @@ export default function SourcePerformance({ active }: { active: boolean }) {
   const observationAge = data?.metar.observation_age_minutes ?? null;
 
   return <Panel id="source-performance" className="source-performance" title="Source freshness & forecast verification" description="Compare when station reports and model runs became available, then verify archived forecasts against nearby METAR observations." toolbar={<div className="source-controls">
-    <label className="filter-field">Verification period<select value={period} onChange={(event) => setPeriod(Number(event.target.value) as Period)}><option value={1}>Last 24 hours</option><option value={7}>Last 7 days</option><option value={30}>Last 30 days</option></select></label>
-    <label className="filter-field">Forecast issue lead<select value={lead} onChange={(event) => setLead(Number(event.target.value) as Lead)}>{([6, 12, 24, 48] as const).map((hours) => <option key={hours} value={hours}>{hours} hours</option>)}</select></label>
-    {data?.models.length ? <label className="filter-field">Model<select value={selected?.code ?? ""} onChange={(event) => setModelCode(event.target.value)}>{data.models.map((model) => <option key={model.code} value={model.code}>{modelName(model.code, model.label)}</option>)}</select></label> : null}
+    <Select label="Verification period" value={period} onChange={(event) => setPeriod(Number(event.target.value) as Period)}>
+      <option value={1}>Last 24 hours</option>
+      <option value={7}>Last 7 days</option>
+      <option value={30}>Last 30 days</option>
+    </Select>
+    <Select label="Forecast issue lead" value={lead} onChange={(event) => setLead(Number(event.target.value) as Lead)}>
+      {([6, 12, 24, 48] as const).map((hours) => <option key={hours} value={hours}>{hours} hours</option>)}
+    </Select>
+    {data?.models.length ? (
+      <Select label="Model" value={selected?.code ?? ""} onChange={(event) => setModelCode(event.target.value)}>
+        {data.models.map((model) => <option key={model.code} value={model.code}>{modelName(model.code, model.label)}</option>)}
+      </Select>
+    ) : null}
   </div>}>
+    <div className="section-guide">
+      <span><strong>What this shows</strong> How long METAR reports and model updates take to arrive and verify.</span>
+      <span><strong>Focus on</strong> Report age vs receipt time, archive delay, and whether newer runs lower error.</span>
+    </div>
     {error && <div className="notice-gap"><Notice tone="warn" title="Source analysis unavailable">{error}</Notice></div>}
     {loading && !data && <div className="source-loading"><Skeleton height={92} /><Skeleton height={320} /></div>}
     {data && <>

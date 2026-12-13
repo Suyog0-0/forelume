@@ -1,6 +1,7 @@
 import type { CSSProperties, ReactNode } from "react";
 import type { ForecastPoint, LatestResponse, Observation } from "../contracts";
 import { classifyReportFreshness, formatRelativeMinutes } from "../simpleComparison";
+import { roundWholeTemp } from "../weatherTruth";
 import { flightCategoryName, modelName, stationName } from "../displayNames";
 import { weatherConditionFromText } from "../weather";
 import WeatherIcon from "./icons/WeatherIcon";
@@ -184,7 +185,7 @@ export default function LiveCard({
           <span className="temperature-label">Observed at airport</span>
           <div className="live-temp-row">
             <p className="temperature-value">
-              {observation.temp_c ?? "—"}
+              {roundWholeTemp(observation.temp_c) ?? "—"}
               <span>°C</span>
             </p>
             {condVisual && (

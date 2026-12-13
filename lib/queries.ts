@@ -2,6 +2,7 @@ import type { QueryResultRow } from "pg";
 import { cached } from "./cache.ts";
 import { getPool } from "./db.ts";
 import { logApiFailure } from "./diagnostics.ts";
+import { getCanonicalStationSnapshot } from "./station-live.ts";
 import type { CompareResponse, ForecastPoint, ForecastSeries, HealthResponse, IngestRun, LatestResponse, Observation, OpsResponse, ScoreRow, SourceFreshnessRun, SourceModelSummary, SourcePerformanceResponse, Variable, Station } from "../src/contracts";
 import { median, positiveMinutesBetween, temperatureMetrics, updateIntervals } from "./source-metrics.ts";
 
@@ -47,43 +48,26 @@ export async function findStation(icao: string): Promise<Station | null> {
 }
 
 export async function getLatest(icao: string, { forceRefresh = false }: { forceRefresh?: boolean } = {}): Promise<LatestResponse | null> {
-  const { value } = await cached(`latest:${icao}`, async () => {
-    const pool = getPool("reader");
-    const [station, obsResult, forecasts] = await Promise.all([
-      findStation(icao),
-      pool.query<Observation & QueryResultRow>(
-        `SELECT o.report_time, o.temp_c, o.dewpoint_c, o.wind_dir_deg, o.wind_variable, o.wind_speed_kt, o.visibility_m, o.visibility_capped, o.pressure_hpa, o.weather_text, o.flight_category, o.raw_metar, o.receipt_time
-         FROM observation o JOIN station s ON s.station_id = o.station_id
-         WHERE s.icao = $1 AND o.report_time <= now() + interval '10 minutes'
-         ORDER BY o.report_time DESC LIMIT 1`,
-        [icao],
-      ),
-      pool.query<ForecastPoint & QueryResultRow>(
-        `SELECT DISTINCT ON (m.code, f.valid_utc) m.code, m.label, f.valid_utc, f.temp_c, f.as_of_utc
-         FROM forecast f JOIN station s ON s.station_id = f.station_id JOIN model m ON m.model_id = f.model_id
-         WHERE s.icao = $1 AND f.valid_utc > now() AND f.valid_utc <= now() + interval '6 hours'
-         ORDER BY m.code, f.valid_utc, f.as_of_utc DESC`,
-        [icao],
-      ),
-    ]);
-    if (!station) return null;
-    const rawObs = obsResult.rows[0] ?? null;
-    const observation: Observation | null = rawObs
-      ? {
-          ...rawObs,
-          report_time: new Date(rawObs.report_time).toISOString(),
-          receipt_time: rawObs.receipt_time ? new Date(rawObs.receipt_time).toISOString() : null,
-        }
-      : null;
-    return { station, observation, next_hours: forecasts.rows, checked_at: new Date().toISOString() };
-  }, { freshMs: 25_000, staleMs: 1_800_000, forceRefresh, allowStaleOnError: true });
-  if (!value) return null;
+  const pool = getPool("reader");
+  const [station, canonicalResult, forecasts] = await Promise.all([
+    findStation(icao),
+    getCanonicalStationSnapshot(icao, { forceRefresh }).catch(() => null),
+    pool.query<ForecastPoint & QueryResultRow>(
+      `SELECT DISTINCT ON (m.code, f.valid_utc) m.code, m.label, f.valid_utc, f.temp_c, f.as_of_utc
+       FROM forecast f JOIN station s ON s.station_id = f.station_id JOIN model m ON m.model_id = f.model_id
+       WHERE s.icao = $1 AND f.valid_utc > now() AND f.valid_utc <= now() + interval '6 hours'
+       ORDER BY m.code, f.valid_utc, f.as_of_utc DESC`,
+      [icao],
+    ),
+  ]);
+  if (!station) return null;
+  const observation = canonicalResult?.snapshot.observation ?? null;
   return {
-    station: value.station,
-    observation: value.observation,
-    age_minutes: value.observation ? minutesSince(value.observation.report_time) : null,
-    next_hours: value.next_hours,
-    checked_at: value.checked_at,
+    station,
+    observation,
+    age_minutes: canonicalResult?.age_minutes ?? (observation ? minutesSince(observation.report_time) : null),
+    next_hours: forecasts.rows,
+    checked_at: canonicalResult?.snapshot.checked_at ?? new Date().toISOString(),
   };
 }
 

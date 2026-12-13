@@ -308,3 +308,46 @@
   justify-content: center;
   width: 30px;
 }
+
+/* ---------- Shared Custom Select Control ---------- */
+.select-wrap {
+  align-items: center;
+  display: inline-flex;
+  max-width: 100%;
+  min-width: 0;
+  position: relative;
+  width: fit-content;
+}
+.ui-select {
+  appearance: none;
+  background: var(--input-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  max-width: 100%;
+  min-height: 38px;
+  min-width: 150px;
+  padding: 0 34px 0 12px;
+  text-overflow: ellipsis;
+  transition: border-color var(--duration) var(--ease), box-shadow var(--duration) var(--ease), background-color var(--duration) var(--ease);
+}
+.ui-select:hover { border-color: var(--border-strong); background: var(--surface); }
+.ui-select:focus-visible {
+  border-color: var(--focus);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 16%, transparent);
+  outline: 0;
+}
+.select-arrow {
+  color: var(--text-3);
+  pointer-events: none;
+  position: absolute;
+  right: 11px;
+  top: 50%;
+  transform: translateY(-50%);
+  transition: color var(--duration) var(--ease);
+}
+.select-wrap:hover .select-arrow { color: var(--text); }

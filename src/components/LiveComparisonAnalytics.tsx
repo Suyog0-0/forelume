@@ -3,6 +3,7 @@ import { Area, Bar, BarChart, CartesianGrid, Cell, ComposedChart, Line, Referenc
 import { getCachedResponse, getNepalWeather, getStationReport, isAbortError } from "../api";
 import type { LatestResponse, NepalWeatherResponse, StationReportResponse } from "../contracts";
 import { buildSimpleComparison, formatRelativeMinutes, parseNptIso, type ComparisonPoint } from "../simpleComparison";
+import { formatTempPrecise, pickNewestObservation } from "../weatherTruth";
 import { formatNpt, formatNptDetailed } from "../time";
 import AgreementMetric from "./ui/AgreementMetric";
 import { MetricIcon } from "./icons/AppIcon";
@@ -96,9 +97,13 @@ export default function LiveComparisonAnalytics({ latestArchive }: LiveCompariso
 
   const combined = useMemo(() => {
     if (!weather || !report) return null;
-    const merged: NepalWeatherResponse = { ...weather, station_report: { ...report } };
+    const canonicalObs = pickNewestObservation(report.observation, latestArchive?.observation);
+    const mergedReport: StationReportResponse = canonicalObs && canonicalObs !== report.observation
+      ? { ...report, observation: canonicalObs, age_minutes: latestArchive?.age_minutes ?? report.age_minutes }
+      : report;
+    const merged: NepalWeatherResponse = { ...weather, station_report: { ...mergedReport } };
     return buildSimpleComparison(merged, now);
-  }, [weather, report, now]);
+  }, [weather, report, latestArchive, now]);
 
   const diffBars = useMemo(() => {
     if (!combined || !report?.history?.length || !weather) return [];
@@ -181,7 +186,7 @@ export default function LiveComparisonAnalytics({ latestArchive }: LiveCompariso
                 <span className="sw-source-btn-title">Kathmandu Airport (VNKT)</span>
               </div>
               <strong className="sw-source-btn-temp">
-                {combined.latestObs?.temp_c != null ? `${combined.latestObs.temp_c.toFixed(1)} °C` : "—"}
+                {combined.latestObs?.temp_c != null ? formatTempPrecise(combined.latestObs.temp_c) : "—"}
               </strong>
               <span className="sw-source-btn-sub">
                 {combined.latestObs ? `Actual observation · ${formatRelativeMinutes(combined.latestObs.age_minutes, "Just now")}` : "Unavailable"}
@@ -213,9 +218,9 @@ export default function LiveComparisonAnalytics({ latestArchive }: LiveCompariso
               </div>
               <strong className="sw-source-btn-temp">
                 {currentDiff
-                  ? `${currentDiff.forecast_temp_c.toFixed(1)} °C`
+                  ? formatTempPrecise(currentDiff.forecast_temp_c)
                   : combined.forecastInfo.temp_c !== null
-                    ? `${combined.forecastInfo.temp_c.toFixed(1)} °C`
+                    ? formatTempPrecise(combined.forecastInfo.temp_c)
                     : "—"}
               </strong>
               <span className="sw-source-btn-sub">

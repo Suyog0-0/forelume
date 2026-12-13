@@ -115,7 +115,7 @@ export default function ReportComparison({ active = true }: { active?: boolean }
       id="source-comparison"
       className="source-comparison"
       title="DHM Nepal vs NOAA AWC station report"
-      description="Compare whether Nepal’s Department of Hydrology and Meteorology and NOAA Aviation Weather Center agree on latest VNKT airport temperatures."
+      description="Live check comparing Nepal’s Department of Hydrology & Meteorology against NOAA Aviation Weather Center for VNKT."
       actions={
         <div className="report-actions">
           {data && <StatusBadge tone={comparisonTone(data.status)}>{STATUS_LABEL[data.status]}</StatusBadge>}
@@ -133,6 +133,10 @@ export default function ReportComparison({ active = true }: { active?: boolean }
       {!data && !error && <Skeleton height={112} label="Loading report comparison" />}
       {data && (
         <>
+          <div className="section-guide">
+            <span><strong>What this shows</strong> Two independent weather feeds for Kathmandu Airport checked side by side.</span>
+            <span><strong>Focus on</strong> Whether both feeds issued fresh readings within {data.pair_window_minutes} minutes and agree on temperature.</span>
+          </div>
           <div className="meta-row">
             <span className="meta-chip is-neutral">
               Last checked <strong>{formatTime(data.checked_at)} NPT</strong>

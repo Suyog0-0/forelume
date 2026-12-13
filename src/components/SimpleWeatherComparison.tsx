@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { Area, CartesianGrid, ComposedChart, Line, ReferenceArea, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import type { NepalWeatherResponse } from "../contracts";
 import { buildSimpleComparison, formatRelativeMinutes, parseNptIso, type ComparisonPoint } from "../simpleComparison";
+import { formatTempPrecise } from "../weatherTruth";
 import { formatNpt, formatNptDetailed } from "../time";
 import { weatherCondition } from "../weather";
 import AgreementMetric from "./ui/AgreementMetric";
@@ -215,7 +216,7 @@ export default function SimpleWeatherComparison({
               <MetricIcon name="chevron-down" size={14} className="sw-disclosure-chevron" />
             </div>
             <strong className="sw-source-btn-temp">
-              {displayedObsTemp !== null ? `${displayedObsTemp.toFixed(1)}°C` : reportRefreshing ? "…" : "Unavailable"}
+              {displayedObsTemp !== null ? formatTempPrecise(displayedObsTemp) : reportRefreshing ? "…" : "Unavailable"}
             </strong>
             <span className="sw-source-btn-sub">
               {obsAvailable
@@ -258,7 +259,7 @@ export default function SimpleWeatherComparison({
               <MetricIcon name="chevron-down" size={14} className="sw-disclosure-chevron" />
             </div>
             <strong className="sw-source-btn-temp">
-              {displayedFcTemp !== null ? `${displayedFcTemp.toFixed(1)}°C` : "Unavailable"}
+              {displayedFcTemp !== null ? formatTempPrecise(displayedFcTemp) : "Unavailable"}
             </strong>
             <span className="sw-source-btn-sub">
               {fcAvailable ? (fcStale ? "Forecast · Delayed" : "Forecast · Available") : "Forecast unavailable"}

@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { normalizeLiveMetar } from "../api/station-report.ts";
+import { normalizeLiveMetar } from "../lib/station-live.ts";
 import { mergeStationReport } from "../src/stationReportMerge.ts";
+import { pickNewestObservation, resolveCanonicalHeroReading } from "../src/weatherTruth.ts";
 import type { NepalWeatherResponse, StationReportResponse } from "../src/contracts.ts";
 
 function sampleWeather(): NepalWeatherResponse {
@@ -130,4 +131,49 @@ test("mergeStationReport retains valid airport observation and 24h history when 
   assert.equal(afterRecovery.station_report.observation?.temp_c, 17);
   assert.equal(afterRecovery.station_report.status, "available");
   assert.equal(afterRecovery.station_report.history?.length, 2);
+});
+
+test("pickNewestObservation prefers strictly newer valid report_time across sources", () => {
+  const base = sampleWeather().station_report.observation!;
+  const stale = { ...base, report_time: "2026-12-13T06:45:00.000Z", temp_c: 14 };
+  const fresh = { ...base, report_time: "2026-12-13T07:45:00.000Z", temp_c: 16 };
+
+  assert.equal(pickNewestObservation(stale, fresh)?.temp_c, 16);
+  assert.equal(pickNewestObservation(fresh, stale)?.temp_c, 16);
+  assert.equal(pickNewestObservation(null, fresh)?.temp_c, 16);
+  assert.equal(pickNewestObservation(stale, null)?.temp_c, 14);
+  assert.equal(pickNewestObservation(null, null), null);
+});
+
+test("resolveCanonicalHeroReading aligns Hero temperature with canonical airport observation when present and falls back cleanly", () => {
+  const obs = sampleWeather().station_report.observation!;
+  const nowMs = Date.parse("2026-12-13T08:05:00.000Z");
+
+  const withAirport = resolveCanonicalHeroReading({
+    stationObservation: obs,
+    forecastCurrentTemp: 12.7,
+    nowMs,
+  });
+  assert.equal(withAirport.sourceKind, "airport");
+  assert.equal(withAirport.tempWhole, 16);
+  assert.equal(withAirport.modelEstimateWhole, 13);
+  assert.equal(withAirport.ageMinutes, 20);
+  assert.match(withAirport.sourceBadgeLabel, /Kathmandu Airport · 20 minutes ago/);
+
+  const forecastFallback = resolveCanonicalHeroReading({
+    stationObservation: null,
+    forecastCurrentTemp: 12.7,
+    nowMs,
+  });
+  assert.equal(forecastFallback.sourceKind, "forecast");
+  assert.equal(forecastFallback.tempWhole, 13);
+  assert.match(forecastFallback.sourceBadgeLabel, /Open-Meteo estimate/);
+
+  const unavailable = resolveCanonicalHeroReading({
+    stationObservation: null,
+    forecastCurrentTemp: null,
+    nowMs,
+  });
+  assert.equal(unavailable.sourceKind, "unavailable");
+  assert.equal(unavailable.tempWhole, null);
 });
