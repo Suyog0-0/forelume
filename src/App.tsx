@@ -2,7 +2,8 @@ import { Suspense, lazy, useCallback, useEffect, useState } from "react";
 import { getLatest, getNepalWeather, getStationReport, getStations } from "./api";
 import { useTheme } from "./theme";
 import ThemeToggle from "./components/ThemeToggle";
-import Icon from "./components/ui/Icon";
+import BrandLogo from "./components/icons/BrandLogo";
+import { NavigationIcon } from "./components/icons/AppIcon";
 import Skeleton from "./components/ui/Skeleton";
 import type { WeatherApiStatus } from "./components/SimpleWeather";
 import type { DetailedStatus } from "./components/DetailedWeather";
@@ -107,8 +108,7 @@ export default function App() {
             onClick={() => selectExperience("simple")}
             aria-label="Forelume home — Simple Weather"
           >
-            <span className="brand-mark" aria-hidden="true">F</span>
-            <span className="brand-wordmark">Forelume</span>
+            <BrandLogo variant="horizontal" size={28} />
           </a>
 
           <nav className="topnav" aria-label="Weather experiences">
@@ -117,7 +117,7 @@ export default function App() {
               onClick={() => selectExperience("simple")}
               aria-current={experience === "simple" ? "page" : undefined}
             >
-              <Icon name="sun" size={14} />
+              <NavigationIcon name="sun" size={14} />
               <span>Simple Weather</span>
             </a>
             <a
@@ -125,7 +125,7 @@ export default function App() {
               onClick={() => selectExperience("detailed")}
               aria-current={experience === "detailed" ? "page" : undefined}
             >
-              <Icon name="bar-chart" size={14} />
+              <NavigationIcon name="bar-chart" size={14} />
               <span>Detailed Weather</span>
             </a>
           </nav>

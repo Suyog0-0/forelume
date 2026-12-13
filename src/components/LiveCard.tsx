@@ -3,7 +3,7 @@ import type { ForecastPoint, LatestResponse, Observation } from "../contracts";
 import { classifyReportFreshness } from "../simpleComparison";
 import { flightCategoryName, modelName, stationName } from "../displayNames";
 import { weatherConditionFromText } from "../weather";
-import Icon from "./ui/Icon";
+import WeatherIcon from "./icons/WeatherIcon";
 import Panel from "./ui/Panel";
 import Notice from "./ui/Notice";
 import RefreshControl from "./ui/RefreshControl";
@@ -55,8 +55,8 @@ function ModelOutlook({ forecasts }: { forecasts: ForecastPoint[] }) {
   return (
     <div className="outlook">
       <div className="subhead">
-        <h3>Model outlook</h3>
-        <span>Next 6 hours, Nepal time</span>
+        <h3>Model outlook (forecast estimates)</h3>
+        <span>Open-Meteo next 6 hours · Nepal time</span>
       </div>
       {models.length === 0 ? (
         <p className="muted-text">No forecast snapshot yet.</p>
@@ -215,7 +215,7 @@ export default function LiveCard({
             return (
               <Reading label="Reported conditions">
                 <span className="wx-chip" data-wx-tone={visual.tone}>
-                  <Icon name={visual.icon} size={13} />
+                  <WeatherIcon condition={visual.icon} size={14} />
                   {observation.weather_text}
                 </span>
               </Reading>
@@ -225,15 +225,13 @@ export default function LiveCard({
       </div>
 
       <div className="live-foot">
-        <div className="metar">
-          <div className="subhead">
-            <h3 title="METAR is the standard aviation weather report.">Raw METAR</h3>
-          </div>
+        <ModelOutlook forecasts={data.next_hours} />
+        <details className="sw-more-details metar-disclosure">
+          <summary title="METAR is the standard coded aviation weather report.">Raw aviation METAR report</summary>
           <p className="raw" aria-label="Raw METAR aviation weather report" tabIndex={0}>
             {observation.raw_metar}
           </p>
-        </div>
-        <ModelOutlook forecasts={data.next_hours} />
+        </details>
       </div>
     </Panel>
   );

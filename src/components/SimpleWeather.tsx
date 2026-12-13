@@ -5,6 +5,8 @@ import { useNepalWeather } from "../useNepalWeather";
 import { weatherCondition, weatherSummary } from "../weather";
 import { formatRelativeMinutes, nptDateKey, parseNptIso } from "../simpleComparison";
 import Icon from "./ui/Icon";
+import { MetricIcon } from "./icons/AppIcon";
+import WeatherIcon from "./icons/WeatherIcon";
 import Notice from "./ui/Notice";
 import Skeleton from "./ui/Skeleton";
 import Panel from "./ui/Panel";
@@ -105,7 +107,7 @@ function HeroWeather({ weather, loading, todayIndex }: { weather: NepalWeatherRe
             <strong className="sw-temp">{latest === null ? "—" : Math.round(latest)}<span>°C</span></strong>
             <div className="sw-condition-badge">
               <span className="wx-icon-badge" data-wx-tone={condition.tone}>
-                <Icon className="sw-hero-icon" name={condition.icon} size={30} label={condition.label} />
+                <WeatherIcon className="sw-hero-icon" condition={condition.icon} size={32} label={condition.label} animate />
               </span>
               <div>
                 <p className="sw-condition-label">
@@ -128,7 +130,7 @@ function HeroWeather({ weather, loading, todayIndex }: { weather: NepalWeatherRe
           {windSpeed !== null && (
             <div className="sw-vm-item">
               <dt>
-                <span className="sw-wind-arrow" style={{ transform: `rotate(${(windDir ?? 0) + 180}deg)` }} aria-hidden="true">↑</span>
+                <MetricIcon name="wind-vane" size={13} className="sw-wind-arrow" style={{ transform: `rotate(${(windDir ?? 0) + 180}deg)` }} />
                 Wind
               </dt>
               <dd>{windSummary(windSpeed, windDir)}</dd>
@@ -280,7 +282,7 @@ export default function SimpleWeather({ active = false, onStatusChange }: { acti
                       <time className="sw-day-date" dateTime={date}>{dayLabel(date, displayIndex)}</time>
                       <span className="sw-day-cond">
                         <span className="wx-mini-badge" data-wx-tone={condition.tone}>
-                          <Icon className="day-icon" name={condition.icon} size={16} label={condition.label} />
+                          <WeatherIcon className="day-icon" condition={condition.icon} size={17} label={condition.label} />
                         </span>
                         <span>{condition.label}</span>
                       </span>

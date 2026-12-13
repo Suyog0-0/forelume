@@ -5,6 +5,7 @@ import type { ScoreboardResponse, ScoreRow, Variable } from "../contracts";
 import Panel from "./ui/Panel";
 import Segmented from "./ui/Segmented";
 import StatusBadge from "./ui/StatusBadge";
+import { StatusIcon } from "./icons/AppIcon";
 import Notice from "./ui/Notice";
 import Skeleton from "./ui/Skeleton";
 import TableWrap from "./ui/TableWrap";
@@ -59,16 +60,18 @@ export default function Scoreboard({ active: enabled = true }: { active?: boolea
       }));
   }, [rows]);
 
+  const maxSamples = rows ? rows.reduce((m, r) => Math.max(m, r.n), 0) : 0;
+
   return (
     <Panel
       id="skill"
       className="scoreboard"
       title="Forecast performance"
-      description="Mean absolute error vs persistence baseline (lower is better)."
+      description="Average absolute difference (MAE) vs repeating the latest airport report (lower is better)."
       toolbar={
         <>
           <Segmented label="Variable" value={variable} options={VARIABLE_OPTIONS} onChange={setVariable} />
-          <p className="unit-note">Values in {UNIT[variable]}</p>
+          <p className="unit-note">MAE in {UNIT[variable]} · {maxSamples > 0 ? `${maxSamples} matched sample${maxSamples === 1 ? "" : "s"}` : "No samples"}</p>
         </>
       }
       flush
@@ -84,6 +87,13 @@ export default function Scoreboard({ active: enabled = true }: { active?: boolea
       )}
       {!!rows?.length && (
         <>
+          {maxSamples > 0 && maxSamples < 5 && (
+            <div className="panel-pad sb-sample-note">
+              <Notice title={`Early sample size (${maxSamples} matched pair${maxSamples === 1 ? "" : "s"})`}>
+                Treat rankings cautiously until more aligned verification hours accumulate.
+              </Notice>
+            </div>
+          )}
           {chartData.length > 0 && (
             <div className="sb-chart-pad">
               <div className="sb-chart-wrap">
@@ -128,7 +138,12 @@ export default function Scoreboard({ active: enabled = true }: { active?: boolea
                           <th scope="row">
                             <span className="row-title">
                               {models[index][1]}
-                              {best !== null && entry.mae === best && <StatusBadge tone="accent" title="Lowest MAE at this lead time">Best</StatusBadge>}
+                              {best !== null && entry.mae === best && (
+                                <StatusBadge tone="ok" title="Lowest average absolute error (MAE) at this lead time">
+                                  <StatusIcon name="check" size={11} />
+                                  Best MAE
+                                </StatusBadge>
+                              )}
                             </span>
                             <small className="sample-inline">{entry.n} pairs</small>
                           </th>

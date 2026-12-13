@@ -114,8 +114,8 @@ export default function ReportComparison({ active = true }: { active?: boolean }
     <Panel
       id="source-comparison"
       className="source-comparison"
-      title="Station report comparison"
-      description="Compare the latest Kathmandu airport temperature reports from Nepal’s DHM and NOAA Aviation Weather Center."
+      title="DHM Nepal vs NOAA AWC station report"
+      description="Compare whether Nepal’s Department of Hydrology and Meteorology and NOAA Aviation Weather Center agree on latest VNKT airport temperatures."
       actions={
         <div className="report-actions">
           {data && <StatusBadge tone={comparisonTone(data.status)}>{STATUS_LABEL[data.status]}</StatusBadge>}
@@ -143,7 +143,13 @@ export default function ReportComparison({ active = true }: { active?: boolean }
               </span>
             )}
           </div>
-          {data.message && <Notice title={STATUS_LABEL[data.status]}>{data.message}</Notice>}
+          {data.status !== "comparable" && (
+            <div className="notice-gap">
+              <Notice tone={data.status === "missing-source" ? "info" : "warn"} title={STATUS_LABEL[data.status]}>
+                {data.message || "Comparison cannot currently be completed because one reporting source is unavailable, outdated, or too far apart in issue time."}
+              </Notice>
+            </div>
+          )}
           <TableWrap label="Nepal DHM and NOAA airport temperature reports">
             <table className="data-table report-table">
               <thead>
@@ -180,9 +186,11 @@ export default function ReportComparison({ active = true }: { active?: boolean }
             <div className="comparison-result-copy">
               <span className="comparison-eyebrow">Report difference</span>
               <h3>DHM − NOAA AWC</h3>
-              <p>{data.time_delta_minutes === null
-                ? "A difference is calculated when both reports are current and within one hour of each other."
-                : `Report times are ${data.time_delta_minutes} minutes apart. Positive values mean the DHM report is warmer.`}</p>
+              <p>{data.difference_c === null
+                ? "Comparison withheld until both reporting feeds have current reports issued within 1 hour of each other."
+                : Math.abs(data.difference_c) < 0.05
+                  ? `Both sources match (${data.time_delta_minutes ?? 0} min apart).`
+                  : `Report times are ${data.time_delta_minutes ?? 0} minutes apart. ${data.difference_c > 0 ? "DHM is warmer." : "NOAA AWC is warmer."}`}</p>
             </div>
             <div className="comparison-metrics">
               <div className="comparison-metric">

@@ -6,6 +6,7 @@ import { formatNpt, formatNptDetailed } from "../time";
 import { weatherCondition } from "../weather";
 import AgreementMetric from "./ui/AgreementMetric";
 import Icon from "./ui/Icon";
+import WeatherIcon from "./icons/WeatherIcon";
 import Notice from "./ui/Notice";
 import Panel from "./ui/Panel";
 import RefreshControl from "./ui/RefreshControl";
@@ -438,7 +439,7 @@ export default function SimpleWeatherComparison({
                       x={nowMarkerIso}
                       stroke="var(--border-strong)"
                       strokeDasharray="4 4"
-                      label={{ value: "Now · Forecast ahead", position: "insideTopRight", fill: "var(--text-3)", fontSize: 11 }}
+                      label={{ value: "Now · Forecast ahead", position: "insideTopRight", fill: "var(--text-3)", fontSize: 10 }}
                     />
                   )}
                   {latestObsIso && showObserved && (
@@ -447,7 +448,7 @@ export default function SimpleWeatherComparison({
                       stroke="var(--obs-color)"
                       strokeDasharray="2 3"
                       strokeOpacity={0.75}
-                      label={{ value: "Latest report", position: "insideTopLeft", fill: "var(--obs-color)", fontSize: 11 }}
+                      label={{ value: "Latest report", position: "insideTopLeft", dy: 16, fill: "var(--obs-color)", fontSize: 10 }}
                     />
                   )}
                   {showForecast && (
@@ -554,7 +555,7 @@ export default function SimpleWeatherComparison({
                 <article className={`simple-hour${idx === 0 ? " is-now" : ""}`} key={time}>
                   <time dateTime={time}>{hourCardLabel(time, idx)}</time>
                   <span className="wx-mini-badge" data-wx-tone={condition.tone}>
-                    <Icon className="hour-icon" name={condition.icon} size={17} label={condition.label} />
+                    <WeatherIcon className="hour-icon" condition={condition.icon} size={18} label={condition.label} />
                   </span>
                   <strong>{tempLabel(weather.forecast.hourly.temperature_2m?.[index])}</strong>
                   <span className="hour-condition" data-wx-tone={condition.tone}>{condition.label}</span>

@@ -146,9 +146,14 @@ export default function WeatherWorkspace({ stations, active: activeExperience = 
     }
   };
 
-  return <Panel id="weather-workspace" title="Weather comparison" description="Choose a mode, then select the locations, period, and variables to compare." toolbar={<div className="filter-workspace">
+  return (
+    <Panel
+      id="weather-workspace"
+      title="Historical & seasonal archive"
+      description="Compare retained station history against the previous year, other Nepal stations, or past model runs."
+      toolbar={<div className="filter-workspace">
     <div className="filter-group filter-group-primary"><div className="filter-group-heading"><span>Comparison settings</span><small>Updates apply automatically</small></div><div className="filter-fields">
-      <label className="filter-field filter-mode">Mode<select value={mode} onChange={(e) => changeMode(e.target.value as Mode)}><option value="history">Historical observations</option><option value="forecast">Forecast vs actual</option><option value="locations">Compare locations</option></select></label>
+      <label className="filter-field filter-mode">Dataset mode<select value={mode} onChange={(e) => changeMode(e.target.value as Mode)}><option value="history">Observed archive + previous year</option><option value="forecast">Archived forecast vs actual</option><option value="locations">Compare station locations</option></select></label>
       <label className="filter-field">Parameter<select value={variable} onChange={(e) => setVariable(e.target.value as Variable)}><option value="temp">Temperature</option><option value="dew">Dew point</option><option value="wind">Wind speed</option></select></label>
       {mode === "forecast" && <><label className="filter-field">Forecast model<select value={effectiveModel} onChange={(e) => setForecastModel(e.target.value)}>{(modelOptions.length ? modelOptions : [[forecastModel, "ECMWF IFS"]] as Array<[string, string]>).map(([code, label]) => <option key={code} value={code}>{modelName(code, label)}</option>)}</select></label><label className="filter-field">Forecast lead<select value={lead} onChange={(e) => setLead(Number(e.target.value))}>{[6, 12, 24, 48].map((hour) => <option key={hour} value={hour}>{hour} hours</option>)}</select></label></>}
     </div></div>
@@ -180,5 +185,6 @@ export default function WeatherWorkspace({ stations, active: activeExperience = 
     {mode === "forecast" && latestPairs.length > 0 && <section className="forecast-differences" aria-label="Latest forecast and observation differences"><h3>Latest time-aligned comparison</h3><div>{latestPairs.map((point) => { const difference = (point.actual as number) - (point.forecast as number); const station = stations.find((item) => item.icao === point.icao); return <article key={point.icao}><strong>{stationName(point.icao, station?.name)}</strong><span>Observed {Number(point.actual).toFixed(1)} {units[variable]} · {formatNpt(point.actual_t!)} NPT</span><span>{modelName(effectiveModel)} forecast {Number(point.forecast).toFixed(1)} {units[variable]} · valid {formatNpt(point.t)} NPT</span><b>Observed − forecast <em className={difference === 0 ? "" : difference > 0 ? "is-positive" : "is-negative"}>{difference > 0 ? "+" : ""}{difference.toFixed(1)} {units[variable]}</em></b><small>Matched within 30 minutes · {typeof point.lead_hours === "number" ? `${point.lead_hours} h lead` : "Lead unavailable"}</small></article>; })}</div></section>}
     {data && (!chart.length || !chartHasValues) && !(mode === "forecast" && chart.length > 0 && !hasForecastValues) && <Notice title="No records in this window">No matching values are stored for the selected stations, period, and lead time.</Notice>}
     <div className="station-coverage"><strong>Station coverage</strong>{stations.length ? stations.filter((station) => selected.includes(station.icao)).map((station) => <span key={station.icao}>{stationName(station.icao, station.name, true)}: history {station.first_observation ? `since ${new Date(station.first_observation).toLocaleDateString()}` : "unavailable"}; latest observation {station.last_observation ? new Date(station.last_observation).toLocaleString() : "none"}; model forecasts {station.last_forecast ? "available" : "unavailable"}</span>) : <span>Loading station coverage…</span>}</div>
-  </Panel>;
+  </Panel>
+  );
 }
