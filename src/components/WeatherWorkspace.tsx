@@ -236,8 +236,8 @@ export default function WeatherWorkspace({ stations, active: activeExperience = 
   return (
     <Panel
       id="weather-workspace"
-      title="Historical & seasonal archive"
-      description="Explore retained Kathmandu Airport weather trends, seasonal baselines, and archived model accuracy."
+      title="Archive & seasonal explorer"
+      description="Filter time periods, variables, and archived model comparisons."
       toolbar={<div className="filter-workspace">
     <div className="filter-group filter-group-primary">
       <div className="filter-group-heading">
@@ -270,7 +270,7 @@ export default function WeatherWorkspace({ stations, active: activeExperience = 
             <div className="archive-location-badge" aria-label="Station: Kathmandu Tribhuvan Airport (VNKT)">
               <MetricIcon name="map-pin" size={14} />
               <span>Kathmandu</span>
-              <span className="archive-location-meta">Tribhuvan Airport (VNKT)</span>
+              <span className="archive-location-meta">Airport (VNKT)</span>
             </div>
           )}
         </div>

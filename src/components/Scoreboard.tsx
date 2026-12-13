@@ -125,6 +125,8 @@ export default function Scoreboard({ active: enabled = true }: { active?: boolea
                     <XAxis dataKey="model" tickLine={false} axisLine={{ stroke: "var(--chart-grid)" }} tick={{ fill: "var(--chart-axis)", fontSize: 11 }} />
                     <YAxis width={46} unit={` ${UNIT[variable]}`} tickLine={false} axisLine={false} tick={{ fill: "var(--chart-axis)", fontSize: 11 }} />
                     <Tooltip
+                      allowEscapeViewBox={{ x: false, y: false }}
+                      wrapperStyle={{ zIndex: 12, maxWidth: "calc(100vw - 40px)", pointerEvents: "none" }}
                       formatter={(val, name) => [`${Number(val).toFixed(2)} ${UNIT[variable]}`, name === "mae" ? "Model MAE" : "Persistence MAE"]}
                       labelFormatter={(_, payload) => payload?.[0]?.payload?.label ?? ""}
                     />

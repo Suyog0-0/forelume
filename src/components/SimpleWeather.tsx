@@ -132,7 +132,7 @@ function HeroWeather({ weather, loading, todayIndex, now }: { weather: NepalWeat
 
         <dl className="sw-visual-metrics">
           <div className="sw-vm-item">
-            <dt><Icon name="thermometer" size={13} />Feels like · High / Low</dt>
+            <dt><Icon name="thermometer" size={13} />Feels · High / Low</dt>
             <dd>
               {n(current.apparent_temperature) !== null ? `${Math.round(n(current.apparent_temperature)!)}°C` : "—"}
               <span className="sw-vm-sub"> · {tempLabel(daily.temperature_2m_max?.[todayIndex])} / {tempLabel(daily.temperature_2m_min?.[todayIndex])}</span>

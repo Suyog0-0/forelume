@@ -83,9 +83,11 @@ export default function WeatherWorkspaceChart({
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={chart} margin={{ left: 0, right: 8, top: 8, bottom: 0 }}>
             <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" vertical={false} />
-            <XAxis dataKey="t" tickFormatter={formatNpt} minTickGap={56} tickMargin={8} tickLine={false} axisLine={{ stroke: "var(--chart-grid)" }} tick={{ fill: "var(--chart-axis)", fontSize: 11 }} />
+            <XAxis dataKey="t" tickFormatter={formatNpt} minTickGap={68} tickMargin={8} tickLine={false} axisLine={{ stroke: "var(--chart-grid)" }} tick={{ fill: "var(--chart-axis)", fontSize: 11 }} />
             <YAxis width={46} tickMargin={4} tickLine={false} axisLine={false} tick={{ fill: "var(--chart-axis)", fontSize: 11 }} unit={unit} domain={["auto", "auto"]} />
             <Tooltip
+              allowEscapeViewBox={{ x: false, y: false }}
+              wrapperStyle={{ zIndex: 12, maxWidth: "calc(100vw - 40px)", pointerEvents: "none" }}
               content={mode === "forecast" ? <ForecastTooltip unit={unit} /> : undefined}
               labelFormatter={(value) => `${formatNpt(String(value))} Nepal time`}
               formatter={(value, name) => [value == null ? "No observation" : `${Number(value).toFixed(1)} ${unit}`, typeof name === "string" ? seriesName(name, stations) : name]}

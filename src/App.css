@@ -16,7 +16,7 @@
   height: var(--topbar-height);
   margin: 0 auto;
   max-width: 1320px;
-  padding: 0 var(--space-6);
+  padding: 0 max(var(--space-6), env(safe-area-inset-right)) 0 max(var(--space-6), env(safe-area-inset-left));
 }
 .brand {
   align-items: center;
@@ -96,7 +96,7 @@
 
 /* ---------- Shared page container ---------- */
 [hidden] { display: none !important; }
-.page { margin: 0 auto; max-width: 1320px; padding: 0 var(--space-6) var(--space-8); }
+.page { margin: 0 auto; max-width: 1320px; padding: 0 max(var(--space-6), env(safe-area-inset-right)) max(var(--space-8), env(safe-area-inset-bottom)) max(var(--space-6), env(safe-area-inset-left)); }
 .page-loading-shell { display: grid; gap: var(--space-5); padding: var(--space-8) 0; }
 .banner {
   background: var(--warn-soft);
@@ -512,7 +512,7 @@
 .chart-tooltip-diff strong.is-cool { color: var(--fc-color); }
 .sw-comp-axis-note { color: var(--text-3); font-size: var(--text-xs); }
 .sw-comp-chart-scroll { overflow-x: auto; }
-.sw-comp-chart-wrap { height: 265px; isolation: isolate; min-width: 480px; }
+.sw-comp-chart-wrap { height: 265px; isolation: isolate; min-width: 480px; touch-action: pan-y; }
 
 .sw-comp-grid {
   display: grid;
@@ -782,7 +782,7 @@
 .detail-nav {
   align-items: center;
   backdrop-filter: blur(12px);
-  background: color-mix(in srgb, var(--bg) 90%, transparent);
+  background: color-mix(in srgb, var(--bg) 92%, transparent);
   border-bottom: 1px solid var(--border);
   display: flex;
   flex-wrap: wrap;
@@ -790,7 +790,7 @@
   margin: 0 calc(var(--space-2) * -1) var(--space-5);
   padding: var(--space-2) var(--space-2) var(--space-3);
   position: sticky;
-  top: var(--topbar-height);
+  top: var(--topbar-actual-h, var(--topbar-height));
   z-index: 15;
 }
 #overview,
@@ -801,7 +801,7 @@
 #source-performance,
 #operations,
 #sources-health {
-  scroll-margin-top: calc(var(--topbar-height) + 66px);
+  scroll-margin-top: calc(var(--topbar-actual-h, var(--topbar-height)) + 66px);
 }
 .detail-nav a {
   align-items: center;
@@ -1124,7 +1124,7 @@
 /* Charts & tooltips */
 .chart-caption { color: var(--text); font-size: var(--text-sm); font-weight: 600; margin-bottom: var(--space-3); }
 .chart-caption span { color: var(--text-3); font-weight: 400; }
-.chart-wrap { height: 320px; isolation: isolate; margin-left: -6px; }
+.chart-wrap { height: 320px; isolation: isolate; margin-left: -6px; touch-action: pan-y; }
 .notice-gap { margin-bottom: var(--space-4); }
 .chart-tooltip, .recharts-default-tooltip {
   background: var(--surface-elevated) !important;
@@ -1219,8 +1219,8 @@
 .source-chart-title { align-items: baseline; display: flex; flex-wrap: wrap; gap: 4px 16px; justify-content: space-between; margin: 16px 0 8px; }
 .source-chart-title h4 { font-size: var(--text-sm); font-weight: 600; }
 .source-chart-title span, .source-chart-note { color: var(--text-3); font-size: var(--text-xs); }
-.source-chart-wrap { height: 290px; isolation: isolate; }
-.source-chart-wrap.compact { height: 215px; }
+.source-chart-wrap { height: 290px; isolation: isolate; touch-action: pan-y; }
+.source-chart-wrap.compact { height: 215px; touch-action: pan-y; }
 .source-chart-note { line-height: 1.5; margin-top: 8px; }
 .chart-legend .source-line { background: currentColor; display: inline-block; height: 2px; width: 20px; }
 .chart-legend .source-line.forecast { background: repeating-linear-gradient(to right, var(--series-1) 0 6px, transparent 6px 9px); color: var(--series-1); }
@@ -1495,7 +1495,7 @@
 .ops-diag-body { display: grid; gap: var(--space-4); padding-top: var(--space-4); }
 
 .sb-chart-pad { border-bottom: 1px solid var(--border-subtle); padding: var(--space-4) var(--space-6) var(--space-3); }
-.sb-chart-wrap { height: 185px; min-width: 0; width: 100%; }
+.sb-chart-wrap { height: 185px; min-width: 0; touch-action: pan-y; width: 100%; }
 .sb-disclosure { border-top: 1px solid var(--border-subtle); }
 
 /* Footer */
@@ -1545,9 +1545,9 @@
 }
 @media (max-width: 720px) {
   html, body { overflow-x: clip; }
-  html { scroll-padding-top: 148px; }
+  html { scroll-padding-top: calc(var(--topbar-actual-h, 102px) + 64px); }
   .ui-select,
-  .filter-field input[type="datetime-local"] { font-size: 16px; }
+  .filter-field input[type="datetime-local"] { font-size: 16px; min-height: 44px; }
   .what-matters-grid { grid-template-columns: 1fr; }
   .reliability-summary-strip { grid-template-columns: 1fr; }
   .reliability-item + .reliability-item { border-left: 0; border-top: 1px solid var(--border-subtle); }
@@ -1558,38 +1558,49 @@
   #forecast-analysis,
   #source-performance,
   #operations,
-  #sources-health { scroll-margin-top: 152px; }
+  #sources-health { scroll-margin-top: calc(var(--topbar-actual-h, 102px) + 64px); }
   .ops-stages { grid-template-columns: 1fr; }
   .ops-stage { border-right: 0; padding: var(--space-4); }
   .ops-stage + .ops-stage { border-top: 1px solid var(--border-subtle); }
   .sb-chart-pad { padding: var(--space-4) var(--space-4) var(--space-3); }
-  .topbar-inner { flex-wrap: wrap; gap: 0 var(--space-3); height: auto; padding: 10px var(--space-4); }
-  .topnav { flex: 1 0 100%; justify-content: stretch; margin-top: 8px; order: 3; }
-  .topnav a { flex: 1; justify-content: center; }
+  .topbar-inner { flex-wrap: wrap; gap: 0 var(--space-3); height: auto; padding: 8px max(var(--space-4), env(safe-area-inset-right)) 8px max(var(--space-4), env(safe-area-inset-left)); }
+  .topnav { flex: 1 0 100%; justify-content: stretch; margin-top: 6px; order: 3; }
+  .topnav a { flex: 1; justify-content: center; min-height: 40px; }
   .connection-text { border: 0; clip: rect(0 0 0 0); height: 1px; margin: -1px; overflow: hidden; padding: 0; position: absolute; width: 1px; }
-  .page { padding: 0 var(--space-4) var(--space-6); }
-  .simple-page { padding: var(--space-6) 0; }
+  .page { padding: 0 max(var(--space-4), env(safe-area-inset-right)) max(var(--space-6), env(safe-area-inset-bottom)) max(var(--space-4), env(safe-area-inset-left)); }
+  .simple-page { padding: var(--space-5) 0; }
   .sw-hero { padding: var(--space-4); }
   .sw-visual-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .sw-hub-strip { grid-template-columns: 1fr; }
   .sw-hub-tl-row { gap: 8px; grid-template-columns: 80px minmax(0, 1fr) 76px; }
   .sw-comp-chart-wrap { height: 230px; min-width: 0; }
+  .sw-legend-row { gap: 8px; }
+  .sw-metric-tabs { gap: 4px; width: 100%; }
+  .sw-metric-tabs button { flex: 1 1 auto; min-height: 38px; padding: 0 10px; }
+  .sw-legend-pill { font-size: 12px; min-height: 36px; padding: 0 10px; }
+  .sw-details-toggle,
+  .sw-more-details > summary,
+  .dw-tech-disclosure > summary { min-height: 42px; }
+  .filter-reset { min-height: 38px; padding: 0 12px; }
+  .archive-location-badge { max-width: 100%; }
   .sw-day-row { gap: 8px 12px; grid-template-columns: 1fr auto; }
   .sw-day-cond { grid-column: 1; }
   .sw-day-rain { grid-column: 2; grid-row: 1; }
   .sw-day-temps { grid-column: 1 / -1; }
   .source-summary-grid { grid-template-columns: 1fr; }
   .simple-source-heading { align-items: flex-start; flex-direction: column; gap: 4px; }
-  .page-head { align-items: flex-start; flex-direction: column; gap: var(--space-3); padding: var(--space-5) 0 var(--space-4); }
+  .page-head { align-items: flex-start; flex-direction: column; gap: var(--space-3); padding: var(--space-4) 0 var(--space-3); }
   .detail-nav {
     flex-wrap: nowrap;
     margin: 0 calc(var(--space-4) * -1) var(--space-4);
     overflow-x: auto;
     padding: var(--space-2) var(--space-4);
-    scrollbar-width: thin;
-    top: 96px;
+    scrollbar-width: none;
+    top: var(--topbar-actual-h, 102px);
+    -webkit-overflow-scrolling: touch;
   }
-  .detail-nav a { flex: 0 0 auto; white-space: nowrap; }
+  .detail-nav::-webkit-scrollbar { display: none; }
+  .detail-nav a { flex: 0 0 auto; min-height: 40px; padding: 0 13px; white-space: nowrap; }
   .panel-head, .panel-toolbar, .panel-body, .live-main, .live-foot, .panel-pad { padding-left: var(--space-4); padding-right: var(--space-4); }
   .subhead.padded { padding-left: var(--space-4); padding-right: var(--space-4); }
   .issues-body { padding-left: var(--space-4); padding-right: var(--space-4); }

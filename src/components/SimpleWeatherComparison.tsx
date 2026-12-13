@@ -428,14 +428,18 @@ export default function SimpleWeatherComparison({
                   <XAxis
                     dataKey="iso"
                     tickFormatter={(v) => formatNpt(String(v))}
-                    minTickGap={56}
+                    minTickGap={68}
                     tickMargin={8}
                     tickLine={false}
                     axisLine={{ stroke: "var(--chart-grid)" }}
                     tick={{ fill: "var(--chart-axis)", fontSize: 11 }}
                   />
                   <YAxis width={44} unit="°C" tickLine={false} axisLine={false} tick={{ fill: "var(--chart-axis)", fontSize: 11 }} domain={["auto", "auto"]} />
-                  <Tooltip content={<ComparisonTooltip nowMs={now} />} />
+                  <Tooltip
+                    allowEscapeViewBox={{ x: false, y: false }}
+                    wrapperStyle={{ zIndex: 12, maxWidth: "calc(100vw - 40px)", pointerEvents: "none" }}
+                    content={<ComparisonTooltip nowMs={now} />}
+                  />
                   {nowMarkerIso && (
                     <ReferenceLine
                       x={nowMarkerIso}
@@ -497,7 +501,7 @@ export default function SimpleWeatherComparison({
                 <XAxis
                   dataKey="iso"
                   tickFormatter={(v) => formatNpt(String(v))}
-                  minTickGap={56}
+                  minTickGap={68}
                   tickMargin={8}
                   tickLine={false}
                   axisLine={{ stroke: "var(--chart-grid)" }}
@@ -512,6 +516,8 @@ export default function SimpleWeatherComparison({
                   domain={metric === "precipitation_probability" ? [0, 100] : [0, "auto"]}
                 />
                 <Tooltip
+                  allowEscapeViewBox={{ x: false, y: false }}
+                  wrapperStyle={{ zIndex: 12, maxWidth: "calc(100vw - 40px)", pointerEvents: "none" }}
                   labelFormatter={(v) => `${formatNpt(String(v))} NPT`}
                   formatter={(value) => [value === null ? "Unavailable" : `${Number(value).toFixed(1)} ${activeMetric.unit}`, activeMetric.label]}
                 />

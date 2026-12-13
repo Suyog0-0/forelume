@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { getLatest, getNepalWeather, getStationReport, getStations } from "./api";
 import { useTheme } from "./theme";
 import ThemeToggle from "./components/ThemeToggle";
@@ -52,6 +52,21 @@ export default function App() {
   const [detailedError, setDetailedError] = useState("");
   const [simpleApiStatus, setSimpleApiStatus] = useState<WeatherApiStatus>("checking");
   const [theme, toggleTheme] = useTheme();
+  const topbarRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    const el = topbarRef.current;
+    if (!el || typeof document === "undefined") return;
+    const syncTopbarHeight = () => {
+      const h = Math.ceil(el.getBoundingClientRect().height);
+      if (h > 0) document.documentElement.style.setProperty("--topbar-actual-h", `${h}px`);
+    };
+    syncTopbarHeight();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(syncTopbarHeight);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   const apiStatus = experience === "simple" ? simpleApiStatus : detailedError ? "unavailable" : "connected";
   const apiStatusLabel =
     experience === "simple"
@@ -100,7 +115,7 @@ export default function App() {
   return (
     <>
       <a className="skip-link" href="#main">Skip to content</a>
-      <header className="topbar">
+      <header className="topbar" ref={topbarRef}>
         <div className="topbar-inner">
           <a
             className="brand"

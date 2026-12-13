@@ -277,9 +277,13 @@ export default function LiveComparisonAnalytics({ latestArchive }: LiveCompariso
                   </defs>
                   <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" vertical={false} />
                   {firstIso && combined.nowMarkerIso && <ReferenceArea x1={firstIso} x2={combined.nowMarkerIso} fill="var(--obs-tint)" fillOpacity={1} />}
-                  <XAxis dataKey="iso" tickFormatter={(v) => formatNpt(String(v))} minTickGap={64} tickMargin={8} tickLine={false} axisLine={{ stroke: "var(--chart-grid)" }} tick={{ fill: "var(--chart-axis)", fontSize: 11 }} />
+                  <XAxis dataKey="iso" tickFormatter={(v) => formatNpt(String(v))} minTickGap={68} tickMargin={8} tickLine={false} axisLine={{ stroke: "var(--chart-grid)" }} tick={{ fill: "var(--chart-axis)", fontSize: 11 }} />
                   <YAxis width={42} unit="°C" tickLine={false} axisLine={false} tick={{ fill: "var(--chart-axis)", fontSize: 11 }} domain={["auto", "auto"]} />
-                  <Tooltip content={<LiveChartTooltip />} />
+                  <Tooltip
+                    allowEscapeViewBox={{ x: false, y: false }}
+                    wrapperStyle={{ zIndex: 12, maxWidth: "calc(100vw - 40px)", pointerEvents: "none" }}
+                    content={<LiveChartTooltip />}
+                  />
                   {combined.nowMarkerIso && (
                     <ReferenceLine x={combined.nowMarkerIso} stroke="var(--border-strong)" strokeDasharray="4 4" label={{ value: "Now", position: "insideTopLeft", fill: "var(--text-3)", fontSize: 11 }} />
                   )}
@@ -297,10 +301,12 @@ export default function LiveComparisonAnalytics({ latestArchive }: LiveCompariso
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={diffBars} margin={{ left: -4, right: 12, top: 8, bottom: 0 }}>
                   <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" vertical={false} />
-                  <XAxis dataKey="iso" tickFormatter={(v) => formatNpt(String(v))} minTickGap={56} tickMargin={8} tickLine={false} axisLine={{ stroke: "var(--chart-grid)" }} tick={{ fill: "var(--chart-axis)", fontSize: 11 }} />
+                  <XAxis dataKey="iso" tickFormatter={(v) => formatNpt(String(v))} minTickGap={68} tickMargin={8} tickLine={false} axisLine={{ stroke: "var(--chart-grid)" }} tick={{ fill: "var(--chart-axis)", fontSize: 11 }} />
                   <YAxis width={42} unit="°C" tickLine={false} axisLine={false} tick={{ fill: "var(--chart-axis)", fontSize: 11 }} />
                   <ReferenceLine y={0} stroke="var(--border-strong)" />
                   <Tooltip
+                    allowEscapeViewBox={{ x: false, y: false }}
+                    wrapperStyle={{ zIndex: 12, maxWidth: "calc(100vw - 40px)", pointerEvents: "none" }}
                     labelFormatter={(v) => `${formatNpt(String(v))} NPT`}
                     formatter={(value) => [`${Number(value) > 0 ? "+" : ""}${Number(value).toFixed(1)} °C`, "Forecast − Airport"]}
                   />

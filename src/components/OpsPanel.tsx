@@ -31,8 +31,8 @@ export default function OpsPanel({
 }) {
   const header = {
     id: "operations",
-    title: "Data reliability",
-    description: "Whether Kathmandu airport observations, forecasts, and archive storage are healthy and up to date.",
+    title: "Source & system status",
+    description: "Real-time feed availability, forecast updates, and historical archive sync.",
   };
   if (!ops && !latest && !stationReport) {
     return <Panel {...header}><Skeleton height={150} label="Loading data reliability" /></Panel>;

@@ -351,3 +351,11 @@
   transition: color var(--duration) var(--ease);
 }
 .select-wrap:hover .select-arrow { color: var(--text); }
+
+@media (max-width: 720px) {
+  .segmented { flex-wrap: wrap; max-width: 100%; }
+  .segmented span { min-height: 36px; padding: 0 12px; }
+  .icon-button { height: 42px; width: 42px; }
+  .refresh-button { min-height: 40px; padding: 0 14px; }
+  .ui-select { min-height: 44px; font-size: 16px; }
+}
