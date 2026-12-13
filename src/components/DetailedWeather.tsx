@@ -2,6 +2,7 @@ import { Suspense, lazy, useCallback, useEffect, useState } from "react";
 import { getCachedResponse, getLatest, getOps, getStations, isAbortError } from "../api";
 import type { AnalysisStation, LatestResponse, OpsResponse } from "../contracts";
 import LiveCard from "./LiveCard";
+import LiveComparisonAnalytics from "./LiveComparisonAnalytics";
 import WeatherWorkspace from "./WeatherWorkspace";
 import DeferredSection from "./ui/DeferredSection";
 import Icon from "./ui/Icon";
@@ -20,6 +21,7 @@ export interface DetailedStatus {
 
 const SECTION_ANCHORS = new Set([
   "#overview",
+  "#live-source-analytics",
   "#weather-workspace",
   "#forecast-analysis",
   "#source-comparison",
@@ -102,7 +104,8 @@ export default function DetailedWeather({ onStatusChange }: { onStatusChange?: (
       </div>
       <nav className="detail-nav" aria-label="Detailed weather sections">
         <a href="#overview" className={activeAnchor === "#overview" || !activeAnchor ? "is-active" : undefined} onClick={() => activateSection("#overview")}><Icon name="activity" size={14} />Current weather</a>
-        <a href="#weather-workspace" className={activeAnchor === "#weather-workspace" ? "is-active" : undefined} onClick={() => activateSection("#weather-workspace")}><Icon name="sliders" size={14} />Comparison</a>
+        <a href="#live-source-analytics" className={activeAnchor === "#live-source-analytics" ? "is-active" : undefined} onClick={() => activateSection("#live-source-analytics")}><Icon name="layers" size={14} />Live analytics</a>
+        <a href="#weather-workspace" className={activeAnchor === "#weather-workspace" ? "is-active" : undefined} onClick={() => activateSection("#weather-workspace")}><Icon name="sliders" size={14} />Historical &amp; models</a>
         <a href="#forecast-analysis" className={activeAnchor === "#forecast-analysis" ? "is-active" : undefined} onClick={() => activateSection("#forecast-analysis")}><Icon name="bar-chart" size={14} />Forecast accuracy</a>
         <a href="#source-comparison" className={activeAnchor === "#source-comparison" ? "is-active" : undefined} onClick={() => activateSection("#source-comparison")}><Icon name="compass" size={14} />Station reports</a>
         <a href="#source-performance" className={activeAnchor === "#source-performance" ? "is-active" : undefined} onClick={() => activateSection("#source-performance")}><Icon name="clock" size={14} />Source freshness</a>
@@ -116,6 +119,7 @@ export default function DetailedWeather({ onStatusChange }: { onStatusChange?: (
           lastAttemptAt={latestAttemptAt}
           onRefresh={() => void loadLatest(true)}
         />
+        <LiveComparisonAnalytics latestArchive={latest} />
         <WeatherWorkspace stations={stations} active />
         <DeferredSection
           id="forecast-analysis"

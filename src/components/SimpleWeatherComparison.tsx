@@ -1,13 +1,23 @@
 import { useMemo, useState } from "react";
-import { CartesianGrid, ComposedChart, Line, ReferenceArea, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Area, CartesianGrid, ComposedChart, Line, ReferenceArea, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import type { NepalWeatherResponse } from "../contracts";
-import { buildSimpleComparison, formatRelativeMinutes, type ComparisonPoint } from "../simpleComparison";
+import { buildSimpleComparison, formatRelativeMinutes, parseNptIso, type ComparisonPoint } from "../simpleComparison";
 import { formatNpt, formatNptDetailed } from "../time";
+import { weatherCondition } from "../weather";
 import Icon from "./ui/Icon";
 import Notice from "./ui/Notice";
 import Panel from "./ui/Panel";
 import Skeleton from "./ui/Skeleton";
 import StatusBadge from "./ui/StatusBadge";
+
+type HubMetric = "temperature_comparison" | "precipitation_probability" | "precipitation" | "wind_speed_10m";
+
+const HUB_METRICS: Array<{ value: HubMetric; label: string; unit: string }> = [
+  { value: "temperature_comparison", label: "Temperature · Sources", unit: "°C" },
+  { value: "precipitation_probability", label: "Chance of rain", unit: "%" },
+  { value: "precipitation", label: "Rainfall", unit: "mm" },
+  { value: "wind_speed_10m", label: "Wind speed", unit: "km/h" },
+];
 
 interface SimpleWeatherComparisonProps {
   weather: NepalWeatherResponse;
@@ -17,13 +27,15 @@ interface SimpleWeatherComparisonProps {
   onRefreshReport: () => void;
 }
 
-interface ComparisonTooltipProps {
-  active?: boolean;
-  payload?: Array<{ payload?: ComparisonPoint }>;
-  nowMs: number;
-}
+const n = (value: unknown): number | null => (typeof value === "number" && Number.isFinite(value) ? value : null);
+const tempLabel = (value: unknown) => (n(value) === null ? "—" : `${Math.round(n(value)!)}°`);
+const hourCardLabel = (value: unknown, index: number) => {
+  if (typeof value !== "string") return "—";
+  if (index === 0) return "Now";
+  return new Date(parseNptIso(value)).toLocaleString("en-GB", { timeZone: "Asia/Kathmandu", hour: "2-digit", minute: "2-digit" });
+};
 
-function ComparisonTooltip({ active, payload, nowMs }: ComparisonTooltipProps) {
+function ComparisonTooltip({ active, payload, nowMs }: { active?: boolean; payload?: Array<{ payload?: ComparisonPoint }>; nowMs: number }) {
   if (!active || !payload?.length) return null;
   const point = payload[0]?.payload;
   if (!point) return null;
@@ -32,17 +44,17 @@ function ComparisonTooltip({ active, payload, nowMs }: ComparisonTooltipProps) {
   return (
     <div className="chart-tooltip sw-comp-tooltip">
       <p className="chart-tooltip-title">
-        {formatNpt(point.iso)} NPT <span>· {point.is_future ? "Upcoming forecast" : "Observed / recent"}</span>
+        {formatNpt(point.iso)} NPT <span>· {point.is_future ? "Upcoming forecast" : "Recent / observed"}</span>
       </p>
       {point.observed_c !== null && (
         <div className="chart-tooltip-row">
-          <span><i style={{ background: "var(--obs-color)" }} aria-hidden="true" />Kathmandu Airport</span>
+          <span><i style={{ background: "var(--obs-color)" }} aria-hidden="true" />Airport observation</span>
           <strong>{point.observed_c.toFixed(1)} °C</strong>
         </div>
       )}
       {point.forecast_c !== null && (
         <div className="chart-tooltip-row">
-          <span><i style={{ background: "var(--fc-color)" }} aria-hidden="true" />Weather Forecast</span>
+          <span><i style={{ background: "var(--fc-color)" }} aria-hidden="true" />Weather forecast</span>
           <strong>{point.forecast_c.toFixed(1)} °C</strong>
         </div>
       )}
@@ -54,12 +66,7 @@ function ComparisonTooltip({ active, payload, nowMs }: ComparisonTooltipProps) {
       {obsAge !== null && (
         <p className="forecast-tooltip-meta">
           Observed {formatRelativeMinutes(obsAge, "just now")}
-          {point.receipt_iso ? ` · Archive received ${formatNpt(point.receipt_iso)} NPT` : ""}
-        </p>
-      )}
-      {point.observed_c === null && point.forecast_c !== null && (
-        <p className="forecast-tooltip-meta">
-          {point.is_future ? "Forecast valid time" : "No airport report at this exact minute"}
+          {point.receipt_iso ? ` · Received ${formatNpt(point.receipt_iso)} NPT` : ""}
         </p>
       )}
     </div>
@@ -82,16 +89,37 @@ export default function SimpleWeatherComparison({
   reportRefreshError,
   onRefreshReport,
 }: SimpleWeatherComparisonProps) {
+  const [metric, setMetric] = useState<HubMetric>("temperature_comparison");
   const [showObserved, setShowObserved] = useState(true);
   const [showForecast, setShowForecast] = useState(true);
 
   const comparison = useMemo(() => buildSimpleComparison(weather, now), [weather, now]);
   const { series, latestObs, forecastInfo, currentDiff, consistency, latestObsIso, nowMarkerIso } = comparison;
 
+  const forecastHours = useMemo(() => {
+    const times = weather.forecast.hourly.time ?? [];
+    const currentMs = typeof weather.forecast.current.time === "string" ? parseNptIso(weather.forecast.current.time) : Number.NaN;
+    return times
+      .map((time, index) => ({ time: String(time), ms: parseNptIso(String(time)), index }))
+      .filter(({ ms }) => Number.isFinite(ms) && (!Number.isFinite(currentMs) || ms >= currentMs))
+      .slice(0, 24);
+  }, [weather]);
+
+  const secondaryChartData = useMemo(() => {
+    if (metric === "temperature_comparison") return [];
+    const values = weather.forecast.hourly[metric] ?? [];
+    return forecastHours.map(({ time, ms, index }) => ({
+      iso: new Date(ms).toISOString(),
+      time,
+      value: n(values[index]),
+    }));
+  }, [weather, metric, forecastHours]);
+
   const firstIso = series[0]?.iso;
   const obsPosPct = timelinePositionPct(latestObs?.report_time ?? null, now);
   const obsRetrievedPct = timelinePositionPct(latestObs?.retrieved_at ?? null, now);
   const fcRetrievedPct = timelinePositionPct(forecastInfo.retrieved_at, now);
+  const activeMetric = HUB_METRICS.find((m) => m.value === metric) ?? HUB_METRICS[0];
 
   const renderDot = (props: { cx?: number; cy?: number; payload?: ComparisonPoint; index?: number }) => {
     const { cx, cy, payload, index } = props;
@@ -99,7 +127,7 @@ export default function SimpleWeatherComparison({
     if (payload.is_latest_obs) {
       return (
         <g key={`obs-latest-${payload.iso}`}>
-          <circle cx={cx} cy={cy} r={8} fill="var(--obs-color)" fillOpacity={0.18} />
+          <circle cx={cx} cy={cy} r={8} fill="var(--obs-color)" fillOpacity={0.2} />
           <circle cx={cx} cy={cy} r={4.5} fill="var(--obs-color)" stroke="var(--surface)" strokeWidth={2} />
         </g>
       );
@@ -107,35 +135,32 @@ export default function SimpleWeatherComparison({
     return <circle key={`obs-dot-${payload.iso}`} cx={cx} cy={cy} r={2.4} fill="var(--obs-color)" stroke="var(--surface)" strokeWidth={1} />;
   };
 
-  const diffDescription = (() => {
-    if (!currentDiff) return null;
-    if (Math.abs(currentDiff.diff_c) < 0.1) return "The forecast and airport temperature match.";
-    return `${currentDiff.abs_diff_c.toFixed(1)}°C ${currentDiff.diff_c > 0 ? "warmer" : "cooler"} in the forecast`;
-  })();
+  const diffShort = currentDiff
+    ? Math.abs(currentDiff.diff_c) < 0.1
+      ? "Matches airport"
+      : `${currentDiff.abs_diff_c.toFixed(1)}°C ${currentDiff.diff_c > 0 ? "warmer" : "cooler"} in forecast`
+    : null;
 
-  const timeRelationText = (() => {
-    if (!latestObs || !currentDiff) return null;
-    const obsMs = Date.parse(currentDiff.obs_time);
-    const fcMs = Date.parse(currentDiff.forecast_time);
-    const deltaMin = Math.round((fcMs - obsMs) / 60_000);
-    if (Math.abs(deltaMin) <= 2) return `Both refer to ${formatNpt(currentDiff.obs_time)} NPT.`;
-    if (deltaMin > 0) {
-      return `The airport report describes conditions observed ${deltaMin} minutes before the closest forecast hour (${formatNpt(currentDiff.forecast_time)} NPT).`;
-    }
-    return `The airport report describes conditions observed ${Math.abs(deltaMin)} minutes after the ${formatNpt(currentDiff.forecast_time)} NPT forecast hour.`;
+  const timeGapNote = (() => {
+    if (!currentDiff) return null;
+    const deltaMin = Math.round((Date.parse(currentDiff.forecast_time) - Date.parse(currentDiff.obs_time)) / 60_000);
+    if (Math.abs(deltaMin) <= 2) return "Aligned timestamps";
+    return deltaMin > 0
+      ? `Airport report is ${deltaMin} min earlier than forecast hour`
+      : `Airport report is ${Math.abs(deltaMin)} min newer than forecast hour`;
   })();
 
   return (
     <Panel
       id="weather-data-comparison"
       className="sw-comparison-panel"
-      title="Weather Data Comparison"
-      description="See how recent the latest airport weather report is compared with the latest weather forecast."
+      title="Hourly forecast & source comparison"
+      description="Live Kathmandu Airport observations alongside upcoming forecast hours."
       actions={
         <div className="report-actions">
           {latestObs && (
-            <StatusBadge tone={latestObs.freshness.tone}>
-              {latestObs.freshness.label} · {formatRelativeMinutes(latestObs.age_minutes, "Just reported")}
+            <StatusBadge tone={latestObs.freshness.tone} title={`Observed ${formatNptDetailed(latestObs.report_time)} NPT`}>
+              Airport: {formatRelativeMinutes(latestObs.age_minutes, "Just reported")}
             </StatusBadge>
           )}
           <button
@@ -157,40 +182,194 @@ export default function SimpleWeatherComparison({
         </div>
       )}
 
-      {/* Interactive Comparison Graph */}
-      <div className="sw-comp-chart-head">
-        <div className="sw-comp-legend" role="group" aria-label="Toggle weather sources on graph">
-          <button
-            type="button"
-            className={`sw-legend-pill${showObserved ? " is-active is-obs" : ""}`}
-            aria-pressed={showObserved}
-            onClick={() => setShowObserved((v) => !v)}
-          >
-            <span className="sw-legend-dot is-obs" aria-hidden="true" />
-            Kathmandu Airport Observation
-          </button>
-          <button
-            type="button"
-            className={`sw-legend-pill${showForecast ? " is-active is-fc" : ""}`}
-            aria-pressed={showForecast}
-            onClick={() => setShowForecast((v) => !v)}
-          >
-            <span className="sw-legend-dash is-fc" aria-hidden="true" />
-            Weather Forecast
-          </button>
+      {/* Compact Unified Source Freshness & Agreement Strip */}
+      <div className="sw-hub-strip">
+        <div className="sw-hub-source is-obs" title={latestObs ? `Observed ${formatNptDetailed(latestObs.report_time)} NPT · Last checked ${latestObs.retrieved_at ? formatNptDetailed(latestObs.retrieved_at) : "—"} NPT` : undefined}>
+          <span className="sw-hub-dot is-obs" aria-hidden="true" />
+          <div className="sw-hub-copy">
+            <span className="sw-hub-label">Airport station</span>
+            <strong>{latestObs && latestObs.temp_c !== null ? `${latestObs.temp_c}°C` : "—"}</strong>
+            <small>
+              {latestObs
+                ? `${formatRelativeMinutes(latestObs.age_minutes, "Just reported")} · Checked ${formatRelativeMinutes(latestObs.retrieval_age_minutes, "just now")}`
+                : reportRefreshing ? "Checking station…" : "Unavailable"}
+            </small>
+          </div>
         </div>
-        <span className="sw-comp-axis-note">Past 24 hours &amp; next 24 hours · Nepal time (NPT)</span>
+
+        <div className="sw-hub-source is-fc" title={`Forecast for ${forecastInfo.valid_time ? formatNptDetailed(forecastInfo.valid_time) : "—"} NPT · Retrieved ${formatNptDetailed(forecastInfo.retrieved_at)} NPT (blended feed omits model-run timestamp)`}>
+          <span className="sw-hub-dot is-fc" aria-hidden="true" />
+          <div className="sw-hub-copy">
+            <span className="sw-hub-label">Open-Meteo</span>
+            <strong>{forecastInfo.temp_c !== null ? `${Math.round(forecastInfo.temp_c)}°C` : "—"}</strong>
+            <small>
+              {forecastInfo.valid_time ? `${formatNpt(forecastInfo.valid_time)} NPT` : "Forecast"} · Retrieved {formatRelativeMinutes(forecastInfo.retrieval_age_minutes, "just now")}
+            </small>
+          </div>
+        </div>
+
+        <div className="sw-hub-summary">
+          <div className="sw-hub-metric">
+            <span>Difference</span>
+            <strong>{diffShort ?? "Not comparable yet"}</strong>
+            <small>{timeGapNote ?? "Needs aligned observation & forecast"}</small>
+          </div>
+          {consistency.mean_abs_diff_c !== null && (
+            <div className="sw-hub-metric">
+              <span>24h agreement</span>
+              <strong>±{consistency.mean_abs_diff_c.toFixed(1)}°C typical</strong>
+              <small>
+                {consistency.within_2c_pct !== null ? `${consistency.within_2c_pct}% within 2°C · ` : ""}
+                {consistency.matched_count} matched hrs
+              </small>
+            </div>
+          )}
+        </div>
       </div>
 
-      {series.length > 0 ? (
+      {/* Compact Visual Freshness Timeline */}
+      <div className="sw-hub-timeline" aria-label="Source recency over the last 24 hours">
+        <div className="sw-hub-tl-row">
+          <span className="sw-hub-tl-name">Airport report</span>
+          <div className="sw-timeline-bar" title={latestObs ? `Observed ${formatNptDetailed(latestObs.report_time)} NPT` : "Unavailable"}>
+            {obsPosPct !== null && (
+              <>
+                <span className="sw-timeline-span is-obs" style={{ left: `${obsPosPct}%`, width: `${Math.max(1, 100 - obsPosPct)}%` }} />
+                <span className="sw-timeline-dot is-obs" style={{ left: `${obsPosPct}%` }} />
+              </>
+            )}
+            {obsRetrievedPct !== null && <span className="sw-timeline-tick" style={{ left: `${obsRetrievedPct}%` }} />}
+            <span className="sw-timeline-now" />
+          </div>
+          <span className="sw-hub-tl-age">{latestObs ? formatRelativeMinutes(latestObs.age_minutes, "Now") : "—"}</span>
+        </div>
+        <div className="sw-hub-tl-row">
+          <span className="sw-hub-tl-name">Last checked</span>
+          <div className="sw-timeline-bar" title={`Forecast retrieved ${formatNptDetailed(forecastInfo.retrieved_at)} NPT (model update time not published by blended feed)`}>
+            {fcRetrievedPct !== null && (
+              <>
+                <span className="sw-timeline-span is-fc" style={{ left: `${fcRetrievedPct}%`, width: `${Math.max(1, 100 - fcRetrievedPct)}%` }} />
+                <span className="sw-timeline-dot is-fc" style={{ left: `${fcRetrievedPct}%` }} />
+              </>
+            )}
+            <span className="sw-timeline-now" />
+          </div>
+          <span className="sw-hub-tl-age">{formatRelativeMinutes(forecastInfo.retrieval_age_minutes, "Now")}</span>
+        </div>
+      </div>
+
+      {latestObs && latestObs.age_minutes > 90 && (
+        <p className="sw-stale-callout">
+          <Icon name="alert" size={15} />
+          Airport report is from {formatRelativeMinutes(latestObs.age_minutes)} and may not reflect current conditions.
+        </p>
+      )}
+
+      {/* Unified Graph Controls */}
+      <div className="sw-comp-chart-head">
+        <div className="simple-chart-controls" role="group" aria-label="Chart view">
+          {HUB_METRICS.map((item) => (
+            <button key={item.value} type="button" aria-pressed={metric === item.value} onClick={() => setMetric(item.value)}>
+              {item.label}
+            </button>
+          ))}
+        </div>
+
+        {metric === "temperature_comparison" && (
+          <div className="sw-comp-legend" role="group" aria-label="Toggle sources on graph">
+            <button
+              type="button"
+              className={`sw-legend-pill${showObserved ? " is-active is-obs" : ""}`}
+              aria-pressed={showObserved}
+              onClick={() => setShowObserved((v) => !v)}
+            >
+              <span className="sw-legend-dot is-obs" aria-hidden="true" />
+              Airport observation
+            </button>
+            <button
+              type="button"
+              className={`sw-legend-pill${showForecast ? " is-active is-fc" : ""}`}
+              aria-pressed={showForecast}
+              onClick={() => setShowForecast((v) => !v)}
+            >
+              <span className="sw-legend-dash is-fc" aria-hidden="true" />
+              Weather forecast
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Unified Interactive Chart */}
+      {metric === "temperature_comparison" ? (
+        series.length > 0 ? (
+          <div className="sw-comp-chart-scroll">
+            <div className="sw-comp-chart-wrap">
+              <ResponsiveContainer width="100%" height="100%">
+                <ComposedChart data={series} margin={{ top: 14, right: 16, left: -4, bottom: 0 }}>
+                  <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" vertical={false} />
+                  {firstIso && nowMarkerIso && <ReferenceArea x1={firstIso} x2={nowMarkerIso} fill="var(--obs-tint)" fillOpacity={1} />}
+                  <XAxis
+                    dataKey="iso"
+                    tickFormatter={(v) => formatNpt(String(v))}
+                    minTickGap={64}
+                    tickMargin={8}
+                    tickLine={false}
+                    axisLine={{ stroke: "var(--chart-grid)" }}
+                    tick={{ fill: "var(--chart-axis)", fontSize: 11 }}
+                  />
+                  <YAxis width={44} unit="°C" tickLine={false} axisLine={false} tick={{ fill: "var(--chart-axis)", fontSize: 11 }} domain={["auto", "auto"]} />
+                  <Tooltip content={<ComparisonTooltip nowMs={now} />} />
+                  {nowMarkerIso && (
+                    <ReferenceLine
+                      x={nowMarkerIso}
+                      stroke="var(--border-strong)"
+                      strokeDasharray="4 4"
+                      label={{ value: "Now", position: "insideTopLeft", fill: "var(--text-3)", fontSize: 11 }}
+                    />
+                  )}
+                  {latestObsIso && showObserved && (
+                    <ReferenceLine x={latestObsIso} stroke="var(--obs-color)" strokeDasharray="2 3" strokeOpacity={0.7} />
+                  )}
+                  {showForecast && (
+                    <Line
+                      type="monotone"
+                      dataKey="forecast_c"
+                      name="Weather forecast"
+                      stroke="var(--fc-color)"
+                      strokeWidth={2.25}
+                      strokeDasharray="6 4"
+                      dot={false}
+                      activeDot={{ r: 4, fill: "var(--fc-color)", stroke: "var(--surface)", strokeWidth: 2 }}
+                      connectNulls
+                      isAnimationActive={false}
+                    />
+                  )}
+                  {showObserved && (
+                    <Line
+                      type="monotone"
+                      dataKey="observed_c"
+                      name="Airport observation"
+                      stroke="var(--obs-color)"
+                      strokeWidth={2.5}
+                      dot={renderDot}
+                      activeDot={{ r: 5, fill: "var(--obs-color)", stroke: "var(--surface)", strokeWidth: 2 }}
+                      connectNulls={false}
+                      isAnimationActive={false}
+                    />
+                  )}
+                </ComposedChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
+        ) : (
+          <Skeleton height={270} label="Loading temperature comparison graph" />
+        )
+      ) : (
         <div className="sw-comp-chart-scroll">
           <div className="sw-comp-chart-wrap">
             <ResponsiveContainer width="100%" height="100%">
-              <ComposedChart data={series} margin={{ top: 14, right: 16, left: -4, bottom: 0 }}>
+              <ComposedChart data={secondaryChartData} margin={{ top: 14, right: 16, left: -4, bottom: 0 }}>
                 <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" vertical={false} />
-                {firstIso && nowMarkerIso && (
-                  <ReferenceArea x1={firstIso} x2={nowMarkerIso} fill="var(--obs-tint)" fillOpacity={1} />
-                )}
                 <XAxis
                   dataKey="iso"
                   tickFormatter={(v) => formatNpt(String(v))}
@@ -201,53 +380,38 @@ export default function SimpleWeatherComparison({
                   tick={{ fill: "var(--chart-axis)", fontSize: 11 }}
                 />
                 <YAxis
-                  width={44}
-                  unit="°C"
+                  width={46}
+                  unit={activeMetric.unit}
                   tickLine={false}
                   axisLine={false}
                   tick={{ fill: "var(--chart-axis)", fontSize: 11 }}
-                  domain={["auto", "auto"]}
+                  domain={metric === "precipitation_probability" ? [0, 100] : [0, "auto"]}
                 />
-                <Tooltip content={<ComparisonTooltip nowMs={now} />} />
-                {nowMarkerIso && (
-                  <ReferenceLine
-                    x={nowMarkerIso}
-                    stroke="var(--border-strong)"
-                    strokeDasharray="4 4"
-                    label={{ value: "Now", position: "top", fill: "var(--text-3)", fontSize: 11 }}
-                  />
-                )}
-                {latestObsIso && showObserved && (
-                  <ReferenceLine
-                    x={latestObsIso}
-                    stroke="var(--obs-color)"
-                    strokeDasharray="2 3"
-                    strokeOpacity={0.75}
-                  />
-                )}
-                {showForecast && (
-                  <Line
+                <Tooltip
+                  labelFormatter={(v) => `${formatNpt(String(v))} NPT`}
+                  formatter={(value) => [value === null ? "Unavailable" : `${Number(value).toFixed(1)} ${activeMetric.unit}`, activeMetric.label]}
+                />
+                {metric === "precipitation" ? (
+                  <Area
+                    dataKey="value"
+                    name={activeMetric.label}
                     type="monotone"
-                    dataKey="forecast_c"
-                    name="Weather Forecast"
                     stroke="var(--fc-color)"
-                    strokeWidth={2.25}
-                    strokeDasharray="6 4"
-                    dot={false}
-                    activeDot={{ r: 4, fill: "var(--fc-color)", stroke: "var(--surface)", strokeWidth: 2 }}
-                    connectNulls
+                    strokeWidth={2}
+                    fill="var(--fc-color)"
+                    fillOpacity={0.18}
+                    connectNulls={false}
                     isAnimationActive={false}
                   />
-                )}
-                {showObserved && (
+                ) : (
                   <Line
+                    dataKey="value"
+                    name={activeMetric.label}
                     type="monotone"
-                    dataKey="observed_c"
-                    name="Kathmandu Airport Observation"
-                    stroke="var(--obs-color)"
-                    strokeWidth={2.5}
-                    dot={renderDot}
-                    activeDot={{ r: 5, fill: "var(--obs-color)", stroke: "var(--surface)", strokeWidth: 2 }}
+                    stroke="var(--fc-color)"
+                    strokeWidth={2.25}
+                    dot={false}
+                    activeDot={{ r: 4, fill: "var(--fc-color)", stroke: "var(--surface)", strokeWidth: 2 }}
                     connectNulls={false}
                     isAnimationActive={false}
                   />
@@ -256,224 +420,33 @@ export default function SimpleWeatherComparison({
             </ResponsiveContainer>
           </div>
         </div>
-      ) : (
-        <Skeleton height={270} label="Loading weather comparison graph" />
       )}
 
-      {/* Source Freshness Comparison */}
-      <div className="sw-comp-grid">
-        <article className={`sw-source-card is-obs${latestObs && (latestObs.freshness.tone === "warn" || latestObs.freshness.tone === "danger") ? " is-aging" : ""}`}>
-          <div className="sw-source-card-head">
-            <div className="sw-source-title">
-              <span className="sw-source-marker is-obs" aria-hidden="true" />
-              <div>
-                <h3>Kathmandu Airport Observation</h3>
-                <p>How old the airport report is</p>
-              </div>
-            </div>
-            {latestObs ? (
-              <StatusBadge tone={latestObs.freshness.tone}>{latestObs.freshness.label}</StatusBadge>
-            ) : (
-              <StatusBadge tone="neutral">{reportRefreshing ? "Checking…" : "Unavailable"}</StatusBadge>
-            )}
-          </div>
-          {latestObs ? (
-            <>
-              <div className="sw-source-metrics">
-                <div>
-                  <span>Reported temperature</span>
-                  <strong>{latestObs.temp_c === null ? "—" : `${latestObs.temp_c}°C`}</strong>
-                </div>
-                <div>
-                  <span>Observed</span>
-                  <strong>{formatRelativeMinutes(latestObs.age_minutes, "Just reported")}</strong>
-                  <small>{formatNptDetailed(latestObs.report_time)} NPT</small>
-                </div>
-                <div>
-                  <span>Last retrieved</span>
-                  <strong>
-                    {latestObs.retrieval_age_minutes !== null
-                      ? formatRelativeMinutes(latestObs.retrieval_age_minutes, "Just retrieved")
-                      : "Unavailable"}
-                  </strong>
-                  <small>{latestObs.retrieved_at ? `${formatNptDetailed(latestObs.retrieved_at)} NPT` : "—"}</small>
-                </div>
-              </div>
-              {latestObs.age_minutes > 90 && (
-                <p className="sw-stale-callout">
-                  <Icon name="alert" size={15} />
-                  This report describes conditions from {formatRelativeMinutes(latestObs.age_minutes)} and may not reflect the current weather.
-                </p>
-              )}
-            </>
-          ) : (
-            <p className="sw-source-empty">
-              {reportRefreshing ? "Checking live Kathmandu Airport observations…" : "No recent airport observation could be loaded."}
-            </p>
-          )}
-        </article>
-
-        <article className="sw-source-card is-fc">
-          <div className="sw-source-card-head">
-            <div className="sw-source-title">
-              <span className="sw-source-marker is-fc" aria-hidden="true" />
-              <div>
-                <h3>Weather Forecast</h3>
-                <p>How recently the forecast was retrieved</p>
-              </div>
-            </div>
-            <StatusBadge tone="accent">Forecast</StatusBadge>
-          </div>
-          <div className="sw-source-metrics">
-            <div>
-              <span>Forecast temperature</span>
-              <strong>{forecastInfo.temp_c === null ? "—" : `${Math.round(forecastInfo.temp_c)}°C`}</strong>
-            </div>
-            <div>
-              <span>Forecast for</span>
-              <strong>{forecastInfo.valid_time ? `${formatNpt(forecastInfo.valid_time)} NPT` : "Unavailable"}</strong>
-              <small>Selected forecast time</small>
-            </div>
-            <div>
-              <span>Last retrieved by Forelume</span>
-              <strong>{formatRelativeMinutes(forecastInfo.retrieval_age_minutes, "Just retrieved")}</strong>
-              <small>{formatNptDetailed(forecastInfo.retrieved_at)} NPT</small>
-            </div>
-          </div>
-          <p className="sw-source-footnote">
-            <Icon name="clock" size={13} />
-            This blended forecast does not publish a separate model-update timestamp; shown time is when Forelume last retrieved it.
-          </p>
-        </article>
-      </div>
-
-      {/* Visual Time-Delay Timeline */}
-      <section className="sw-timeline" aria-label="How recent is each source">
-        <div className="sw-timeline-head">
-          <h3>How recent is each source?</h3>
-          <span>24 hours ago → Now ({formatNpt(new Date(now).toISOString())} NPT)</span>
-        </div>
-        <div className="sw-timeline-tracks">
-          <div className="sw-timeline-row">
-            <div className="sw-timeline-label">
-              <strong>Kathmandu Airport Observation</strong>
-              <small>
-                {latestObs
-                  ? `Observed ${formatRelativeMinutes(latestObs.age_minutes, "just now")}${latestObs.retrieval_age_minutes !== null ? ` · Retrieved ${formatRelativeMinutes(latestObs.retrieval_age_minutes, "just now")}` : ""}`
-                  : "Observation time unavailable"}
-              </small>
-            </div>
-            <div className="sw-timeline-bar" aria-hidden="true">
-              {obsPosPct !== null && (
-                <>
-                  <span className="sw-timeline-span is-obs" style={{ left: `${obsPosPct}%`, width: `${Math.max(1, 100 - obsPosPct)}%` }} />
-                  <span className="sw-timeline-dot is-obs" style={{ left: `${obsPosPct}%` }} title={`Observed ${formatNptDetailed(latestObs!.report_time)} NPT`} />
-                </>
-              )}
-              {obsRetrievedPct !== null && (
-                <span className="sw-timeline-tick" style={{ left: `${obsRetrievedPct}%` }} title="Last retrieved by Forelume" />
-              )}
-              <span className="sw-timeline-now" />
-            </div>
-          </div>
-
-          <div className="sw-timeline-row">
-            <div className="sw-timeline-label">
-              <strong>Weather Forecast</strong>
-              <small>
-                Last retrieved {formatRelativeMinutes(forecastInfo.retrieval_age_minutes, "just now")} · Model update time not published
-              </small>
-            </div>
-            <div className="sw-timeline-bar" aria-hidden="true">
-              {fcRetrievedPct !== null && (
-                <>
-                  <span className="sw-timeline-span is-fc" style={{ left: `${fcRetrievedPct}%`, width: `${Math.max(1, 100 - fcRetrievedPct)}%` }} />
-                  <span className="sw-timeline-dot is-fc" style={{ left: `${fcRetrievedPct}%` }} title={`Retrieved ${formatNptDetailed(forecastInfo.retrieved_at)} NPT`} />
-                </>
-              )}
-              <span className="sw-timeline-now" />
-            </div>
+      {/* Integrated Hourly Forecast Strip */}
+      {forecastHours.length > 0 && (
+        <div className="sw-hub-hours-wrap">
+          <div className="simple-hours" aria-label="Next 24 hours forecast">
+            {forecastHours.map(({ time, index }, idx) => {
+              const condition = weatherCondition(weather.forecast.hourly.weather_code?.[index]);
+              const chance = n(weather.forecast.hourly.precipitation_probability?.[index]);
+              return (
+                <article className={`simple-hour${idx === 0 ? " is-now" : ""}`} key={time}>
+                  <time dateTime={time}>{hourCardLabel(time, idx)}</time>
+                  <Icon className="hour-icon" name={condition.icon} size={22} label={condition.label} />
+                  <strong>{tempLabel(weather.forecast.hourly.temperature_2m?.[index])}</strong>
+                  <span className="hour-condition">{condition.label}</span>
+                  {chance !== null && (
+                    <span className="hour-rain">
+                      <Icon name="droplet" size={11} />
+                      {Math.round(chance)}%
+                    </span>
+                  )}
+                </article>
+              );
+            })}
           </div>
         </div>
-        {timeRelationText && <p className="sw-timeline-summary">{timeRelationText}</p>}
-      </section>
-
-      {/* Temperature Difference & 24h Weather Agreement */}
-      <div className="sw-agreement-grid">
-        <section className="sw-diff-card" aria-label="Temperature difference">
-          <h3>Temperature Difference</h3>
-          {currentDiff ? (
-            <>
-              <div className="sw-diff-values">
-                <div>
-                  <span>Kathmandu Airport</span>
-                  <strong>{currentDiff.obs_temp_c}°C</strong>
-                  <small>{formatNpt(currentDiff.obs_time)} NPT</small>
-                </div>
-                <span className="sw-diff-vs" aria-hidden="true">vs</span>
-                <div>
-                  <span>Weather Forecast</span>
-                  <strong>{currentDiff.forecast_temp_c.toFixed(1)}°C</strong>
-                  <small>{formatNpt(currentDiff.forecast_time)} NPT</small>
-                </div>
-                <div className="sw-diff-delta">
-                  <span>Difference</span>
-                  <strong className={currentDiff.diff_c > 0 ? "is-warm" : currentDiff.diff_c < 0 ? "is-cool" : ""}>
-                    {currentDiff.diff_c > 0 ? "+" : ""}{currentDiff.diff_c.toFixed(1)}°C
-                  </strong>
-                  <small>{diffDescription}</small>
-                </div>
-              </div>
-              {currentDiff.time_gap_minutes > 0 && (
-                <p className="sw-diff-note">
-                  Compared against the nearest forecast hour ({currentDiff.time_gap_minutes} min apart).
-                </p>
-              )}
-            </>
-          ) : (
-            <p className="sw-source-empty">
-              A comparable airport observation and forecast hour within 30 minutes is not available right now.
-            </p>
-          )}
-        </section>
-
-        <section className="sw-consistency-card" aria-label="Weather agreement">
-          <h3>How closely does the forecast match actual weather?</h3>
-          {consistency.mean_abs_diff_c !== null ? (
-            <>
-              <p className="sw-consistency-lead">
-                Over the last {consistency.period_hours} hours, forecast temperatures were typically{" "}
-                <strong>{consistency.mean_abs_diff_c.toFixed(1)}°C</strong> different from actual airport observations.
-              </p>
-              <div className="sw-consistency-stats">
-                <div>
-                  <span>Typical difference</span>
-                  <strong>±{consistency.mean_abs_diff_c.toFixed(1)}°C</strong>
-                </div>
-                {consistency.within_2c_pct !== null && (
-                  <div>
-                    <span>Within 2°C</span>
-                    <strong>{consistency.within_2c_pct}%</strong>
-                  </div>
-                )}
-                <div>
-                  <span>Matched hours</span>
-                  <strong>{consistency.matched_count}</strong>
-                </div>
-              </div>
-              <p className="sw-diff-note">
-                Based on {consistency.matched_count} airport reports matched within 20 minutes of hourly forecast times over the past {consistency.period_hours} hours.
-              </p>
-            </>
-          ) : (
-            <p className="sw-source-empty">
-              {reportRefreshing
-                ? "Comparing recent airport observations against forecast hours…"
-                : "Not enough time-aligned airport reports over the last 24 hours to measure agreement."}
-            </p>
-          )}
-        </section>
-      </div>
+      )}
     </Panel>
   );
 }
