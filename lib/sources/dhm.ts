@@ -1,5 +1,5 @@
 const DHM_AVIATION_SOCKET_URL = "wss://hydrology.gov.np/gss/socket.io/?EIO=4&transport=websocket";
-const DHM_SOCKET_TIMEOUT_MS = 8_000;
+const DHM_SOCKET_TIMEOUT_MS = 5_000;
 
 export interface DhmTemperatureObservation {
   station: string;

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { getReportComparison } from "../api";
+import { getCachedResponse, getReportComparison, isAbortError } from "../api";
 import type { ReportComparisonResponse, ReportSourceStatus } from "../contracts";
 import Notice from "./ui/Notice";
 import Panel from "./ui/Panel";
@@ -69,26 +69,30 @@ function unavailableDifference(status: ReportComparisonResponse["status"]): stri
 }
 
 export default function ReportComparison({ active = true }: { active?: boolean }) {
-  const [data, setData] = useState<ReportComparisonResponse | null>(null);
+  const [data, setData] = useState<ReportComparisonResponse | null>(() => getCachedResponse<ReportComparisonResponse>("report-comparison")?.data ?? null);
   const [error, setError] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   const [lastAttemptAt, setLastAttemptAt] = useState<string | null>(null);
   const activeRef = useRef(active);
   const requestIdRef = useRef(0);
+  const abortRef = useRef<AbortController | null>(null);
   activeRef.current = active;
 
   const refresh = useCallback(async (force = false) => {
     if (!activeRef.current) return;
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
     const requestId = ++requestIdRef.current;
     setRefreshing(true);
     setLastAttemptAt(new Date().toISOString());
     try {
-      const result = await getReportComparison(force);
+      const result = await getReportComparison(force, controller.signal);
       if (!activeRef.current || requestId !== requestIdRef.current) return;
       setData(result);
       setError("");
-    } catch {
-      if (activeRef.current && requestId === requestIdRef.current) setError("The report comparison could not be refreshed. The last available values are retained.");
+    } catch (reason) {
+      if (!isAbortError(reason) && activeRef.current && requestId === requestIdRef.current) setError("The report comparison could not be refreshed. The last available values are retained.");
     } finally {
       if (activeRef.current && requestId === requestIdRef.current) setRefreshing(false);
     }
@@ -96,8 +100,14 @@ export default function ReportComparison({ active = true }: { active?: boolean }
 
   useEffect(() => {
     if (!active) return;
+    activeRef.current = true;
+    const cached = getCachedResponse<ReportComparisonResponse>("report-comparison");
+    if (cached?.isFresh) {
+      setData(cached.data);
+      return;
+    }
     void refresh();
-    return () => { activeRef.current = false; requestIdRef.current += 1; };
+    return () => { activeRef.current = false; requestIdRef.current += 1; abortRef.current?.abort(); };
   }, [active, refresh]);
 
   return (

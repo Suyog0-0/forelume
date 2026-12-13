@@ -1,18 +1,20 @@
-import { useEffect, useMemo, useState } from "react";
-import { Area, CartesianGrid, ComposedChart, Line, ResponsiveContainer, ReferenceLine, Tooltip, XAxis, YAxis } from "recharts";
+import { Suspense, lazy, useEffect, useMemo, useState } from "react";
 import type { NepalWeatherResponse, Observation } from "../contracts";
 import { formatNpt, formatNptDetailed } from "../time";
 import { stationName } from "../displayNames";
 import { useNepalWeather } from "../useNepalWeather";
 import { weatherCondition, weatherSummary } from "../weather";
+import type { SimpleWeatherMetric } from "./SimpleWeatherChart";
 import Icon from "./ui/Icon";
 import Notice from "./ui/Notice";
 import Skeleton from "./ui/Skeleton";
 import Panel from "./ui/Panel";
 import StatusBadge from "./ui/StatusBadge";
 
+const SimpleWeatherChart = lazy(() => import("./SimpleWeatherChart"));
+
 type ForecastView = "hourly" | "daily";
-type Metric = "temperature_2m" | "precipitation_probability" | "precipitation" | "wind_speed_10m";
+type Metric = SimpleWeatherMetric;
 export type WeatherApiStatus = "checking" | "connected" | "degraded" | "unavailable";
 const METRICS: Array<{ value: Metric; label: string; unit: string }> = [
   { value: "temperature_2m", label: "Temperature", unit: "°C" },
@@ -31,7 +33,6 @@ const upcomingHours = (weather: NepalWeatherResponse | null) => {
 const dayLabel = (value: unknown) => typeof value === "string" ? new Date(value).toLocaleDateString("en-GB", { timeZone: "Asia/Kathmandu", weekday: "short", day: "numeric", month: "short" }) : "—";
 const hourLabel = (value: unknown) => typeof value === "string" ? new Date(value).toLocaleString("en-GB", { timeZone: "Asia/Kathmandu", weekday: "short", hour: "2-digit" }) : "—";
 const tempLabel = (value: unknown) => n(value) === null ? "—" : `${Math.round(n(value)!)}°`;
-const rainLabel = (value: unknown) => n(value) === null ? "—" : `${Math.round(n(value)!)}%`;
 const cardinal = (degrees: number) => ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"][Math.round(degrees / 22.5) % 16];
 const windSummary = (speed: unknown, direction: unknown) => n(speed) === null ? "—" : `${Math.round(n(speed)!)} km/h${n(direction) === null ? "" : ` · ${cardinal(n(direction)!)}`}`;
 const validTime = (timestamp: unknown): timestamp is string => typeof timestamp === "string" && Boolean(timestamp && Number.isFinite(Date.parse(timestamp)));
@@ -68,7 +69,7 @@ function StationReport({ weather, lastAttemptAt, now, refreshing, refreshError, 
   return <section className={`station-report${freshness.stale && observation ? " is-stale" : ""}`} aria-label="Kathmandu station observation">
     <div className="station-report-top">
       <div className="station-report-identity"><span className="station-report-icon"><Icon name="database" size={17} /></span><div><h3>Latest airport report</h3><p>{stationLabel}</p></div></div>
-      <StatusBadge tone={observation ? freshness.tone : report.status === "unavailable" ? "warn" : "neutral"}>{observation ? freshness.label : report.status === "unavailable" ? "Archive unavailable" : "No report available"}</StatusBadge>
+      <StatusBadge tone={observation ? freshness.tone : report.status === "unavailable" ? "warn" : "neutral"}>{observation ? freshness.label : refreshing && !report.checked_at ? "Checking archive…" : report.status === "unavailable" ? "Archive unavailable" : "No report available"}</StatusBadge>
     </div>
     {observation ? <>
       <div className="station-report-values">
@@ -86,12 +87,12 @@ function StationReport({ weather, lastAttemptAt, now, refreshing, refreshError, 
         {report.status === "unavailable" && <span className="station-report-error">{report.error ?? "Latest check failed; previously available report retained."}</span>}
         {refreshError && <span className="station-report-error">{refreshError}</span>}
       </div>
-    </> : <div className="station-report-empty"><p>{report.status === "unavailable" ? report.error ?? "The archive could not be checked." : "No station observation is available in the local archive yet."}</p>{refreshError && <p className="station-report-error">{refreshError}</p>}{report.checked_at && <small>Last successful archive check: {formatNptDetailed(report.checked_at)} NPT</small>}</div>}
+    </> : <div className="station-report-empty"><p>{refreshing && !report.checked_at ? "Checking the latest airport METAR archive…" : report.status === "unavailable" ? report.error ?? "The archive could not be checked." : "No station observation is available in the local archive yet."}</p>{refreshError && <p className="station-report-error">{refreshError}</p>}{report.checked_at && <small>Last successful archive check: {formatNptDetailed(report.checked_at)} NPT</small>}</div>}
     <div className="station-report-actions"><small>{lastAttemptAt ? `Last attempt ${formatNptDetailed(lastAttemptAt)} NPT` : report.attempted_at ? `Last attempt ${formatNptDetailed(report.attempted_at)} NPT` : "No archive check yet"}</small><button type="button" className="refresh-button" onClick={onRefresh} disabled={refreshing} aria-label="Refresh station report"><Icon name="refresh" size={15} />{refreshing ? "Checking…" : "Refresh report"}</button></div>
   </section>;
 }
 
-function CurrentWeather({ weather, loading, lastAttemptAt, now, refreshing, refreshError, onRefresh }: {
+function CurrentWeather({ weather, loading, lastAttemptAt, now, refreshing, refreshError, onRefresh, onExpandReport }: {
   weather: NepalWeatherResponse | null;
   loading: boolean;
   lastAttemptAt: string | null;
@@ -99,8 +100,9 @@ function CurrentWeather({ weather, loading, lastAttemptAt, now, refreshing, refr
   refreshing: boolean;
   refreshError: string;
   onRefresh: () => void;
+  onExpandReport: () => void;
 }) {
-  if (loading && !weather) return <Panel title="Current weather" description="Loading Kathmandu station estimates and the latest archived report."><div className="simple-current-skeleton"><Skeleton height={160} /><Skeleton height={90} /></div></Panel>;
+  if (loading && !weather) return <Panel title="Current weather" description="Loading Kathmandu station estimates and forecast conditions."><div className="simple-current-skeleton"><Skeleton height={210} /><Skeleton height={76} /></div></Panel>;
   if (!weather) return null;
   const current = weather.forecast.current;
   const daily = weather.forecast.daily;
@@ -127,7 +129,7 @@ function CurrentWeather({ weather, loading, lastAttemptAt, now, refreshing, refr
     <div className="simple-current-main"><div className="simple-now"><div className="simple-temperature-line"><strong>{latest === null ? "—" : Math.round(latest)}<span>°C</span></strong><Icon className="simple-weather-icon" name={condition.icon} size={46} label={condition.label} /></div><p className="simple-condition-name">{condition.label}</p><p className="simple-condition">{summary}</p></div></div>
     {!!readings.length && <dl className="simple-facts">{readings.map((item) => <div key={item.label}><dt><Icon name={item.icon} size={14} />{item.label}</dt><dd>{item.value}</dd></div>)}</dl>}
     {!!additional.length && <details className="simple-expand"><summary>More weather details</summary><dl className="simple-facts secondary">{additional.map((item) => <div key={item.label}><dt><Icon name={item.icon} size={14} />{item.label}</dt><dd>{item.value}</dd></div>)}</dl></details>}
-    <details className="simple-expand report-expand"><summary>Latest airport report</summary><StationReport weather={weather} lastAttemptAt={lastAttemptAt} now={now} refreshing={refreshing} refreshError={refreshError} onRefresh={onRefresh} /></details>
+    <details className="simple-expand report-expand" onToggle={(e) => { if ((e.currentTarget as HTMLDetailsElement).open) onExpandReport(); }}><summary>Latest airport report</summary><StationReport weather={weather} lastAttemptAt={lastAttemptAt} now={now} refreshing={refreshing} refreshError={refreshError} onRefresh={onRefresh} /></details>
   </Panel>;
 }
 
@@ -142,6 +144,7 @@ export default function SimpleWeather({ active = false, onStatusChange }: { acti
   const chartData = useMemo(() => forecastHours.map(({ time, index }) => ({ time, value: n(series(weather, metric)[index]) })), [weather, metric, forecastHours]);
   const chartHasValues = chartData.some(({ value }) => value !== null);
   const dailyDates = weather?.forecast.daily.time ?? [];
+  const activeMetric = METRICS.find((item) => item.value === metric) ?? METRICS[0];
   useEffect(() => {
     if (!active) return;
     const status: WeatherApiStatus = weather ? state.weatherError ? "degraded" : "connected" : state.weatherError ? "unavailable" : "checking";
@@ -158,20 +161,21 @@ export default function SimpleWeather({ active = false, onStatusChange }: { acti
   return <section className="simple-page" aria-label="Nepal weather">
     <header className="simple-heading nepal-weather-heading"><div><span className="simple-eyebrow">NEPAL · CURRENT CONDITIONS & FORECAST</span><h1>Weather in Nepal</h1><p>Current conditions and the outlook for the coming hours and days.</p></div><a className="simple-switch" href="#detailed" onClick={() => window.requestAnimationFrame(() => window.requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: "smooth" })))}>Explore detailed weather <span aria-hidden="true">→</span></a></header>
     <div className="simple-location-context"><Icon name="map-pin" size={16} /><span>Forecast location</span><strong>{stationName("VNKT", "Kathmandu/Tribhuvan Intl", true)}</strong></div>
-    {state.weatherError && !weather && <div className="simple-state-gap"><Notice tone="warn" title="Weather data unavailable">{state.weatherError} <button type="button" className="inline-action" onClick={state.reloadWeather} disabled={state.loading}>{state.loading ? "Loading…" : "Try again"}</button></Notice></div>}
+    {state.weatherError && !weather && <div className="simple-state-gap"><Notice tone="warn" title="Weather data unavailable">{state.weatherError} <button type="button" className="inline-action" onClick={() => void state.reloadWeather()} disabled={state.loading}>{state.loading ? "Loading…" : "Try again"}</button></Notice></div>}
     {state.weatherError && weather && <div className="simple-state-gap"><Notice tone="warn" title="Forecast refresh unavailable">The last successful forecast is retained. {state.weatherError}</Notice></div>}
     {weather && forecastAgeMinutes !== null && forecastAgeMinutes > 360 && <div className="simple-state-gap"><Notice tone="warn" title="Forecast may be out of date">This forecast was last retrieved {Math.floor(forecastAgeMinutes / 60)} hours ago. Displayed values are retained until a new request succeeds.</Notice></div>}
-    {weather && current && <CurrentWeather weather={weather} loading={state.loading} lastAttemptAt={state.lastAttemptAt} now={now} refreshing={state.reportRefreshing} refreshError={state.reportRefreshError} onRefresh={state.refreshStationReport} />}
-    {!weather && state.loading && <Panel title="Current weather" description="Loading Kathmandu weather data."><div className="simple-current-skeleton"><Skeleton height={160} /><Skeleton height={90} /></div></Panel>}
+    {weather && current && <CurrentWeather weather={weather} loading={state.loading} lastAttemptAt={state.lastAttemptAt} now={now} refreshing={state.reportRefreshing} refreshError={state.reportRefreshError} onRefresh={state.refreshStationReport} onExpandReport={state.ensureStationReport} />}
+    {!weather && state.loading && <Panel className="simple-current" title="Current weather" description="Loading Kathmandu weather data."><div className="simple-current-skeleton"><Skeleton height={210} /><Skeleton height={76} /></div></Panel>}
+    {!weather && state.loading && <Panel className="simple-forecast-panel" title="Hourly forecast" description="Expected conditions · Nepal time"><div className="simple-current-skeleton"><Skeleton height={154} /><Skeleton height={232} /></div></Panel>}
     {weather && <Panel className="simple-forecast-panel" title={view === "hourly" ? "Hourly forecast" : "Upcoming days"} description={view === "hourly" ? "Expected conditions · Nepal time" : dailyDates.length ? `Available for ${dailyDates.length} days · Nepal time` : "Daily forecasts are not available · Nepal time"} actions={<div className="forecast-view-switch" role="group" aria-label="Forecast period"><button type="button" aria-pressed={view === "hourly"} onClick={() => setView("hourly")}>Hourly</button><button type="button" aria-pressed={view === "daily"} onClick={() => setView("daily")}>Daily</button></div>}>
       {view === "hourly" ? <div className="forecast-content" key="hourly">
         {forecastHours.length ? <div className="simple-hours" aria-label="Hourly forecast">{forecastHours.map(({ time, index }) => { const condition = weatherCondition(series(weather, "weather_code")[index]); const chance = n(series(weather, "precipitation_probability")[index]); return <article className="simple-hour" key={time}><time dateTime={time}>{hourLabel(time)}</time><Icon className="hour-icon" name={condition.icon} size={22} label={condition.label} /><strong>{tempLabel(series(weather, "temperature_2m")[index])}</strong><span>{condition.label}</span>{chance !== null && <span>Rain {Math.round(chance)}%</span>}</article>; })}</div> : <Notice title="Hourly forecast unavailable">No upcoming hourly values were returned for this location.</Notice>}
         <div className="simple-chart-controls" role="group" aria-label="Forecast chart metric"><span>Chart metric</span>{METRICS.map((item) => <button key={item.value} type="button" aria-pressed={metric === item.value} onClick={() => setMetric(item.value)}>{item.label}</button>)}</div>
-        {chartHasValues ? <div className="simple-trend"><div className="trend-label">{METRICS.find((item) => item.value === metric)?.label} · {METRICS.find((item) => item.value === metric)?.unit}</div><div className="simple-chart-wrap"><ResponsiveContainer width="100%" height="100%"><ComposedChart data={chartData} margin={{ top: 8, right: 14, left: 0, bottom: 0 }}><CartesianGrid stroke="var(--chart-grid)" vertical={false} /><XAxis dataKey="time" tickFormatter={hourLabel} minTickGap={40} tick={{ fill: "var(--chart-axis)", fontSize: 11 }} /><YAxis width={45} unit={METRICS.find((item) => item.value === metric)?.unit} tick={{ fill: "var(--chart-axis)", fontSize: 11 }} domain={metric === "precipitation_probability" ? [0, 100] : metric === "temperature_2m" ? ["auto", "auto"] : [0, "auto"]} /><Tooltip labelFormatter={(time) => `${hourLabel(time)} Nepal time`} formatter={(value) => [value === null ? "Unavailable" : `${Number(value).toFixed(1)} ${METRICS.find((item) => item.value === metric)?.unit}`, METRICS.find((item) => item.value === metric)?.label]} /><ReferenceLine y={0} stroke="var(--chart-grid)" />{metric === "precipitation" ? <Area dataKey="value" name="Rainfall" type="monotone" stroke="var(--series-1)" strokeWidth={2} fill="var(--series-1)" fillOpacity={0.16} activeDot={{ r: 3.5 }} connectNulls={false} isAnimationActive animationDuration={300} /> : <Line dataKey="value" name={METRICS.find((item) => item.value === metric)?.label} stroke="var(--series-1)" strokeWidth={2.25} dot={false} activeDot={{ r: 3.5 }} connectNulls={false} isAnimationActive animationDuration={300} />}</ComposedChart></ResponsiveContainer></div></div> : <Notice title={`${METRICS.find((item) => item.value === metric)?.label} trend unavailable`}>No hourly {METRICS.find((item) => item.value === metric)?.label.toLocaleLowerCase()} values are available for this forecast period.</Notice>}
+        {chartHasValues ? <Suspense fallback={<div className="simple-trend"><div className="trend-label">{activeMetric.label} · {activeMetric.unit}</div><div className="simple-chart-wrap"><Skeleton height={210} label="Loading forecast chart" /></div></div>}><SimpleWeatherChart data={chartData} metric={metric} label={activeMetric.label} unit={activeMetric.unit} hourLabel={hourLabel} /></Suspense> : <Notice title={`${activeMetric.label} trend unavailable`}>No hourly {activeMetric.label.toLocaleLowerCase()} values are available for this forecast period.</Notice>}
       </div> : <div className="simple-days forecast-content" key="daily">{dailyDates.map((date, index) => { const condition = weatherCondition(weather.forecast.daily.weather_code?.[index]); const high = tempLabel(weather.forecast.daily.temperature_2m_max?.[index]); const low = tempLabel(weather.forecast.daily.temperature_2m_min?.[index]); const chance = n(weather.forecast.daily.precipitation_probability_max?.[index]); return <article className="simple-day" key={String(date)}><time dateTime={String(date)}>{dayLabel(date)}</time><Icon className="day-icon" name={condition.icon} size={24} label={condition.label} /><span className="day-condition">{condition.label}</span><strong>{high}<span> / {low}</span></strong>{chance !== null && <small>Rain {Math.round(chance)}%</small>}</article>; })}</div>}
       <p className="simple-source-note">Forecasts describe expected conditions. Station reports are available separately above.</p>
     </Panel>}
-    {weather && <details className="simple-source-panel simple-expand" aria-label="Weather data sources"><summary>About these weather details</summary><div className="simple-source-heading"><div><span className="simple-eyebrow">DATA INFORMATION</span><h2>Sources and update times</h2></div><span>Times shown in Nepal time (NPT)</span></div><div className="source-summary-grid">
+    {weather && <details className="simple-source-panel simple-expand" aria-label="Weather data sources" onToggle={(e) => { if ((e.currentTarget as HTMLDetailsElement).open) state.ensureStationReport(); }}><summary>About these weather details</summary><div className="simple-source-heading"><div><span className="simple-eyebrow">DATA INFORMATION</span><h2>Sources and update times</h2></div><span>Times shown in Nepal time (NPT)</span></div><div className="source-summary-grid">
       <article><span className="source-summary-icon"><Icon name="database" size={17} /></span><div><strong>NOAA AWC · METAR archive</strong><span>Station observations · Kathmandu/Tribhuvan Intl (VNKT)</span><small>{weather.station_report.observation && validTime(weather.station_report.observation.report_time) ? `Observed ${formatNptDetailed(weather.station_report.observation.report_time)} NPT` : "No archived observation available"}{weather.station_report.checked_at ? ` · Checked ${formatNptDetailed(weather.station_report.checked_at)} NPT` : ""}</small></div><StatusBadge tone={weather.station_report.status === "available" ? stationFreshness(reportAgeMinutes, validTime(weather.station_report.observation?.report_time)).tone : weather.station_report.status === "unavailable" ? "warn" : "neutral"}>{weather.station_report.observation ? stationFreshness(reportAgeMinutes, validTime(weather.station_report.observation.report_time)).label : weather.station_report.status === "unavailable" ? "Unavailable" : "No report"}</StatusBadge></article>
       <article><span className="source-summary-icon"><Icon name="cloud-sun" size={17} /></span><div><strong>Open-Meteo</strong><span>Model estimate and forecasts · VNKT coordinates</span><small>{validTime(current?.time) ? `Model time ${formatNptDetailed(current!.time as string)} NPT` : "Model time unavailable"} · Retrieved {formatNptDetailed(weather.forecast_retrieved_at)} NPT</small></div><StatusBadge tone={forecastAgeMinutes !== null && forecastAgeMinutes > 360 ? "warn" : "ok"}>{forecastAgeMinutes !== null && forecastAgeMinutes > 360 ? "May be out of date" : "Available"}</StatusBadge></article>
     </div><p className="source-details">Station values are archived airport reports. Their observation time differs from when the archive is checked. Open-Meteo supplies estimated current conditions and forecasts; model issue time is not available through this page.</p></details>}

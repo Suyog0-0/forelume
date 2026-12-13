@@ -22,7 +22,7 @@ export function getPool(kind: PoolKind = "writer"): pg.Pool {
   if (existing) return existing;
   const connectionString = urlFor(kind);
   if (!connectionString) throw new Error(`No database URL set for '${kind}'. Check server environment configuration.`);
-  const pool = new pg.Pool({ connectionString: strictConnectionString(connectionString), max: kind === "reader" ? 2 : 1, connectionTimeoutMillis: 8_000, idleTimeoutMillis: 30_000, maxLifetimeSeconds: 300, keepAlive: true, keepAliveInitialDelayMillis: 10_000, statement_timeout: 12_000, query_timeout: 15_000 });
+  const pool = new pg.Pool({ connectionString: strictConnectionString(connectionString), max: kind === "reader" ? 6 : 1, connectionTimeoutMillis: 8_000, idleTimeoutMillis: 30_000, maxLifetimeSeconds: 300, keepAlive: true, keepAliveInitialDelayMillis: 10_000, statement_timeout: 12_000, query_timeout: 15_000 });
   pool.on("error", (error: Error & { code?: string }) => {
     console.error(JSON.stringify({ operation: "idle-pool-client", phase: "connection", code: error.code ?? null, message: error.message }));
   });

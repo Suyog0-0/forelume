@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Bar, BarChart, CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { getSourcePerformance } from "../api";
+import { getCachedResponse, getSourcePerformance, isAbortError } from "../api";
 import type { SourceModelSummary, SourcePerformanceResponse } from "../contracts";
 import { formatNpt, formatNptDetailed } from "../time";
 import { modelName, stationName } from "../displayNames";
@@ -59,8 +59,8 @@ function ModelSource({ model, response }: { model: SourceModelSummary; response:
         <XAxis dataKey="valid_utc" tickFormatter={formatNpt} minTickGap={48} tick={{ fill: "var(--chart-axis)", fontSize: 11 }} />
         <YAxis width={45} unit="°C" domain={["auto", "auto"]} tick={{ fill: "var(--chart-axis)", fontSize: 11 }} />
         <Tooltip labelFormatter={(label) => `Valid ${npt(String(label))}`} formatter={(value, name) => [value == null ? "No matched value" : `${Number(value).toFixed(1)} °C`, name === "forecast_c" ? "Forecast" : "Station observation"]} />
-        <Line type="monotone" dataKey="forecast_c" name="Forecast" stroke="var(--series-1)" strokeDasharray="6 4" strokeWidth={2.2} dot={false} activeDot={{ r: 4 }} connectNulls={false} isAnimationActive animationDuration={250} />
-        <Line type="monotone" dataKey="actual_c" name="Station observation" stroke="var(--series-obs)" strokeWidth={2} dot={false} activeDot={{ r: 4 }} connectNulls={false} isAnimationActive animationDuration={250} />
+        <Line type="monotone" dataKey="forecast_c" name="Forecast" stroke="var(--series-1)" strokeDasharray="6 4" strokeWidth={2.2} dot={false} activeDot={{ r: 4 }} connectNulls={false} isAnimationActive={false} />
+        <Line type="monotone" dataKey="actual_c" name="Station observation" stroke="var(--series-obs)" strokeWidth={2} dot={false} activeDot={{ r: 4 }} connectNulls={false} isAnimationActive={false} />
       </LineChart></ResponsiveContainer></div>
       <ul className="chart-legend"><li><span className="source-line forecast" aria-hidden="true" />Forecast · {modelName(model.code, model.label)}</li><li><span className="source-line observed" aria-hidden="true" />Observed · {stationName(response.station.icao, response.station.name)}</li></ul>
       <p className="source-chart-note">Forecast values use the archived model run selected for each valid time. An observation is plotted only when its report time is within the stated tolerance. Missing observations are left blank.</p>
@@ -71,7 +71,7 @@ function ModelSource({ model, response }: { model: SourceModelSummary; response:
       <div className="source-chart-wrap compact"><ResponsiveContainer width="100%" height="100%"><BarChart data={updates} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
         <CartesianGrid stroke="var(--chart-grid)" vertical={false} /><XAxis dataKey="time" minTickGap={36} tick={{ fill: "var(--chart-axis)", fontSize: 11 }} /><YAxis width={45} unit=" min" tick={{ fill: "var(--chart-axis)", fontSize: 11 }} /><Tooltip labelFormatter={(_, payload) => payload?.[0]?.payload?.title ?? "Availability interval"} formatter={(value) => [`${Number(value).toFixed(0)} min`, "Observed interval"]} />
         {model.expected_interval_seconds && <ReferenceLine y={model.expected_interval_seconds / 60} stroke="var(--series-obs)" strokeDasharray="4 4" label={{ value: "Typical", fill: "var(--chart-axis)", fontSize: 10, position: "insideTopRight" }} />}
-        <Bar dataKey="interval_minutes" name="Availability interval" fill="var(--series-2)" radius={[3, 3, 0, 0]} isAnimationActive animationDuration={250} />
+        <Bar dataKey="interval_minutes" name="Availability interval" fill="var(--series-2)" radius={[3, 3, 0, 0]} isAnimationActive={false} />
       </BarChart></ResponsiveContainer></div>
       <p className="source-chart-note">Intervals compare Open-Meteo's source availability timestamps across runs. They are not measurements of Forelume polling intervals.</p>
     </div>}
@@ -88,16 +88,25 @@ export default function SourcePerformance({ active }: { active: boolean }) {
 
   useEffect(() => {
     if (!active) return;
-    let current = true;
-    setLoading(true);
-    getSourcePerformance(period, lead).then((result) => {
-      if (!current) return;
+    const path = `/api/source-performance?${new URLSearchParams({ period: String(period), lead: String(lead) })}`;
+    const cached = getCachedResponse<SourcePerformanceResponse>(path);
+    if (cached) {
+      setData(cached.data);
+      setError("");
+      setModelCode((selected) => cached.data.models.some((model) => model.code === selected) ? selected : cached.data.models[0]?.code ?? "");
+      if (cached.isFresh) return;
+    } else {
+      setLoading(true);
+    }
+    const controller = new AbortController();
+    getSourcePerformance(period, lead, controller.signal).then((result) => {
       setData(result);
       setError("");
       setModelCode((selected) => result.models.some((model) => model.code === selected) ? selected : result.models[0]?.code ?? "");
-    }).catch((reason: unknown) => { if (current) setError(reason instanceof Error ? reason.message : "Source analysis could not be loaded."); })
-      .finally(() => { if (current) setLoading(false); });
-    return () => { current = false; };
+    }).catch((reason: unknown) => {
+      if (!isAbortError(reason)) setError(reason instanceof Error ? reason.message : "Source analysis could not be loaded.");
+    }).finally(() => setLoading(false));
+    return () => controller.abort();
   }, [active, period, lead]);
 
   const selected = data?.models.find((model) => model.code === modelCode) ?? data?.models[0] ?? null;

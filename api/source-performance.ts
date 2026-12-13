@@ -9,7 +9,7 @@ const handler: ApiHandler = async (request, response) => {
   const lead = Number(pick(request.query.lead, ["6", "12", "24", "48"] as const, "24")) as 6 | 12 | 24 | 48;
   try {
     const data = await getSourcePerformance(period, lead);
-    response.setHeader("Cache-Control", "public, max-age=0, s-maxage=120, stale-while-revalidate=300");
+    response.setHeader("Cache-Control", "public, max-age=60, s-maxage=120, stale-while-revalidate=300");
     return response.status(200).json(data);
   } catch (error) {
     const value = error as { code?: unknown; message?: unknown };

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis, type TooltipProps } from "recharts";
+import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import type { NameType, ValueType } from "recharts/types/component/DefaultTooltipContent";
-import { getCompare } from "../api";
+import { getCachedResponse, getCompare, isAbortError } from "../api";
 import type { CompareResponse, Variable } from "../contracts";
 import { formatNpt } from "../time";
 import Panel from "./ui/Panel";
@@ -38,10 +38,21 @@ export default function CompareChart({ active: enabled = true }: { active?: bool
   const [error, setError] = useState("");
   useEffect(() => {
     if (!enabled) return;
-    let current = true;
-    setData(null); setError("");
-    getCompare(variable, lead, hours).then((result) => { if (current) setData(result); }).catch(() => { if (current) setError("Could not load the chart data."); });
-    return () => { current = false; };
+    const path = `/api/compare?${new URLSearchParams({ variable, lead: String(lead), hours: String(hours) })}`;
+    const cached = getCachedResponse<CompareResponse>(path);
+    if (cached) {
+      setData(cached.data);
+      setError("");
+      if (cached.isFresh) return;
+    } else {
+      setData(null);
+    }
+    setError("");
+    const controller = new AbortController();
+    getCompare(variable, lead, hours, controller.signal)
+      .then((result) => { setData(result); setError(""); })
+      .catch((reason) => { if (!isAbortError(reason)) setError("Could not load the chart data."); });
+    return () => controller.abort();
   }, [enabled, variable, lead, hours]);
   const byTime = new Map<string, ChartRow>();
   if (data) {

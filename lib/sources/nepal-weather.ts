@@ -66,9 +66,9 @@ export async function fetchNepalWeather(latitude: number, longitude: number): Pr
   const params = new URLSearchParams({
     latitude: String(latitude), longitude: String(longitude), timezone: "Asia/Kathmandu", timeformat: "iso8601",
     temperature_unit: "celsius", wind_speed_unit: "kmh", precipitation_unit: "mm", forecast_days: "7",
-    current: "temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,rain,showers,weather_code,cloud_cover,pressure_msl,wind_speed_10m,wind_direction_10m,wind_gusts_10m,visibility",
-    hourly: "temperature_2m,relative_humidity_2m,apparent_temperature,precipitation_probability,precipitation,rain,weather_code,wind_speed_10m,wind_direction_10m",
-    daily: "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,wind_speed_10m_max,wind_direction_10m_dominant",
+    current: "temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,cloud_cover,pressure_msl,wind_speed_10m,wind_direction_10m,visibility",
+    hourly: "temperature_2m,precipitation_probability,precipitation,weather_code,wind_speed_10m",
+    daily: "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum",
   });
   const response = await getJson(`${FORECAST}?${params}`, { "User-Agent": USER_AGENT }, { timeoutMs: 8_000, maxAttempts: 1 });
   if (!response.ok) throw new Error("Weather forecasts are temporarily unavailable");

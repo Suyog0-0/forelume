@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { getScoreboard } from "../api";
-import type { ScoreRow, Variable } from "../contracts";
+import { getCachedResponse, getScoreboard, isAbortError } from "../api";
+import type { ScoreboardResponse, ScoreRow, Variable } from "../contracts";
 import Panel from "./ui/Panel";
 import Segmented from "./ui/Segmented";
 import StatusBadge from "./ui/StatusBadge";
@@ -25,12 +25,21 @@ export default function Scoreboard({ active: enabled = true }: { active?: boolea
 
   useEffect(() => {
     if (!enabled) return;
-    let current = true;
-    setRows(null);
+    const path = `/api/scoreboard?${new URLSearchParams({ variable })}`;
+    const cached = getCachedResponse<ScoreboardResponse>(path);
+    if (cached) {
+      setRows(cached.data.rows);
+      setError("");
+      if (cached.isFresh) return;
+    } else {
+      setRows(null);
+    }
     setError("");
-    getScoreboard(variable).then((result) => { if (current) setRows(result.rows); })
-      .catch(() => { if (current) setError("Could not load the scoreboard."); });
-    return () => { current = false; };
+    const controller = new AbortController();
+    getScoreboard(variable, controller.signal)
+      .then((result) => { setRows(result.rows); setError(""); })
+      .catch((reason) => { if (!isAbortError(reason)) setError("Could not load the scoreboard."); });
+    return () => controller.abort();
   }, [enabled, variable]);
 
   const buckets = [...new Set((rows ?? []).map((row) => row.lead_bucket))].sort();

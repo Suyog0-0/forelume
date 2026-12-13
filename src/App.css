@@ -82,7 +82,8 @@
 
 /* ---------- Live observation ---------- */
 .station-code { color: var(--text-3); font-family: var(--font-mono); font-size: var(--text-sm); font-weight: 400; margin-left: var(--space-3); }
-.live-loading { display: grid; gap: var(--space-4); padding: var(--space-6); }
+.live-loading { display: grid; gap: var(--space-4); min-height: 332px; padding: var(--space-6); }
+.page-loading-shell { display: grid; gap: var(--space-5); padding: var(--space-8) 0; }
 .live-main { align-items: center; display: grid; gap: var(--space-8); grid-template-columns: minmax(220px, 0.8fr) 1.6fr; padding: var(--space-6); }
 .temperature { border-right: 1px solid var(--border); padding-right: var(--space-6); }
 .temperature-label { color: var(--text-3); font-size: var(--text-sm); }

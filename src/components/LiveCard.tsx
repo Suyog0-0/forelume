@@ -35,7 +35,23 @@ function ModelOutlook({ forecasts }: { forecasts: ForecastPoint[] }) {
 }
 
 export default function LiveCard({ id, data, refreshing = false, lastAttemptAt, onRefresh }: { id?: string; data: LatestResponse | null; refreshing?: boolean; lastAttemptAt?: string | null; onRefresh?: () => void }) {
-  if (!data) return <section id={id} className="panel live" aria-label="Latest airport observation"><div className="live-loading"><Skeleton height={20} width="40%" label="Loading latest observation" /><Skeleton height={96} width="60%" label="Loading temperature" /></div></section>;
+  if (!data) {
+    return (
+      <Panel
+        id={id}
+        className="live"
+        flush
+        title={stationName("VNKT", "Kathmandu/Tribhuvan Intl", true)}
+        description="Airport weather observation · METAR · NOAA Aviation Weather Center archive"
+        actions={<StatusBadge tone="neutral">Checking archive</StatusBadge>}
+      >
+        <div className="live-loading">
+          <Skeleton height={160} label="Loading latest observation" />
+          <Skeleton height={116} label="Loading METAR and model outlook" />
+        </div>
+      </Panel>
+    );
+  }
   const observation = data.observation;
   if (!observation) return <section id={id} className="panel live" aria-label="Latest airport observation"><div className="live-loading"><Notice title="No observation yet">No airport observation has been collected yet.</Notice></div></section>;
   const age = data.age_minutes;
