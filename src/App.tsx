@@ -1,5 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useState } from "react";
-import { getLatest, getNepalWeather, getStations } from "./api";
+import { getLatest, getNepalWeather, getStationReport, getStations } from "./api";
 import { useTheme } from "./theme";
 import ThemeToggle from "./components/ThemeToggle";
 import Skeleton from "./components/ui/Skeleton";
@@ -20,6 +20,7 @@ if (typeof window !== "undefined") {
   if (window.location.hash === "#simple") {
     void loadSimpleWeather();
     void getNepalWeather({ includeReport: false }).catch(() => undefined);
+    void getStationReport(false).catch(() => undefined);
   } else {
     void loadDetailedWeather();
     void getLatest("VNKT").catch(() => undefined);

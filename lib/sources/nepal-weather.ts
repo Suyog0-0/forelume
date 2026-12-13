@@ -65,7 +65,7 @@ export async function fetchNepalWeather(latitude: number, longitude: number): Pr
   if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || latitude < NEPAL_BOUNDS.south || latitude > NEPAL_BOUNDS.north || longitude < NEPAL_BOUNDS.west || longitude > NEPAL_BOUNDS.east) throw new Error("Choose a location within Nepal");
   const params = new URLSearchParams({
     latitude: String(latitude), longitude: String(longitude), timezone: "Asia/Kathmandu", timeformat: "iso8601",
-    temperature_unit: "celsius", wind_speed_unit: "kmh", precipitation_unit: "mm", forecast_days: "7",
+    temperature_unit: "celsius", wind_speed_unit: "kmh", precipitation_unit: "mm", past_days: "1", forecast_days: "7",
     current: "temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,cloud_cover,pressure_msl,wind_speed_10m,wind_direction_10m,visibility",
     hourly: "temperature_2m,precipitation_probability,precipitation,weather_code,wind_speed_10m",
     daily: "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum",

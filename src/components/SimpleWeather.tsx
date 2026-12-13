@@ -3,6 +3,7 @@ import type { NepalWeatherResponse, Observation } from "../contracts";
 import { formatNpt, formatNptDetailed } from "../time";
 import { useNepalWeather } from "../useNepalWeather";
 import { weatherCondition, weatherSummary } from "../weather";
+import { nptDateKey, parseNptIso } from "../simpleComparison";
 import type { SimpleWeatherMetric } from "./SimpleWeatherChart";
 import Icon from "./ui/Icon";
 import Notice from "./ui/Notice";
@@ -11,6 +12,7 @@ import Panel from "./ui/Panel";
 import StatusBadge from "./ui/StatusBadge";
 
 const SimpleWeatherChart = lazy(() => import("./SimpleWeatherChart"));
+const SimpleWeatherComparison = lazy(() => import("./SimpleWeatherComparison"));
 
 type Metric = SimpleWeatherMetric;
 export type WeatherApiStatus = "checking" | "connected" | "degraded" | "unavailable";
@@ -27,10 +29,11 @@ const n = (value: unknown): number | null => typeof value === "number" && Number
 const series = (weather: NepalWeatherResponse | null, name: string): Array<number | string | null> => weather?.forecast.hourly[name] ?? [];
 const upcomingHours = (weather: NepalWeatherResponse | null) => {
   const times = series(weather, "time");
-  const currentTime = Date.parse(String(weather?.forecast.current.time ?? ""));
+  const currentTime = typeof weather?.forecast.current.time === "string" ? parseNptIso(weather.forecast.current.time) : Number.NaN;
   return times
-    .map((time, index) => ({ time: String(time), index }))
-    .filter(({ time }) => Number.isFinite(Date.parse(time)) && (!Number.isFinite(currentTime) || Date.parse(time) >= currentTime));
+    .map((time, index) => ({ time: String(time), ms: parseNptIso(String(time)), index }))
+    .filter(({ ms }) => Number.isFinite(ms) && (!Number.isFinite(currentTime) || ms >= currentTime))
+    .map(({ time, index }) => ({ time, index }));
 };
 
 const dayLabel = (value: unknown, index: number) => {
@@ -137,7 +140,7 @@ function StationReport({ weather, lastAttemptAt, now, refreshing, refreshError, 
   );
 }
 
-function HeroWeather({ weather, loading }: { weather: NepalWeatherResponse | null; loading: boolean }) {
+function HeroWeather({ weather, loading, todayIndex }: { weather: NepalWeatherResponse | null; loading: boolean; todayIndex: number }) {
   if (loading && !weather) {
     return (
       <section className="sw-hero sw-hero-loading" aria-label="Current weather">
@@ -151,7 +154,7 @@ function HeroWeather({ weather, loading }: { weather: NepalWeatherResponse | nul
   const daily = weather.forecast.daily;
   const condition = weatherCondition(current.weather_code);
   const latest = n(current.temperature_2m);
-  const rainChance = n(daily.precipitation_probability_max?.[0]);
+  const rainChance = n(daily.precipitation_probability_max?.[todayIndex]);
   const nearTermRainChance = upcomingHours(weather)
     .slice(0, 24)
     .map(({ index }) => n(weather.forecast.hourly.precipitation_probability?.[index]))
@@ -162,14 +165,14 @@ function HeroWeather({ weather, loading }: { weather: NepalWeatherResponse | nul
 
   const primaryFacts: Array<{ label: string; value: string; icon: "thermometer" | "wind" | "droplet" | "cloud" }> = [
     ...(n(current.apparent_temperature) === null ? [] : [{ label: "Feels like", value: `${Math.round(n(current.apparent_temperature)!)}°C`, icon: "thermometer" as const }]),
-    ...(n(daily.temperature_2m_max?.[0]) === null && n(daily.temperature_2m_min?.[0]) === null ? [] : [{ label: "High · Low", value: `${tempLabel(daily.temperature_2m_max?.[0])} · ${tempLabel(daily.temperature_2m_min?.[0])}`, icon: "thermometer" as const }]),
+    ...(n(daily.temperature_2m_max?.[todayIndex]) === null && n(daily.temperature_2m_min?.[todayIndex]) === null ? [] : [{ label: "High · Low", value: `${tempLabel(daily.temperature_2m_max?.[todayIndex])} · ${tempLabel(daily.temperature_2m_min?.[todayIndex])}`, icon: "thermometer" as const }]),
     ...(n(current.wind_speed_10m) === null ? [] : [{ label: "Wind", value: windSummary(current.wind_speed_10m, current.wind_direction_10m), icon: "wind" as const }]),
     ...(rainChance === null ? [] : [{ label: "Chance of rain", value: `${Math.round(rainChance)}%`, icon: "cloud" as const }]),
   ];
 
   const extraFacts: Array<{ label: string; value: string; icon: "droplet" | "cloud" | "gauge" | "eye" }> = [
     ...(n(current.relative_humidity_2m) === null ? [] : [{ label: "Humidity", value: `${Math.round(n(current.relative_humidity_2m)!)}%`, icon: "droplet" as const }]),
-    ...(n(daily.precipitation_sum?.[0]) === null ? [] : [{ label: "Rainfall today", value: `${n(daily.precipitation_sum?.[0])!.toFixed(1)} mm`, icon: "cloud" as const }]),
+    ...(n(daily.precipitation_sum?.[todayIndex]) === null ? [] : [{ label: "Rainfall today", value: `${n(daily.precipitation_sum?.[todayIndex])!.toFixed(1)} mm`, icon: "cloud" as const }]),
     ...(n(current.pressure_msl) === null ? [] : [{ label: "Air pressure", value: `${Math.round(n(current.pressure_msl)!)} hPa`, icon: "gauge" as const }]),
     ...(n(current.cloud_cover) === null ? [] : [{ label: "Cloud cover", value: `${Math.round(n(current.cloud_cover)!)}%`, icon: "cloud" as const }]),
     ...(n(current.visibility) === null ? [] : [{ label: "Visibility", value: `${(n(current.visibility)! / 1000).toFixed(1)} km`, icon: "eye" as const }]),
@@ -239,16 +242,22 @@ export default function SimpleWeather({ active = false, onStatusChange }: { acti
   const forecastHours = useMemo(() => upcomingHours(weather).slice(0, 24), [weather]);
   const chartData = useMemo(() => forecastHours.map(({ time, index }) => ({ time, value: n(series(weather, metric)[index]) })), [weather, metric, forecastHours]);
   const chartHasValues = chartData.some(({ value }) => value !== null);
-  const dailyDates = weather?.forecast.daily.time ?? [];
+  const allDailyDates = weather?.forecast.daily.time ?? [];
+  const todayNpt = nptDateKey(now);
+  const todayDailyIndex = Math.max(0, allDailyDates.findIndex((d) => String(d) >= todayNpt));
+  const dailyEntries = useMemo(
+    () => allDailyDates.slice(todayDailyIndex).map((date, offset) => ({ date: String(date), index: todayDailyIndex + offset })),
+    [allDailyDates, todayDailyIndex],
+  );
   const activeMetric = METRICS.find((item) => item.value === metric) ?? METRICS[0];
 
   const weeklyRange = useMemo(() => {
-    const mins = (weather?.forecast.daily.temperature_2m_min ?? []).map(n).filter((v): v is number => v !== null);
-    const maxs = (weather?.forecast.daily.temperature_2m_max ?? []).map(n).filter((v): v is number => v !== null);
+    const mins = dailyEntries.map(({ index }) => n(weather?.forecast.daily.temperature_2m_min?.[index])).filter((v): v is number => v !== null);
+    const maxs = dailyEntries.map(({ index }) => n(weather?.forecast.daily.temperature_2m_max?.[index])).filter((v): v is number => v !== null);
     const low = mins.length ? Math.min(...mins) : 0;
     const high = maxs.length ? Math.max(...maxs) : 30;
     return { low, span: Math.max(1, high - low) };
-  }, [weather]);
+  }, [weather, dailyEntries]);
 
   useEffect(() => {
     if (!active) return;
@@ -300,7 +309,7 @@ export default function SimpleWeather({ active = false, onStatusChange }: { acti
         </div>
       )}
 
-      {(weather && current) ? <HeroWeather weather={weather} loading={state.loading} /> : state.loading ? <HeroWeather weather={null} loading /> : null}
+      {(weather && current) ? <HeroWeather weather={weather} loading={state.loading} todayIndex={todayDailyIndex} /> : state.loading ? <HeroWeather weather={null} loading todayIndex={0} /> : null}
 
       {!weather && state.loading && (
         <Panel className="simple-forecast-panel" title="Hourly forecast" description="Next 24 hours · Nepal time">
@@ -363,11 +372,11 @@ export default function SimpleWeather({ active = false, onStatusChange }: { acti
           <Panel
             className="simple-daily-panel"
             title="Upcoming days"
-            description={dailyDates.length ? `${dailyDates.length}-day outlook · Nepal time` : "Daily forecast unavailable"}
+            description={dailyEntries.length ? `${dailyEntries.length}-day outlook · Nepal time` : "Daily forecast unavailable"}
           >
-            {dailyDates.length ? (
+            {dailyEntries.length ? (
               <ul className="sw-daily-list" aria-label="Upcoming daily forecast">
-                {dailyDates.map((date, index) => {
+                {dailyEntries.map(({ date, index }, displayIndex) => {
                   const condition = weatherCondition(weather.forecast.daily.weather_code?.[index]);
                   const lowVal = n(weather.forecast.daily.temperature_2m_min?.[index]);
                   const highVal = n(weather.forecast.daily.temperature_2m_max?.[index]);
@@ -375,8 +384,8 @@ export default function SimpleWeather({ active = false, onStatusChange }: { acti
                   const startPct = lowVal !== null ? Math.max(0, Math.min(100, ((lowVal - weeklyRange.low) / weeklyRange.span) * 100)) : 0;
                   const widthPct = lowVal !== null && highVal !== null ? Math.max(8, ((highVal - lowVal) / weeklyRange.span) * 100) : 25;
                   return (
-                    <li className="sw-day-row" key={String(date)}>
-                      <time className="sw-day-date" dateTime={String(date)}>{dayLabel(date, index)}</time>
+                    <li className="sw-day-row" key={date}>
+                      <time className="sw-day-date" dateTime={date}>{dayLabel(date, displayIndex)}</time>
                       <span className="sw-day-cond">
                         <Icon className="day-icon" name={condition.icon} size={20} label={condition.label} />
                         <span>{condition.label}</span>
@@ -399,6 +408,22 @@ export default function SimpleWeather({ active = false, onStatusChange }: { acti
               <Notice title="Daily forecast unavailable">No daily outlook values were returned.</Notice>
             )}
           </Panel>
+
+          <Suspense
+            fallback={
+              <Panel className="sw-comparison-panel" title="Weather Data Comparison" description="See how recent the latest airport weather report is compared with the latest weather forecast.">
+                <Skeleton height={340} label="Loading weather data comparison" />
+              </Panel>
+            }
+          >
+            <SimpleWeatherComparison
+              weather={weather}
+              now={now}
+              reportRefreshing={state.reportRefreshing}
+              reportRefreshError={state.reportRefreshError}
+              onRefreshReport={state.refreshStationReport}
+            />
+          </Suspense>
 
           <section className="sw-disclosures" aria-label="Additional station and source information">
             <details

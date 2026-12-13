@@ -116,11 +116,8 @@ export function useNepalWeather(active: boolean) {
 
   useEffect(() => {
     if (!active || !weather) return;
-    if (weather.station_report.observation || reportRefreshing) return;
-    const timer = window.setTimeout(() => {
-      void fetchReport(false);
-    }, 120);
-    return () => window.clearTimeout(timer);
+    if ((weather.station_report.history?.length ?? 0) > 0 || reportRefreshing) return;
+    void fetchReport(false);
   }, [active, weather, reportRefreshing, fetchReport]);
 
   const refreshStationReport = useCallback(() => fetchReport(true), [fetchReport]);

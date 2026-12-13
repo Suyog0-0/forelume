@@ -173,6 +173,6 @@ export interface NepalWeatherResponse {
     hourly: Record<string, Array<number | string | null>>; hourly_units?: Record<string, string>;
     daily: Record<string, Array<number | string | null>>; daily_units?: Record<string, string>;
   };
-  station_report: { station: Pick<Station, "icao" | "name" | "lat" | "lon" | "elev_m">; observation: Observation | null; age_minutes: number | null; checked_at: string | null; attempted_at: string; status: "available" | "missing" | "unavailable"; error?: string };
+  station_report: { station: Pick<Station, "icao" | "name" | "lat" | "lon" | "elev_m">; observation: Observation | null; history?: Array<{ report_time: string; receipt_time?: string | null; temp_c: number | null }>; source?: "awc-live" | "db-archive"; age_minutes: number | null; checked_at: string | null; attempted_at: string; status: "available" | "missing" | "unavailable"; error?: string };
 }
-export interface StationReportResponse { station: Pick<Station, "icao" | "name" | "lat" | "lon" | "elev_m">; observation: Observation | null; age_minutes: number | null; checked_at: string; attempted_at: string; status: "available" | "missing" }
+export interface StationReportResponse { station: Pick<Station, "icao" | "name" | "lat" | "lon" | "elev_m">; observation: Observation | null; history?: Array<{ report_time: string; receipt_time?: string | null; temp_c: number | null }>; source?: "awc-live" | "db-archive"; age_minutes: number | null; checked_at: string; attempted_at: string; status: "available" | "missing" }

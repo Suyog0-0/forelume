@@ -70,6 +70,12 @@
   --chart-grid: #e6ecf3;
   --chart-axis: #526377;
 
+  --obs-color: #d97706;
+  --obs-soft: #fef3c7;
+  --obs-tint: rgb(217 119 6 / 0.045);
+  --fc-color: #0284c7;
+  --fc-soft: #e0f2fe;
+
   --hero-surface: linear-gradient(155deg, #ffffff 0%, #f1f6fa 100%);
   --temp-bar-track: #e1e8f0;
   --temp-bar-fill: linear-gradient(90deg, #3b82f6 0%, #0f766e 55%, #d97706 100%);
@@ -120,6 +126,12 @@
   --series-5: #f472b6;
   --chart-grid: #223039;
   --chart-axis: #9cb0b8;
+
+  --obs-color: #fbbf24;
+  --obs-soft: #3a2a0b;
+  --obs-tint: rgb(251 191 36 / 0.04);
+  --fc-color: #38bdf8;
+  --fc-soft: #0c2e42;
 
   --hero-surface: linear-gradient(155deg, #162229 0%, #111a1f 100%);
   --temp-bar-track: #22313a;
