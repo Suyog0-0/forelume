@@ -104,8 +104,8 @@ export default function ReportComparison({ active = true }: { active?: boolean }
     <Panel
       id="source-comparison"
       className="source-comparison"
-      title="Nepal and international reports"
-      description="A clear comparison of the latest Kathmandu airport temperature reports from DHM and NOAA."
+      title="Station report comparison"
+      description="Compare the latest Kathmandu airport temperature reports from Nepal’s DHM and NOAA Aviation Weather Center."
       actions={<div className="report-actions">{data && <StatusBadge tone={comparisonTone(data.status)}>{STATUS_LABEL[data.status]}</StatusBadge>}<button type="button" className="refresh-button" onClick={() => void refresh(true)} disabled={refreshing} aria-label="Refresh report comparison"><Icon name="refresh" size={15} />{refreshing ? "Checking…" : "Refresh"}</button></div>}
     >
       {error && <Notice tone="warn" title={error} />}
@@ -135,7 +135,7 @@ export default function ReportComparison({ active = true }: { active?: boolean }
                   status={data.dhm.status}
                 />
                 <ReportRow
-                  source={<a href="https://aviationweather.gov/" target="_blank" rel="noreferrer">International · NOAA AWC</a>}
+                  source={<a href="https://aviationweather.gov/" target="_blank" rel="noreferrer">NOAA Aviation Weather Center</a>}
                   station={data.awc.station}
                   value={data.awc.value_c}
                   time={data.awc.report_time}
@@ -149,7 +149,7 @@ export default function ReportComparison({ active = true }: { active?: boolean }
           <section className="comparison-result" aria-label="Difference between reports" aria-live="polite">
             <div className="comparison-result-copy">
               <span className="comparison-eyebrow">Report difference</span>
-              <h3>Nepal − international</h3>
+              <h3>DHM − NOAA AWC</h3>
               <p>{data.time_delta_minutes === null
                 ? "A difference is calculated when both reports are current and within one hour of each other."
                 : `Report times are ${data.time_delta_minutes} minutes apart. Positive values mean the DHM report is warmer.`}</p>

@@ -84,6 +84,56 @@ export interface ReportComparisonResponse {
   checked_at: string;
 }
 
+export interface SourceFreshnessRun {
+  run_utc: string;
+  available_utc: string;
+  first_seen_utc: string | null;
+  last_retrieved_utc: string | null;
+  expected_interval_seconds: number | null;
+}
+export interface SourceModelSummary {
+  code: string;
+  label: string;
+  run_utc: string | null;
+  available_utc: string | null;
+  source_age_minutes: number | null;
+  last_retrieved_utc: string | null;
+  first_seen_utc: string | null;
+  expected_interval_seconds: number | null;
+  latest_value_c: number | null;
+  latest_valid_utc: string | null;
+  observed_update_interval_median_minutes: number | null;
+  observed_update_interval_p90_minutes: number | null;
+  observed_update_count: number;
+  gaps_over_expected: number | null;
+  runs: SourceFreshnessRun[];
+  metrics: { n: number; expected_n: number; availability_pct: number | null; mae_c: number | null; mbe_c: number | null; rmse_c: number | null; median_absolute_error_c: number | null; correlation: number | null };
+  series: Array<{ valid_utc: string; model_run_utc: string; model_available_utc: string | null; retrieved_utc: string; forecast_c: number | null; actual_c: number | null; observation_utc: string | null; difference_c: number | null }>;
+}
+export interface SourcePerformanceResponse {
+  station: { icao: string; name: string };
+  period_days: 1 | 7 | 30;
+  lead_hours: 6 | 12 | 24 | 48;
+  tolerance_minutes: number;
+  generated_at: string;
+  coverage: { first_observation_utc: string | null; last_observation_utc: string | null; observation_count: number; forecast_first_model_run_utc: string | null; forecast_last_model_run_utc: string | null };
+  metar: {
+    latest: { report_time: string; temp_c: number | null; receipt_time: string | null; first_seen_utc: string; retrieved_utc: string | null } | null;
+    observation_age_minutes: number | null;
+    source_age_minutes: number | null;
+    archive_delay_minutes: number | null;
+    median_archive_delay_minutes: number | null;
+    archive_delay_sample_count: number;
+    median_reporting_interval_minutes: number | null;
+    reporting_interval_sample_count: number;
+    last_attempt_utc: string | null;
+    last_attempt_status: string | null;
+  };
+  freshness_advantage_minutes: Record<string, number | null>;
+  models: SourceModelSummary[];
+  message: string;
+}
+
 export interface IngestRun {
   kind: string;
   status: string;

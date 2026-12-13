@@ -10,6 +10,7 @@ import OpsPanel from "./components/OpsPanel";
 import ThemeToggle from "./components/ThemeToggle";
 import WeatherWorkspace from "./components/WeatherWorkspace";
 import SimpleWeather, { type WeatherApiStatus } from "./components/SimpleWeather";
+import SourcePerformance from "./components/SourcePerformance";
 import "./styles/tokens.css";
 import "./styles/base.css";
 import "./styles/ui.css";
@@ -38,6 +39,8 @@ export default function App() {
     finally { setLatestRefreshing(false); }
   }, []);
 
+  const scrollToPageTop = () => window.requestAnimationFrame(() => window.requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: "smooth" })));
+
   useEffect(() => {
     if (experience !== "detailed") return;
     let active = true;
@@ -48,7 +51,12 @@ export default function App() {
   }, [experience, loadLatest]);
 
   useEffect(() => {
-    const syncExperience = () => setExperience(window.location.hash === "#simple" ? "simple" : "detailed");
+    const syncExperience = () => {
+      const hash = window.location.hash;
+      if (hash !== "#simple" && hash !== "#detailed") return;
+      setExperience(hash === "#simple" ? "simple" : "detailed");
+      scrollToPageTop();
+    };
     window.addEventListener("hashchange", syncExperience);
     return () => window.removeEventListener("hashchange", syncExperience);
   }, []);
@@ -58,8 +66,8 @@ export default function App() {
       <a className="skip-link" href="#main">Skip to content</a>
       <header className="topbar">
         <div className="topbar-inner">
-          <a className="brand" href="#top" aria-label="Forelume home"><span className="brand-mark" aria-hidden="true">F</span>Forelume</a>
-          <nav className="topnav" aria-label="Weather experiences"><a href="#simple" aria-current={experience === "simple" ? "page" : undefined}>Simple Weather</a><a href="#detailed" aria-current={experience === "detailed" ? "page" : undefined}>Detailed Weather</a>{experience === "detailed" && <><a href="#weather-workspace">Comparison</a><a href="#analysis">Forecast skill</a><a href="#source-comparison">Reports</a><a href="#operations">Operations</a></>}</nav>
+          <a className="brand" href={experience === "simple" ? "#simple" : "#top"} onClick={scrollToPageTop} aria-label="Forelume home"><span className="brand-mark" aria-hidden="true">F</span>Forelume</a>
+          <nav className="topnav" aria-label="Weather experiences"><a href="#simple" onClick={scrollToPageTop} aria-current={experience === "simple" ? "page" : undefined}>Simple Weather</a><a href="#detailed" onClick={scrollToPageTop} aria-current={experience === "detailed" ? "page" : undefined}>Detailed Weather</a></nav>
           <div className="topbar-actions">
             <span className={`connection${apiStatus === "unavailable" || apiStatus === "degraded" ? " is-down" : ""}`} role="status"><i aria-hidden="true" /><span className="connection-text">{apiStatusLabel}</span></span>
             <ThemeToggle theme={theme} onToggle={toggleTheme} />
@@ -70,8 +78,16 @@ export default function App() {
         {error && experience === "detailed" && <div className="banner" role="alert">{error}</div>}
         <div hidden={experience !== "simple"}><SimpleWeather active={experience === "simple"} onStatusChange={setSimpleApiStatus} /></div>
         <div hidden={experience !== "detailed"} id="detailed">
-          <div className="page-head" id="top"><div><h1>Detailed weather dashboard</h1><p>Comprehensive aviation observations, historical records, forecasts, model verification, and source transparency for Kathmandu.</p></div><span className="experience-badge">Professional · Advanced</span></div>
-          <div className="stack"><LiveCard data={latest} refreshing={latestRefreshing} lastAttemptAt={latestAttemptAt} onRefresh={loadLatest} /><WeatherWorkspace stations={stations} active={experience === "detailed"} /><div className="analysis-grid" id="analysis"><CompareChart active={experience === "detailed"} /><Scoreboard active={experience === "detailed"} /></div><ReportComparison active={experience === "detailed"} /><OpsPanel ops={ops} /></div>
+          <div className="page-head" id="top"><div><span className="page-kicker">AVIATION WEATHER INTELLIGENCE</span><h1>Detailed weather</h1><p>Station observations, forecast comparisons, and source timing in a technical workspace.</p></div><span className="experience-badge">Professional · Advanced</span></div>
+          <nav className="detail-nav" aria-label="Detailed weather sections">
+            <a href="#overview">Current weather</a>
+            <a href="#weather-workspace">Comparison</a>
+            <a href="#forecast-analysis">Forecast accuracy</a>
+            <a href="#source-comparison">Station reports</a>
+            <a href="#source-performance">Source freshness</a>
+            <a href="#operations">Data operations</a>
+          </nav>
+          <div className="stack"><LiveCard id="overview" data={latest} refreshing={latestRefreshing} lastAttemptAt={latestAttemptAt} onRefresh={loadLatest} /><WeatherWorkspace stations={stations} active={experience === "detailed"} /><div className="analysis-grid" id="forecast-analysis"><CompareChart active={experience === "detailed"} /><Scoreboard active={experience === "detailed"} /></div><ReportComparison active={experience === "detailed"} /><SourcePerformance active={experience === "detailed"} /><OpsPanel ops={ops} /></div>
           <footer className="footer">
           <p>Observations from <a href="https://aviationweather.gov/" target="_blank" rel="noreferrer">NOAA Aviation Weather Center</a>. Forecast data by <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a> (CC BY 4.0), from the underlying weather models.</p>
           <p>One airport and a short collection period cannot support seasonal claims. Whole-degree temperature reports create an error floor of about 0.5°C.</p>

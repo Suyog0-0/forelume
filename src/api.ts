@@ -1,4 +1,4 @@
-import type { AnalysisStation, CompareResponse, HealthResponse, LatestResponse, NepalWeatherResponse, OpsResponse, ReportComparisonResponse, ScoreboardResponse, StationReportResponse, Variable, WeatherAnalysisResponse } from "./contracts";
+import type { AnalysisStation, CompareResponse, HealthResponse, LatestResponse, NepalWeatherResponse, OpsResponse, ReportComparisonResponse, ScoreboardResponse, SourcePerformanceResponse, StationReportResponse, Variable, WeatherAnalysisResponse } from "./contracts";
 
 const inFlight = new Map<string, Promise<unknown>>();
 
@@ -31,3 +31,5 @@ export const getStations = (): Promise<{ stations: AnalysisStation[] }> => get("
 export const getWeatherAnalysis = (params: URLSearchParams): Promise<WeatherAnalysisResponse> => get(`/api/compare?${params}`);
 export const getNepalWeather = (): Promise<NepalWeatherResponse> => get("/api/nepal-weather");
 export const getStationReport = (): Promise<StationReportResponse> => get(`/api/station-report?refresh=${Date.now()}`, { cache: "no-store" });
+export const getSourcePerformance = (period: 1 | 7 | 30, lead: 6 | 12 | 24 | 48): Promise<SourcePerformanceResponse> =>
+  get(`/api/source-performance?${new URLSearchParams({ period: String(period), lead: String(lead) })}`);

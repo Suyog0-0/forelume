@@ -5,7 +5,7 @@ import { insertMany } from "./sql.ts";
 import { saveRaw } from "./rawstore.ts";
 import { sleep } from "./http.ts";
 import { fetchMetar } from "./sources/awc.ts";
-import { fetchForecast, series } from "./sources/openmeteo.ts";
+import { fetchForecast, fetchModelMetadata, series } from "./sources/openmeteo.ts";
 import { stations, models } from "../config/index.ts";
 
 type Problem = { rule: string; detail?: string };
@@ -13,12 +13,12 @@ type FetchResult<T> = { ok: true; payload: T; status: number } | { ok: false; er
 type MetarObs = { reportTime?: unknown; rawOb?: unknown; icaoId?: unknown; visib?: unknown; temp?: unknown; dewp?: unknown; wdir?: unknown; wspd?: unknown; altim?: unknown; wxString?: unknown; fltCat?: unknown; receiptTime?: unknown };
 type MetarResult = { station_icao: string } & FetchResult<MetarObs[]>;
 type ForecastPayload = { hourly?: { time?: unknown; [key: string]: unknown }; elevation?: number };
-type ForecastResult = { model: string; station_icao: string } & FetchResult<ForecastPayload>;
+type ForecastResult = { model: string; station_icao: string; model_run_utc?: string | null; model_available_utc?: string | null; update_interval_seconds?: number | null } & FetchResult<ForecastPayload>;
 type MetarWrapper = { kind: "metar"; run_id: string; fetched_at: string; results: MetarResult[] };
 type ForecastWrapper = { kind: "forecast"; run_id: string; fetched_at: string; results: ForecastResult[] };
 type Wrapper = MetarWrapper | ForecastWrapper;
 type ObservationRow = { icao: string; report_time: string; temp_c: number | null; dewpoint_c: number | null; wind_dir_deg: number | null; wind_variable: boolean; wind_speed_kt: number | null; visibility_m: number | null; visibility_capped: boolean; pressure_hpa: number | null; weather_text: string | null; flight_category: string | null; raw_metar: string; receipt_time: string | null };
-type ForecastRow = { icao: string; model: string; valid_utc: string; temp_c: number | null; dewpoint_c: number | null; wind_speed_kt: number | null };
+type ForecastRow = { icao: string; model: string; valid_utc: string; temp_c: number | null; dewpoint_c: number | null; wind_speed_kt: number | null; model_run_utc: string | null; model_available_utc: string | null; update_interval_seconds: number | null };
 
 const MAX_LEAD_HOURS = 72;
 const FUTURE_TOLERANCE_MS = 10 * 60 * 1_000;
@@ -57,9 +57,10 @@ export async function runForecast() {
   const runId = crypto.randomUUID();
   const fetchedAt = new Date();
   const results: ForecastResult[] = [];
+  const modelMetadata = new Map(await Promise.all(models.map(async (model) => [model.code, await fetchModelMetadata(model)] as const)));
   for (const station of stations) {
     for (const model of models) {
-      results.push(await fetchForecast(model, station));
+      results.push(await fetchForecast(model, station, modelMetadata.get(model.code) ?? null));
       await sleep(300);
     }
   }
@@ -169,6 +170,9 @@ function parseForecastFile(wrapper: ForecastWrapper): { rows: ForecastRow[]; pro
         temp_c: num(temp[index]),
         dewpoint_c: dew ? num(dew[index]) : null,
         wind_speed_kt: wind ? num(wind[index]) : null,
+        model_run_utc: typeof item.model_run_utc === "string" && !Number.isNaN(Date.parse(item.model_run_utc)) ? new Date(item.model_run_utc).toISOString() : null,
+        model_available_utc: typeof item.model_available_utc === "string" && !Number.isNaN(Date.parse(item.model_available_utc)) ? new Date(item.model_available_utc).toISOString() : null,
+        update_interval_seconds: typeof item.update_interval_seconds === "number" && Number.isFinite(item.update_interval_seconds) && item.update_interval_seconds > 0 ? Math.round(item.update_interval_seconds) : null,
       });
     });
   }
@@ -262,7 +266,7 @@ async function saveObservations(client: PoolClient, runId: string, rows: Observa
   return { inserted, updated: returned.length - inserted, unchanged: values.length - returned.length, skipped: 0 };
 }
 
-const FC_COLUMNS = ["station_id", "model_id", "as_of_utc", "valid_utc", "temp_c", "dewpoint_c", "wind_speed_kt", "run_id"];
+const FC_COLUMNS = ["station_id", "model_id", "as_of_utc", "valid_utc", "model_run_utc", "model_available_utc", "update_interval_seconds", "temp_c", "dewpoint_c", "wind_speed_kt", "run_id"];
 
 async function saveForecasts(client: PoolClient, runId: string, asOf: Date, rows: ForecastValue[], problems: Problem[], stationMap: Map<string, number>, modelMap: Map<string, number>): Promise<PersistStats> {
   const keep = new Map<string, unknown[]>();
@@ -291,7 +295,8 @@ async function saveForecasts(client: PoolClient, runId: string, asOf: Date, rows
       continue;
     }
     keep.set(`${stationId}|${modelId}|${row.valid_utc}`, [
-      stationId, modelId, asOf.toISOString(), row.valid_utc, values.temp_c, values.dewpoint_c, values.wind_speed_kt, runId,
+      stationId, modelId, asOf.toISOString(), row.valid_utc, row.model_run_utc, row.model_available_utc, row.update_interval_seconds,
+      values.temp_c, values.dewpoint_c, values.wind_speed_kt, runId,
     ]);
   }
 

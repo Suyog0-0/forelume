@@ -1,7 +1,8 @@
 import type { QueryResultRow } from "pg";
 import { getPool } from "./db.ts";
 import { logApiFailure } from "./diagnostics.ts";
-import type { CompareResponse, ForecastPoint, ForecastSeries, HealthResponse, IngestRun, LatestResponse, Observation, OpsResponse, ScoreRow, Variable, Station } from "../src/contracts";
+import type { CompareResponse, ForecastPoint, ForecastSeries, HealthResponse, IngestRun, LatestResponse, Observation, OpsResponse, ScoreRow, SourceFreshnessRun, SourceModelSummary, SourcePerformanceResponse, Variable, Station } from "../src/contracts";
+import { median, positiveMinutesBetween, temperatureMetrics, updateIntervals } from "./source-metrics.ts";
 
 const COLUMNS: Record<Variable, string> = { temp: "temp_c", dew: "dewpoint_c", wind: "wind_speed_kt" };
 export async function getWeatherAnalysis(input: { mode: "history" | "forecast" | "locations"; variable: Variable; icaos: string[]; from: string; to: string; lead: number }) {
@@ -78,6 +79,168 @@ export async function getCompare(icao: string, variable: Variable, lead: number,
 export async function getScoreboard(variable: Variable): Promise<{ variable: Variable; rows: ScoreRow[] }> {
   const result = await getPool("reader").query<ScoreRow & QueryResultRow>(`SELECT model_code, model_label, lead_bucket, ${variable}_n AS n, ${variable}_mae AS mae, ${variable}_bias AS bias, ${variable}_mae_persistence AS mae_persistence FROM v_scoreboard ORDER BY lead_bucket, model_code`);
   return { variable, rows: result.rows };
+}
+
+type SourceDbTime = Date | string | null;
+const iso = (value: SourceDbTime): string | null => value === null ? null : new Date(value).toISOString();
+const finite = (value: unknown): number | null => typeof value === "number" && Number.isFinite(value) ? value : null;
+
+export async function getSourcePerformance(periodDays: 1 | 7 | 30, leadHours: 6 | 12 | 24 | 48): Promise<SourcePerformanceResponse> {
+  const station = await findStation("VNKT");
+  if (!station) throw new Error("Configured Kathmandu station VNKT was not found");
+  const pool = getPool("reader");
+  const generatedAt = new Date();
+  const periodStart = new Date(generatedAt.getTime() - periodDays * 86_400_000);
+  const toleranceMinutes = 30;
+
+  // Run the bounded reads sequentially so this analysis does not fan out database connections.
+  const metarLatestResult = await pool.query<{ report_time: SourceDbTime; temp_c: number | null; receipt_time: SourceDbTime; first_seen_utc: SourceDbTime; last_successful_fetch_utc: SourceDbTime; last_attempt_utc: SourceDbTime; last_attempt_status: string | null } & QueryResultRow>(
+    `SELECT o.report_time, o.temp_c, o.receipt_time, o.inserted_at AS first_seen_utc,
+       (SELECT finished_at FROM ingest_run WHERE kind='metar' AND status IN ('ok','partial') AND finished_at IS NOT NULL ORDER BY finished_at DESC LIMIT 1) AS last_successful_fetch_utc,
+       (SELECT started_at FROM ingest_run WHERE kind='metar' ORDER BY started_at DESC LIMIT 1) AS last_attempt_utc,
+       (SELECT status FROM ingest_run WHERE kind='metar' ORDER BY started_at DESC LIMIT 1) AS last_attempt_status
+     FROM observation o WHERE o.station_id=$1 AND o.report_time <= now() + interval '10 minutes'
+     ORDER BY o.report_time DESC LIMIT 1`, [station.station_id]);
+
+  const reportRowsResult = await pool.query<{ report_time: SourceDbTime; temp_c: number | null; receipt_time: SourceDbTime; interval_minutes: number | null; archive_delay_minutes: number | null } & QueryResultRow>(
+    `WITH prior AS (
+       SELECT report_time, temp_c, receipt_time FROM observation
+       WHERE station_id=$1 AND report_time < $2 ORDER BY report_time DESC LIMIT 1
+     ), window_rows AS (
+       SELECT report_time, temp_c, receipt_time FROM observation
+       WHERE station_id=$1 AND report_time >= $2 AND report_time <= $3
+     ), timeline AS (
+       SELECT * FROM prior UNION ALL SELECT * FROM window_rows
+     ), intervals AS (
+       SELECT report_time, temp_c, receipt_time,
+         extract(epoch FROM report_time - lag(report_time) OVER (ORDER BY report_time)) / 60.0 AS interval_minutes
+       FROM timeline
+     )
+     SELECT report_time, temp_c, receipt_time, interval_minutes,
+       CASE WHEN receipt_time >= report_time THEN extract(epoch FROM receipt_time - report_time) / 60.0 ELSE NULL END AS archive_delay_minutes
+     FROM intervals WHERE report_time >= $2 AND report_time <= $3 ORDER BY report_time`,
+    [station.station_id, periodStart.toISOString(), generatedAt.toISOString()]);
+
+  const runRowsResult = await pool.query<{ code: string; label: string; model_run_utc: SourceDbTime; model_available_utc: SourceDbTime; update_interval_seconds: number | null; first_seen_utc: SourceDbTime; last_retrieved_utc: SourceDbTime } & QueryResultRow>(
+    `SELECT m.code, m.label, f.model_run_utc, f.model_available_utc,
+       max(f.update_interval_seconds)::int AS update_interval_seconds,
+       min(f.as_of_utc) AS first_seen_utc, max(f.as_of_utc) AS last_retrieved_utc
+     FROM forecast f JOIN model m ON m.model_id=f.model_id
+     WHERE f.station_id=$1 AND f.as_of_utc <= $2 AND (f.model_run_utc IS NULL OR f.model_run_utc >= $3)
+     GROUP BY m.code, m.label, f.model_run_utc, f.model_available_utc
+     ORDER BY m.code, f.model_run_utc DESC NULLS LAST`,
+    [station.station_id, generatedAt.toISOString(), new Date(generatedAt.getTime() - 30 * 86_400_000).toISOString()]);
+
+  const forecastRowsResult = await pool.query<{ code: string; label: string; valid_utc: SourceDbTime; model_run_utc: SourceDbTime; model_available_utc: SourceDbTime; retrieved_utc: SourceDbTime; forecast_c: number | null; actual_c: number | null; observation_utc: SourceDbTime } & QueryResultRow>(
+    `WITH chosen AS (
+       SELECT DISTINCT ON (m.code, f.model_run_utc, f.valid_utc)
+         m.code, m.label, f.model_run_utc, f.model_available_utc, f.valid_utc, f.as_of_utc, f.temp_c
+       FROM forecast f JOIN model m ON m.model_id=f.model_id
+       WHERE f.station_id=$1 AND f.model_run_utc IS NOT NULL AND f.model_run_utc < f.valid_utc
+         AND f.valid_utc >= $2 AND f.valid_utc <= $3 AND f.temp_c IS NOT NULL
+         AND f.valid_utc - f.model_run_utc BETWEEN make_interval(hours => $4::int - 2) AND make_interval(hours => $4::int + 2)
+       ORDER BY m.code, f.model_run_utc, f.valid_utc, f.as_of_utc DESC
+     )
+     SELECT c.code, c.label, c.valid_utc, c.model_run_utc, c.model_available_utc, c.as_of_utc AS retrieved_utc,
+       c.temp_c AS forecast_c, o.temp_c AS actual_c, o.report_time AS observation_utc
+     FROM chosen c
+     LEFT JOIN LATERAL (
+       SELECT obs.temp_c, obs.report_time FROM observation obs
+       WHERE obs.station_id=$1 AND obs.temp_c IS NOT NULL
+         AND obs.report_time BETWEEN c.valid_utc - make_interval(mins => $5::int) AND c.valid_utc + make_interval(mins => $5::int)
+       ORDER BY abs(extract(epoch FROM obs.report_time - c.valid_utc)), obs.report_time DESC LIMIT 1
+     ) o ON true
+     ORDER BY c.code, c.valid_utc`,
+    [station.station_id, periodStart.toISOString(), generatedAt.toISOString(), leadHours, toleranceMinutes]);
+
+  const latestValuesResult = await pool.query<{ code: string; valid_utc: SourceDbTime; temp_c: number | null } & QueryResultRow>(
+    `WITH latest_run AS (
+       SELECT DISTINCT ON (m.code) m.code, f.model_run_utc
+       FROM forecast f JOIN model m ON m.model_id=f.model_id
+       WHERE f.station_id=$1 AND f.model_run_utc IS NOT NULL AND f.valid_utc > now() - interval '2 hours'
+       ORDER BY m.code, f.model_run_utc DESC
+     )
+     SELECT DISTINCT ON (m.code) m.code, f.valid_utc, f.temp_c
+     FROM forecast f JOIN model m ON m.model_id=f.model_id JOIN latest_run r ON r.code=m.code AND r.model_run_utc=f.model_run_utc
+     WHERE f.station_id=$1 AND f.valid_utc BETWEEN now() - interval '2 hours' AND now() + interval '6 hours'
+     ORDER BY m.code, abs(extract(epoch FROM f.valid_utc - now())), f.as_of_utc DESC`, [station.station_id]);
+
+  const latestRow = metarLatestResult.rows[0];
+  const latestReportTime = iso(latestRow?.report_time ?? null);
+  const latestReceiptTime = iso(latestRow?.receipt_time ?? null);
+  const reportAge = positiveMinutesBetween(generatedAt, latestReportTime);
+  const sourceAge = positiveMinutesBetween(generatedAt, latestReceiptTime);
+  const archiveDelay = positiveMinutesBetween(latestReceiptTime, latestReportTime);
+  const reportRows = reportRowsResult.rows;
+  const reportIntervals = reportRows.map((row) => finite(row.interval_minutes)).filter((value): value is number => value !== null && value > 0);
+  const archiveDelays = reportRows.map((row) => finite(row.archive_delay_minutes)).filter((value): value is number => value !== null && value >= 0);
+  const metarLast = latestRow ? {
+    report_time: latestReportTime!, temp_c: latestRow.temp_c, receipt_time: latestReceiptTime,
+    first_seen_utc: iso(latestRow.first_seen_utc)!, retrieved_utc: iso(latestRow.last_successful_fetch_utc),
+  } : null;
+
+  const modelNames = new Set([...runRowsResult.rows.map((row) => row.code), ...forecastRowsResult.rows.map((row) => row.code)]);
+  const models: SourceModelSummary[] = [...modelNames].map((code) => {
+    const runsForModel = runRowsResult.rows.filter((row) => row.code === code);
+    const latestRunRow = runsForModel.find((row) => row.model_run_utc !== null) ?? runsForModel[0];
+    const runTimes = runsForModel.flatMap((row) => row.model_available_utc === null ? [] : [iso(row.model_available_utc)!]);
+    const update = updateIntervals(runTimes, finite(latestRunRow?.update_interval_seconds));
+    const points = forecastRowsResult.rows.filter((row) => row.code === code);
+    const metrics = temperatureMetrics(points.map((row) => ({ forecast: row.forecast_c, actual: row.actual_c })), points.length);
+    const current = latestValuesResult.rows.find((row) => row.code === code);
+    return {
+      code,
+      label: latestRunRow?.label ?? forecastRowsResult.rows.find((row) => row.code === code)?.label ?? code,
+      run_utc: iso(latestRunRow?.model_run_utc ?? null),
+      available_utc: iso(latestRunRow?.model_available_utc ?? null),
+      source_age_minutes: positiveMinutesBetween(generatedAt, iso(latestRunRow?.model_available_utc ?? null)),
+      last_retrieved_utc: iso(latestRunRow?.last_retrieved_utc ?? null) ?? iso(runsForModel[0]?.last_retrieved_utc ?? null),
+      first_seen_utc: iso(latestRunRow?.first_seen_utc ?? null),
+      expected_interval_seconds: finite(latestRunRow?.update_interval_seconds),
+      latest_value_c: finite(current?.temp_c),
+      latest_valid_utc: iso(current?.valid_utc ?? null),
+      observed_update_interval_median_minutes: update.median_minutes,
+      observed_update_interval_p90_minutes: update.p90_minutes,
+      observed_update_count: update.count,
+      gaps_over_expected: update.gaps_over_expected,
+      runs: runsForModel.flatMap((row): SourceFreshnessRun[] => row.model_run_utc === null || row.model_available_utc === null ? [] : [{
+        run_utc: iso(row.model_run_utc)!, available_utc: iso(row.model_available_utc)!,
+        first_seen_utc: iso(row.first_seen_utc), last_retrieved_utc: iso(row.last_retrieved_utc),
+        expected_interval_seconds: finite(row.update_interval_seconds),
+      }]),
+      metrics,
+      series: points.map((row) => ({
+        valid_utc: iso(row.valid_utc)!, model_run_utc: iso(row.model_run_utc)!, model_available_utc: iso(row.model_available_utc),
+        retrieved_utc: iso(row.retrieved_utc)!, forecast_c: finite(row.forecast_c), actual_c: finite(row.actual_c),
+        observation_utc: iso(row.observation_utc), difference_c: row.forecast_c !== null && row.actual_c !== null ? row.forecast_c - row.actual_c : null,
+      })),
+    };
+  }).sort((a, b) => a.label.localeCompare(b.label));
+
+  const currentMetarSourceAge = sourceAge;
+  const freshnessAdvantageMinutes = Object.fromEntries(models.map((model) => [model.code,
+    currentMetarSourceAge !== null && model.source_age_minutes !== null ? currentMetarSourceAge - model.source_age_minutes : null,
+  ]));
+  const allReports = reportRows;
+  return {
+    station: { icao: station.icao, name: station.name }, period_days: periodDays, lead_hours: leadHours,
+    tolerance_minutes: toleranceMinutes, generated_at: generatedAt.toISOString(),
+    coverage: {
+      first_observation_utc: allReports.length ? iso(allReports[0].report_time) : null,
+      last_observation_utc: allReports.length ? iso(allReports[allReports.length - 1].report_time) : null,
+      observation_count: allReports.length,
+      forecast_first_model_run_utc: models.flatMap((model) => model.runs.map((run) => run.run_utc)).sort()[0] ?? null,
+      forecast_last_model_run_utc: models.flatMap((model) => model.runs.map((run) => run.run_utc)).sort().at(-1) ?? null,
+    },
+    metar: {
+      latest: metarLast, observation_age_minutes: reportAge, source_age_minutes: sourceAge, archive_delay_minutes: archiveDelay,
+      median_archive_delay_minutes: median(archiveDelays), archive_delay_sample_count: archiveDelays.length,
+      median_reporting_interval_minutes: median(reportIntervals), reporting_interval_sample_count: reportIntervals.length,
+      last_attempt_utc: iso(latestRow?.last_attempt_utc ?? null), last_attempt_status: latestRow?.last_attempt_status ?? null,
+    },
+    freshness_advantage_minutes: freshnessAdvantageMinutes, models,
+    message: "METAR temperatures are direct station reports. Open-Meteo values are model output. Historical skill uses archived model run and valid timestamps with the nearest METAR within 30 minutes; older forecast snapshots without source run metadata are excluded.",
+  };
 }
 
 export async function getOps(): Promise<OpsResponse> {
