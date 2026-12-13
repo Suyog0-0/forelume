@@ -60,8 +60,8 @@ export function getCachedResponse<T>(key: string): { data: T; isFresh: boolean }
   return { data: entry.data, isFresh: now < entry.freshUntil };
 }
 
-function startFetch<T>(key: string, path: string, options: RequestOptions): InFlightEntry<T> {
-  const existing = inFlight.get(key) as InFlightEntry<T> | undefined;
+function startFetch<T>(inFlightKey: string, storeKey: string, path: string, options: RequestOptions): InFlightEntry<T> {
+  const existing = inFlight.get(inFlightKey) as InFlightEntry<T> | undefined;
   if (existing) return existing;
 
   const controller = new AbortController();
@@ -77,14 +77,14 @@ function startFetch<T>(key: string, path: string, options: RequestOptions): InFl
       if (!response.ok) {
         throw new Error(typeof payload === "object" && payload !== null && "error" in payload && typeof payload.error === "string" ? payload.error : `API error ${response.status}`);
       }
-      return storeInCache(key, payload as T, freshMs, staleMs);
+      return storeInCache(storeKey, payload as T, freshMs, staleMs);
     })
     .finally(() => {
-      if (inFlight.get(key)?.promise === promise) inFlight.delete(key);
+      if (inFlight.get(inFlightKey)?.promise === promise) inFlight.delete(inFlightKey);
     });
 
   const entry: InFlightEntry<T> = { promise, controller, subscribers: 0 };
-  inFlight.set(key, entry as InFlightEntry<unknown>);
+  inFlight.set(inFlightKey, entry as InFlightEntry<unknown>);
   return entry;
 }
 
@@ -120,13 +120,14 @@ function get<T>(path: string, options: RequestOptions = {}): Promise<T> {
     const cached = getCachedResponse<T>(key);
     if (cached) {
       if (!cached.isFresh && !inFlight.has(key)) {
-        void startFetch<T>(key, path, { ...options, freshMs, staleMs }).promise.catch(() => undefined);
+        void startFetch<T>(key, key, path, { ...options, freshMs, staleMs }).promise.catch(() => undefined);
       }
       return Promise.resolve(cached.data);
     }
   }
 
-  const entry = startFetch<T>(key, path, { ...options, freshMs, staleMs });
+  const inFlightKey = options.force ? `${key}::force` : key;
+  const entry = startFetch<T>(inFlightKey, key, path, { ...options, freshMs, staleMs });
   return withCancellation(entry, options.signal ?? undefined);
 }
 
@@ -138,7 +139,7 @@ export const getLatest = (icao = "VNKT", refresh = false, signal?: AbortSignal):
   return get(`/api/latest?${query}`, {
     cacheKey: `latest:${icao}`,
     freshMs: 25_000,
-    staleMs: 120_000,
+    staleMs: 900_000,
     force: refresh,
     cache: refresh ? "no-store" : "default",
     signal,
@@ -200,7 +201,7 @@ export const getStationReport = (refresh = true, signal?: AbortSignal): Promise<
   get(refresh ? `/api/station-report?refresh=${Date.now()}` : "/api/station-report", {
     cacheKey: "station-report",
     freshMs: 30_000,
-    staleMs: 180_000,
+    staleMs: 900_000,
     force: refresh,
     cache: refresh ? "no-store" : "default",
     signal,

@@ -2,27 +2,42 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { getCachedResponse, getNepalWeather, getStationReport, isAbortError } from "./api";
 import type { NepalWeatherResponse, StationReportResponse } from "./contracts";
 
-function mergeStationReport(weather: NepalWeatherResponse, report: StationReportResponse): NepalWeatherResponse {
-  if (report.status === "missing" && weather.station_report.observation) {
-    return {
-      ...weather,
-      station_report: {
-        ...weather.station_report,
-        status: "unavailable",
-        error: "No report was returned; the previously available report is retained.",
-      },
-    };
+import { mergeStationReport } from "./stationReportMerge";
+
+const LAST_REPORT_STORAGE_KEY = "forelume:vnkt:station-report:v1";
+
+function loadPersistedReport(): StationReportResponse | null {
+  try {
+    if (typeof window === "undefined") return null;
+    const raw = window.localStorage.getItem(LAST_REPORT_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as StationReportResponse;
+    if (!parsed || !parsed.observation || typeof parsed.observation.report_time !== "string") return null;
+    return parsed;
+  } catch {
+    return null;
   }
-  return { ...weather, station_report: { ...report } };
 }
+
+function savePersistedReport(report: StationReportResponse): void {
+  try {
+    if (typeof window === "undefined" || !report.observation) return;
+    window.localStorage.setItem(LAST_REPORT_STORAGE_KEY, JSON.stringify(report));
+  } catch {
+    // Ignore storage quota or restricted context errors.
+  }
+}
+
+// mergeStationReport imported from ./stationReportMerge
 
 export function useNepalWeather(active: boolean) {
   const [weather, setWeather] = useState<NepalWeatherResponse | null>(() => {
-    const cachedWeather = getCachedResponse<NepalWeatherResponse>("nepal-weather:forecast")?.data
-      ?? getCachedResponse<NepalWeatherResponse>("nepal-weather:full")?.data
-      ?? null;
+    const cachedWeather =
+      getCachedResponse<NepalWeatherResponse>("nepal-weather:forecast")?.data ??
+      getCachedResponse<NepalWeatherResponse>("nepal-weather:full")?.data ??
+      null;
     if (!cachedWeather) return null;
-    const cachedReport = getCachedResponse<StationReportResponse>("station-report")?.data;
+    const cachedReport = getCachedResponse<StationReportResponse>("station-report")?.data ?? loadPersistedReport();
     return cachedReport ? mergeStationReport(cachedWeather, cachedReport) : cachedWeather;
   });
   const [loading, setLoading] = useState(() => !weather);
@@ -57,29 +72,38 @@ export function useNepalWeather(active: boolean) {
     try {
       const result = await getStationReport(forceRefresh, controller.signal);
       if (!activeRef.current || requestId !== reportRequest.current) return;
+      if (result.observation) savePersistedReport(result);
       setWeather((current) => (current ? mergeStationReport(current, result) : current));
+      if (result.error) setReportRefreshError(result.error);
     } catch (error) {
       if (isAbortError(error)) return;
       if (activeRef.current && requestId === reportRequest.current) {
-        setWeather((current) =>
-          current
-            ? {
-                ...current,
-                station_report: {
-                  ...current.station_report,
-                  status: "unavailable",
-                  error: current.station_report.observation
-                    ? "The latest check failed. The previous station report is still shown."
-                    : "The station report could not be checked.",
-                },
-              }
-            : current,
+        const persisted = loadPersistedReport();
+        setWeather((current) => {
+          if (!current) return current;
+          const base = current.station_report.observation
+            ? current
+            : persisted
+              ? mergeStationReport(current, persisted)
+              : current;
+          return {
+            ...base,
+            station_report: {
+              ...base.station_report,
+              status: "unavailable",
+              attempted_at: new Date().toISOString(),
+              error: base.station_report.observation
+                ? "The latest check failed. The previous station report is still shown."
+                : "The station report could not be checked.",
+            },
+          };
+        });
+        const hasFallbackObs = Boolean(weatherRef.current?.station_report.observation || persisted?.observation);
+        setReportRefreshError(
+          hasFallbackObs
+            ? "The latest check failed. The previous station report is still shown."
+            : "The station report could not be checked. Try again when the connection is available.",
         );
-        if (weatherRef.current?.station_report.observation) {
-          setReportRefreshError("The latest check failed. The previous station report is still shown.");
-        } else {
-          setReportRefreshError("The station report could not be checked. Try again when the connection is available.");
-        }
       }
     } finally {
       reportRefreshLock.current = false;
@@ -99,9 +123,12 @@ export function useNepalWeather(active: boolean) {
     try {
       const result = await getNepalWeather({ includeReport: false, fresh: force, signal: controller.signal });
       if (!activeRef.current || requestId !== weatherRequest.current) return;
-      const cachedReport = getCachedResponse<StationReportResponse>("station-report")?.data;
-      setWeather(cachedReport ? mergeStationReport(result, cachedReport) : result);
-      setReportRefreshError("");
+      const existingReport =
+        getCachedResponse<StationReportResponse>("station-report")?.data ??
+        (weatherRef.current?.station_report.observation ? weatherRef.current.station_report : null) ??
+        loadPersistedReport();
+      setWeather(existingReport ? mergeStationReport(result, existingReport) : result);
+      if (force) void fetchReport(true);
     } catch (error) {
       if (isAbortError(error)) return;
       if (activeRef.current && requestId === weatherRequest.current) {
@@ -110,7 +137,7 @@ export function useNepalWeather(active: boolean) {
     } finally {
       if (activeRef.current && requestId === weatherRequest.current) setLoading(false);
     }
-  }, []);
+  }, [fetchReport]);
 
   useEffect(() => {
     if (!active) return;
@@ -125,7 +152,7 @@ export function useNepalWeather(active: boolean) {
     };
   }, [active, reloadWeather]);
 
-  // Fetch the 24h live station observation once per mount (after forecast loads or from cache) without looping on empty/failed results.
+  // Fetch the 24h live station observation once per mount without clearing prior valid observations or looping.
   useEffect(() => {
     if (!active || !weather || reportAttemptedRef.current) return;
     if ((weather.station_report.history?.length ?? 0) > 0 && getCachedResponse("station-report")?.isFresh) return;

@@ -67,9 +67,16 @@ export async function getLatest(icao: string, { forceRefresh = false }: { forceR
       ),
     ]);
     if (!station) return null;
-    const observation = obsResult.rows[0] ?? null;
+    const rawObs = obsResult.rows[0] ?? null;
+    const observation: Observation | null = rawObs
+      ? {
+          ...rawObs,
+          report_time: new Date(rawObs.report_time).toISOString(),
+          receipt_time: rawObs.receipt_time ? new Date(rawObs.receipt_time).toISOString() : null,
+        }
+      : null;
     return { station, observation, next_hours: forecasts.rows, checked_at: new Date().toISOString() };
-  }, { freshMs: 25_000, staleMs: 120_000, forceRefresh, allowStaleOnError: true });
+  }, { freshMs: 25_000, staleMs: 1_800_000, forceRefresh, allowStaleOnError: true });
   if (!value) return null;
   return {
     station: value.station,
@@ -95,15 +102,37 @@ export async function getLatestObservation(icao: string, { forceRefresh = false 
     if (!row) return null;
     const station: Station = { station_id: row.station_id, icao: row.icao, name: row.name, lat: row.lat, lon: row.lon, elev_m: row.elev_m };
     const observation: Observation = {
-      report_time: row.report_time, temp_c: row.temp_c, dewpoint_c: row.dewpoint_c,
+      report_time: new Date(row.report_time).toISOString(),
+      temp_c: row.temp_c, dewpoint_c: row.dewpoint_c,
       wind_dir_deg: row.wind_dir_deg, wind_variable: row.wind_variable, wind_speed_kt: row.wind_speed_kt,
       visibility_m: row.visibility_m, visibility_capped: row.visibility_capped, pressure_hpa: row.pressure_hpa,
-      weather_text: row.weather_text, flight_category: row.flight_category, raw_metar: row.raw_metar, receipt_time: row.receipt_time,
+      weather_text: row.weather_text, flight_category: row.flight_category, raw_metar: row.raw_metar,
+      receipt_time: row.receipt_time ? new Date(row.receipt_time).toISOString() : null,
     };
     return { station, observation, checked_at: new Date().toISOString() };
-  }, { freshMs: 30_000, staleMs: 180_000, forceRefresh, allowStaleOnError: true });
+  }, { freshMs: 30_000, staleMs: 1_800_000, forceRefresh, allowStaleOnError: true });
   if (!value) return null;
   return { ...value, age_minutes: minutesSince(value.observation.report_time) };
+}
+
+export async function getRecentStationObservations(
+  icao: string,
+  hours = 24,
+): Promise<Array<{ report_time: string; receipt_time: string | null; temp_c: number | null }>> {
+  const result = await getPool("reader").query<{ report_time: Date | string; receipt_time: Date | string | null; temp_c: number | null } & QueryResultRow>(
+    `SELECT o.report_time, o.receipt_time, o.temp_c
+     FROM observation o JOIN station s ON s.station_id = o.station_id
+     WHERE s.icao = $1
+       AND o.report_time >= now() - make_interval(hours => $2::int)
+       AND o.report_time <= now() + interval '10 minutes'
+     ORDER BY o.report_time ASC`,
+    [icao, hours],
+  );
+  return result.rows.map((row) => ({
+    report_time: new Date(row.report_time).toISOString(),
+    receipt_time: row.receipt_time ? new Date(row.receipt_time).toISOString() : null,
+    temp_c: row.temp_c,
+  }));
 }
 
 export async function getLatestAirportTemperature(icao: string): Promise<{ value_c: number | null; report_time: string } | null> {

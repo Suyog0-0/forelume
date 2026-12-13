@@ -61,17 +61,22 @@ export default function Scoreboard({ active: enabled = true }: { active?: boolea
   }, [rows]);
 
   const maxSamples = rows ? rows.reduce((m, r) => Math.max(m, r.n), 0) : 0;
+  const bestRow = useMemo(() => {
+    const scored = (rows ?? []).filter((r): r is ScoreRow & { mae: number } => r.mae !== null);
+    if (!scored.length) return null;
+    return scored.reduce((best, r) => (r.mae < best.mae ? r : best), scored[0]);
+  }, [rows]);
 
   return (
     <Panel
       id="skill"
       className="scoreboard"
       title="Forecast performance"
-      description="Average absolute difference (MAE) vs repeating the latest airport report (lower is better)."
+      description="Lowest error wins against repeating the last airport reading."
       toolbar={
         <>
           <Segmented label="Variable" value={variable} options={VARIABLE_OPTIONS} onChange={setVariable} />
-          <p className="unit-note">MAE in {UNIT[variable]} · {maxSamples > 0 ? `${maxSamples} matched sample${maxSamples === 1 ? "" : "s"}` : "No samples"}</p>
+          <p className="unit-note">MAE in {UNIT[variable]} · {maxSamples} matched sample{maxSamples === 1 ? "" : "s"}</p>
         </>
       }
       flush
@@ -87,13 +92,22 @@ export default function Scoreboard({ active: enabled = true }: { active?: boolea
       )}
       {!!rows?.length && (
         <>
-          {maxSamples > 0 && maxSamples < 5 && (
-            <div className="panel-pad sb-sample-note">
-              <Notice title={`Early sample size (${maxSamples} matched pair${maxSamples === 1 ? "" : "s"})`}>
-                Treat rankings cautiously until more aligned verification hours accumulate.
-              </Notice>
+          {bestRow && (
+            <div className="sb-winner-strip">
+              <div className="sb-winner-copy">
+                <StatusBadge tone="ok"><StatusIcon name="check" size={11} /> Top model</StatusBadge>
+                <strong>{modelName(bestRow.model_code, bestRow.model_label)}</strong>
+                <span>{bestRow.mae.toFixed(1)} {UNIT[variable]} MAE</span>
+                {bestRow.mae_persistence !== null && (
+                  <small>vs {bestRow.mae_persistence.toFixed(1)} {UNIT[variable]} persistence ({bestRow.n} sample{bestRow.n === 1 ? "" : "s"})</small>
+                )}
+              </div>
+              {maxSamples > 0 && maxSamples < 5 && (
+                <span className="meta-sample-pill">Early sample (n={maxSamples})</span>
+              )}
             </div>
           )}
+
           {chartData.length > 0 && (
             <div className="sb-chart-pad">
               <div className="sb-chart-wrap">
@@ -114,62 +128,65 @@ export default function Scoreboard({ active: enabled = true }: { active?: boolea
               </div>
             </div>
           )}
-          <TableWrap label="Forecast performance by model and lead time">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th scope="col">Model</th>
-                  <th scope="col" className="num">MAE</th>
-                  <th scope="col" className="num">Bias</th>
-                  <th scope="col" className="num">Persistence</th>
-                  <th scope="col" className="num col-samples">Samples</th>
-                </tr>
-              </thead>
-              {buckets.map((bucket) => {
-                const entries = models.map(([code]) => findCell(bucket, code));
-                const maes = entries.flatMap((entry) => (entry && entry.mae !== null ? [entry.mae] : []));
-                const best = maes.length > 1 ? Math.min(...maes) : null;
-                return (
-                  <tbody key={bucket}>
-                    <tr className="group-row"><th scope="colgroup" colSpan={5}>{leadBucketName(bucket)}</th></tr>
-                    {entries.map((entry, index) =>
-                      entry ? (
-                        <tr key={models[index][0]}>
-                          <th scope="row">
-                            <span className="row-title">
-                              {models[index][1]}
-                              {best !== null && entry.mae === best && (
-                                <StatusBadge tone="ok" title="Lowest average absolute error (MAE) at this lead time">
-                                  <StatusIcon name="check" size={11} />
-                                  Best MAE
-                                </StatusBadge>
-                              )}
-                            </span>
-                            <small className="sample-inline">{entry.n} pairs</small>
-                          </th>
-                          <td className="num strong">{entry.mae ?? "—"}</td>
-                          <td className="num">{entry.bias === null ? "n/a" : signed(entry.bias)}</td>
-                          <td className="num">{entry.mae_persistence ?? "n/a"}</td>
-                          <td className="num muted col-samples">{entry.n}</td>
-                        </tr>
-                      ) : (
-                        <tr key={models[index][0]}>
-                          <th scope="row"><span className="row-title">{models[index][1]}</span></th>
-                          <td className="muted" colSpan={4}>No matched observations</td>
-                        </tr>
-                      ),
-                    )}
-                  </tbody>
-                );
-              })}
-            </table>
-          </TableWrap>
+
           <div className="panel-pad sb-disclosure">
             <details className="sw-more-details">
-              <summary>How verification metrics are calculated</summary>
-              <p className="source-details">
-                MAE is mean absolute error (lower is better). Bias is forecast minus observation. Persistence repeats the newest observation in the 2 hours prior to forecast snapshot time.
-              </p>
+              <summary>Full model breakdown &amp; methodology</summary>
+              <div className="sb-breakdown-body">
+                <TableWrap label="Forecast performance by model and lead time">
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th scope="col">Model</th>
+                        <th scope="col" className="num">MAE</th>
+                        <th scope="col" className="num">Bias</th>
+                        <th scope="col" className="num">Persistence</th>
+                        <th scope="col" className="num col-samples">Samples</th>
+                      </tr>
+                    </thead>
+                    {buckets.map((bucket) => {
+                      const entries = models.map(([code]) => findCell(bucket, code));
+                      const maes = entries.flatMap((entry) => (entry && entry.mae !== null ? [entry.mae] : []));
+                      const best = maes.length > 1 ? Math.min(...maes) : null;
+                      return (
+                        <tbody key={bucket}>
+                          <tr className="group-row"><th scope="colgroup" colSpan={5}>{leadBucketName(bucket)}</th></tr>
+                          {entries.map((entry, index) =>
+                            entry ? (
+                              <tr key={models[index][0]}>
+                                <th scope="row">
+                                  <span className="row-title">
+                                    {models[index][1]}
+                                    {best !== null && entry.mae === best && (
+                                      <StatusBadge tone="ok" title="Lowest average absolute error (MAE) at this lead time">
+                                        <StatusIcon name="check" size={11} />
+                                        Best MAE
+                                      </StatusBadge>
+                                    )}
+                                  </span>
+                                  <small className="sample-inline">{entry.n} pairs</small>
+                                </th>
+                                <td className="num strong">{entry.mae ?? "—"}</td>
+                                <td className="num">{entry.bias === null ? "n/a" : signed(entry.bias)}</td>
+                                <td className="num">{entry.mae_persistence ?? "n/a"}</td>
+                                <td className="num muted col-samples">{entry.n}</td>
+                              </tr>
+                            ) : (
+                              <tr key={models[index][0]}>
+                                <th scope="row"><span className="row-title">{models[index][1]}</span></th>
+                                <td className="muted" colSpan={4}>No matched observations</td>
+                              </tr>
+                            ),
+                          )}
+                        </tbody>
+                      );
+                    })}
+                  </table>
+                </TableWrap>
+                <p className="source-details">
+                  MAE is mean absolute error (lower is better). Bias is forecast minus observation. Persistence repeats the newest observation in the 2 hours prior to forecast snapshot time.
+                </p>
+              </div>
             </details>
           </div>
         </>

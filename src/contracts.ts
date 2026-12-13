@@ -175,4 +175,4 @@ export interface NepalWeatherResponse {
   };
   station_report: { station: Pick<Station, "icao" | "name" | "lat" | "lon" | "elev_m">; observation: Observation | null; history?: Array<{ report_time: string; receipt_time?: string | null; temp_c: number | null }>; source?: "awc-live" | "db-archive"; age_minutes: number | null; checked_at: string | null; attempted_at: string; status: "available" | "missing" | "unavailable"; error?: string };
 }
-export interface StationReportResponse { station: Pick<Station, "icao" | "name" | "lat" | "lon" | "elev_m">; observation: Observation | null; history?: Array<{ report_time: string; receipt_time?: string | null; temp_c: number | null }>; source?: "awc-live" | "db-archive"; age_minutes: number | null; checked_at: string; attempted_at: string; status: "available" | "missing" }
+export type StationReportResponse = NepalWeatherResponse["station_report"];

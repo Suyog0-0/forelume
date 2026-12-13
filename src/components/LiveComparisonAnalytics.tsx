@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Bar, BarChart, CartesianGrid, Cell, ComposedChart, Line, ReferenceArea, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Area, Bar, BarChart, CartesianGrid, Cell, ComposedChart, Line, ReferenceArea, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { getCachedResponse, getNepalWeather, getStationReport, isAbortError } from "../api";
 import type { LatestResponse, NepalWeatherResponse, StationReportResponse } from "../contracts";
 import { buildSimpleComparison, formatRelativeMinutes, parseNptIso, type ComparisonPoint } from "../simpleComparison";
 import { formatNpt, formatNptDetailed } from "../time";
 import AgreementMetric from "./ui/AgreementMetric";
-import Icon from "./ui/Icon";
+import { MetricIcon } from "./icons/AppIcon";
 import Notice from "./ui/Notice";
 import Panel from "./ui/Panel";
 import RefreshControl from "./ui/RefreshControl";
@@ -16,6 +16,8 @@ import StatusBadge from "./ui/StatusBadge";
 interface LiveComparisonAnalyticsProps {
   latestArchive: LatestResponse | null;
 }
+
+type AnalyticsChartView = "trend" | "difference";
 
 function LiveChartTooltip({ active, payload }: { active?: boolean; payload?: Array<{ payload?: ComparisonPoint }> }) {
   if (!active || !payload?.length) return null;
@@ -28,7 +30,7 @@ function LiveChartTooltip({ active, payload }: { active?: boolean; payload?: Arr
       </p>
       {p.observed_c !== null && (
         <div className="chart-tooltip-row">
-          <span><i style={{ background: "var(--obs-color)" }} aria-hidden="true" />Airport observation</span>
+          <span><i style={{ background: "var(--obs-color)" }} aria-hidden="true" />Kathmandu Airport (VNKT)</span>
           <strong>{p.observed_c.toFixed(1)} °C</strong>
         </div>
       )}
@@ -57,6 +59,7 @@ export default function LiveComparisonAnalytics({ latestArchive }: LiveCompariso
   const [error, setError] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   const [lastAttemptAt, setLastAttemptAt] = useState<string | null>(null);
+  const [chartView, setChartView] = useState<AnalyticsChartView>("trend");
   const [showObserved, setShowObserved] = useState(true);
   const [showForecast, setShowForecast] = useState(true);
   const [now, setNow] = useState(() => Date.now());
@@ -66,15 +69,20 @@ export default function LiveComparisonAnalytics({ latestArchive }: LiveCompariso
     setLastAttemptAt(new Date().toISOString());
     try {
       const [fc, st] = await Promise.all([
-        getNepalWeather({ includeReport: false, signal }),
+        getNepalWeather({ includeReport: false, fresh: force, signal }),
         getStationReport(force, signal),
       ]);
       setWeather(fc);
-      setReport(st);
+      setReport((prev) => {
+        if (!st.observation && prev?.observation) {
+          return { ...prev, status: "unavailable", attempted_at: st.attempted_at, error: st.error };
+        }
+        return st;
+      });
       setError("");
       setNow(Date.now());
     } catch (reason) {
-      if (!isAbortError(reason)) setError("Live source comparison check failed. Showing last loaded values.");
+      if (!isAbortError(reason)) setError("Live source comparison check failed. Retaining last loaded values.");
     } finally {
       setRefreshing(false);
     }
@@ -125,30 +133,6 @@ export default function LiveComparisonAnalytics({ latestArchive }: LiveCompariso
     return rows;
   }, [combined, report, weather, now]);
 
-  const fluctuation = useMemo(() => {
-    if (!combined) return null;
-    const obsTemps = combined.series.map((p) => p.observed_c).filter((v): v is number => v !== null);
-    const fcPastTemps = combined.series.filter((p) => !p.is_future).map((p) => p.forecast_c).filter((v): v is number => v !== null);
-    const obsSwing = obsTemps.length >= 2 ? Math.max(...obsTemps) - Math.min(...obsTemps) : null;
-    const fcSwing = fcPastTemps.length >= 2 ? Math.max(...fcPastTemps) - Math.min(...fcPastTemps) : null;
-
-    let diffTrend: "Widening" | "Narrowing" | "Steady" | null = null;
-    if (diffBars.length >= 4) {
-      const mid = Math.floor(diffBars.length / 2);
-      const earlyAvg = diffBars.slice(0, mid).reduce((s, r) => s + Math.abs(r.diff), 0) / mid;
-      const recentAvg = diffBars.slice(mid).reduce((s, r) => s + Math.abs(r.diff), 0) / (diffBars.length - mid);
-      const delta = recentAvg - earlyAvg;
-      diffTrend = delta > 0.35 ? "Widening" : delta < -0.35 ? "Narrowing" : "Steady";
-    }
-    return {
-      obsMin: obsTemps.length ? Math.min(...obsTemps) : null,
-      obsMax: obsTemps.length ? Math.max(...obsTemps) : null,
-      obsSwing,
-      fcSwing,
-      diffTrend,
-    };
-  }, [combined, diffBars]);
-
   const archiveObs = latestArchive?.observation;
   const archiveAgeMin = latestArchive?.age_minutes ?? null;
   const firstIso = combined?.series[0]?.iso;
@@ -162,21 +146,16 @@ export default function LiveComparisonAnalytics({ latestArchive }: LiveCompariso
         ? "Forecast warmer"
         : "Forecast cooler";
 
-  const timeDeltaMin = currentDiff
-    ? Math.round((Date.parse(currentDiff.forecast_time) - Date.parse(currentDiff.obs_time)) / 60_000)
-    : null;
-
   return (
     <Panel
       id="live-source-analytics"
       className="dw-analytics-panel"
-      title="Airport observation vs forecast"
-      description="Live Kathmandu Airport (VNKT) temperature alongside Open-Meteo model alignment and 24-hour fluctuation."
+      title="Airport observation vs Open-Meteo"
       actions={
         <div className="report-actions">
           {combined?.latestObs && (
             <StatusBadge tone={combined.latestObs.freshness.tone}>
-              Live feed: {formatRelativeMinutes(combined.latestObs.age_minutes, "Just reported")}
+              Airport: {formatRelativeMinutes(combined.latestObs.age_minutes, "Just reported")}
             </StatusBadge>
           )}
           <RefreshControl
@@ -190,215 +169,188 @@ export default function LiveComparisonAnalytics({ latestArchive }: LiveCompariso
       }
     >
       {error && <div className="notice-gap"><Notice tone="warn" title={error} /></div>}
-      {!combined && !error && <Skeleton height={360} label="Loading live source analytics" />}
+      {!combined && !error && <Skeleton height={320} label="Loading live source analytics" />}
 
       {combined && (
         <>
-          {/* Tier 1: Grouped Source Telemetry Strip (Observation vs Forecast Valid vs Retrieval) */}
-          <SourceTelemetry
-            obsAgeMinutes={combined.latestObs?.age_minutes ?? null}
-            obsTimeIso={combined.latestObs?.report_time ?? null}
-            obsTone={combined.latestObs?.freshness.tone ?? "neutral"}
-            obsStatusLabel={combined.latestObs?.freshness.label}
-            receiptTimeIso={combined.latestObs?.receipt_time ?? null}
-            checkedAtIso={combined.latestObs?.retrieved_at ?? null}
-            checkedAgeMinutes={combined.latestObs?.retrieval_age_minutes ?? null}
-            lastAttemptAtIso={lastAttemptAt}
-            checkError={error}
-            forecastMeta={{
-              validTimeIso: combined.forecastInfo.valid_time,
-              retrievedAtIso: combined.forecastInfo.retrieved_at,
-              retrievalAgeMinutes: combined.forecastInfo.retrieval_age_minutes,
-            }}
-            nowMs={now}
-          />
-
-          {/* Tier 2: Visual Comparison Bridge (Airport Temp vs Forecast Temp + Delta + Agreement + Fluctuation) */}
-          <div className="dw-compare-bridge">
-            <div className="dw-bridge-sources">
-              <div className="dw-bridge-value is-obs">
-                <span className="dw-bridge-label"><i aria-hidden="true" />Kathmandu Airport (VNKT)</span>
-                <strong>{combined.latestObs?.temp_c != null ? `${combined.latestObs.temp_c.toFixed(1)} °C` : "—"}</strong>
-                <small>{combined.latestObs?.source === "awc-live" ? "Direct METAR" : "Archive fallback"}</small>
+          {/* Primary Balanced Source Comparison */}
+          <div className="sw-calm-grid dw-live-duel">
+            <div className="sw-source-btn is-static is-obs">
+              <div className="sw-source-btn-head">
+                <span className="sw-source-pill-dot is-obs" aria-hidden="true" />
+                <span className="sw-source-btn-title">Kathmandu Airport (VNKT)</span>
               </div>
-
-              <div className="dw-bridge-delta">
-                <span className="dw-bridge-delta-kicker">Source difference</span>
-                {currentDiff ? (
-                  <>
-                    <strong className={currentDiff.diff_c > 0.05 ? "is-warm" : currentDiff.diff_c < -0.05 ? "is-cool" : ""}>
-                      {currentDiff.diff_c > 0.05 && <Icon name="trending-up" size={16} />}
-                      {currentDiff.diff_c < -0.05 && <Icon name="trending-down" size={16} />}
-                      <span>
-                        {Math.abs(currentDiff.diff_c) < 0.1
-                          ? "0.0 °C"
-                          : `${currentDiff.diff_c > 0 ? "+" : "−"}${currentDiff.abs_diff_c.toFixed(1)} °C`}
-                      </span>
-                    </strong>
-                    <span className="dw-bridge-dir">{diffDirection}</span>
-                    {timeDeltaMin !== null && (
-                      <span className="meta-sample-pill">
-                        {Math.abs(timeDeltaMin) <= 2
-                          ? "Aligned timestamps"
-                          : timeDeltaMin > 0
-                            ? `Report ${timeDeltaMin} min earlier`
-                            : `Report ${Math.abs(timeDeltaMin)} min newer`}
-                      </span>
-                    )}
-                  </>
-                ) : (
-                  <span className="dw-bridge-unavailable">Needs aligned timestamp</span>
-                )}
-              </div>
-
-              <div className="dw-bridge-value is-fc">
-                <span className="dw-bridge-label"><i aria-hidden="true" />Open-Meteo Forecast</span>
-                <strong>
-                  {currentDiff
-                    ? `${currentDiff.forecast_temp_c.toFixed(1)} °C`
-                    : combined.forecastInfo.temp_c !== null
-                      ? `${combined.forecastInfo.temp_c.toFixed(1)} °C`
-                      : "—"}
-                </strong>
-                <small>
-                  Hourly {currentDiff
-                    ? `${formatNpt(currentDiff.forecast_time)} NPT`
-                    : combined.forecastInfo.valid_time
-                      ? `${formatNpt(combined.forecastInfo.valid_time)} NPT`
-                      : "—"}
-                </small>
-              </div>
+              <strong className="sw-source-btn-temp">
+                {combined.latestObs?.temp_c != null ? `${combined.latestObs.temp_c.toFixed(1)} °C` : "—"}
+              </strong>
+              <span className="sw-source-btn-sub">
+                {combined.latestObs ? `Actual observation · ${formatRelativeMinutes(combined.latestObs.age_minutes, "Just now")}` : "Unavailable"}
+              </span>
             </div>
 
-            <div className="dw-bridge-analytics">
-              <div className="fluctuation-card">
-                <div className="agreement-head">
-                  <span className="agreement-kicker">24h fluctuation &amp; trend</span>
-                  {fluctuation?.diffTrend && <span className="meta-sample-pill">Gap {fluctuation.diffTrend.toLowerCase()}</span>}
-                </div>
-                {fluctuation && fluctuation.obsMin !== null && fluctuation.obsMax !== null ? (
-                  <>
-                    <strong className="fluctuation-range">
-                      {fluctuation.obsMin.toFixed(0)}° – {fluctuation.obsMax.toFixed(0)}°C
-                      <span>{fluctuation.obsSwing?.toFixed(1)}°C swing</span>
-                    </strong>
-                    <p className="fluctuation-sub">
-                      Airport observed range vs {fluctuation.fcSwing !== null ? `${fluctuation.fcSwing.toFixed(1)}°C` : "—"} forecast range
-                    </p>
-                  </>
-                ) : (
-                  <p className="agreement-empty-note">Insufficient 24-hour airport history to measure swing.</p>
-                )}
-              </div>
-
-              <AgreementMetric
-                within2cPct={combined.consistency.within_2c_pct}
-                typicalDiffC={combined.consistency.mean_abs_diff_c}
-                matchedCount={combined.consistency.matched_count}
-              />
-            </div>
-          </div>
-
-          {/* Tier 3: Synchronized Interactive Charts */}
-          <div className="dw-dual-charts">
-            <div className="dw-chart-block">
-              <div className="dw-chart-header">
-                <h4>24-hour temperature &amp; fluctuation</h4>
-                <div className="sw-comp-legend" role="group" aria-label="Toggle series">
-                  <button
-                    type="button"
-                    className={`sw-legend-pill${showObserved ? " is-active is-obs" : ""}`}
-                    aria-pressed={showObserved}
-                    onClick={() => setShowObserved((v) => !v)}
-                  >
-                    <span className="sw-legend-dot is-obs" aria-hidden="true" />
-                    Airport (VNKT)
-                  </button>
-                  <button
-                    type="button"
-                    className={`sw-legend-pill${showForecast ? " is-active is-fc" : ""}`}
-                    aria-pressed={showForecast}
-                    onClick={() => setShowForecast((v) => !v)}
-                  >
-                    <span className="sw-legend-dash is-fc" aria-hidden="true" />
-                    Open-Meteo
-                  </button>
-                </div>
-              </div>
-              <div className="chart-wrap">
-                <ResponsiveContainer width="100%" height="100%">
-                  <ComposedChart data={combined.series} margin={{ left: -4, right: 12, top: 8, bottom: 0 }}>
-                    <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" vertical={false} />
-                    {firstIso && combined.nowMarkerIso && <ReferenceArea x1={firstIso} x2={combined.nowMarkerIso} fill="var(--obs-tint)" fillOpacity={1} />}
-                    <XAxis dataKey="iso" tickFormatter={(v) => formatNpt(String(v))} minTickGap={64} tickMargin={8} tickLine={false} axisLine={{ stroke: "var(--chart-grid)" }} tick={{ fill: "var(--chart-axis)", fontSize: 11 }} />
-                    <YAxis width={42} unit="°C" tickLine={false} axisLine={false} tick={{ fill: "var(--chart-axis)", fontSize: 11 }} domain={["auto", "auto"]} />
-                    <Tooltip content={<LiveChartTooltip />} />
-                    {combined.nowMarkerIso && (
-                      <ReferenceLine x={combined.nowMarkerIso} stroke="var(--border-strong)" strokeDasharray="4 4" label={{ value: "Now", position: "insideTopLeft", fill: "var(--text-3)", fontSize: 11 }} />
-                    )}
-                    {showForecast && (
-                      <Line type="monotone" dataKey="forecast_c" name="Open-Meteo forecast" stroke="var(--fc-color)" strokeWidth={2} strokeDasharray="6 4" dot={false} connectNulls isAnimationActive={false} />
-                    )}
-                    {showObserved && (
-                      <Line type="monotone" dataKey="observed_c" name="VNKT METAR" stroke="var(--obs-color)" strokeWidth={2.25} dot={{ r: 2.2, fill: "var(--obs-color)" }} connectNulls={false} isAnimationActive={false} />
-                    )}
-                  </ComposedChart>
-                </ResponsiveContainer>
-              </div>
-            </div>
-
-            <div className="dw-chart-block">
-              <div className="dw-chart-header">
-                <h4>Aligned difference (Forecast − Airport)</h4>
-                <span>±20 min pairs · Warm = forecast warmer</span>
-              </div>
-              {diffBars.length > 0 ? (
-                <div className="chart-wrap compact">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={diffBars} margin={{ left: -4, right: 12, top: 8, bottom: 0 }}>
-                      <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" vertical={false} />
-                      <XAxis dataKey="iso" tickFormatter={(v) => formatNpt(String(v))} minTickGap={56} tickMargin={8} tickLine={false} axisLine={{ stroke: "var(--chart-grid)" }} tick={{ fill: "var(--chart-axis)", fontSize: 11 }} />
-                      <YAxis width={42} unit="°C" tickLine={false} axisLine={false} tick={{ fill: "var(--chart-axis)", fontSize: 11 }} />
-                      <ReferenceLine y={0} stroke="var(--border-strong)" />
-                      <Tooltip
-                        labelFormatter={(v) => `${formatNpt(String(v))} NPT`}
-                        formatter={(value) => [`${Number(value) > 0 ? "+" : ""}${Number(value).toFixed(1)} °C`, "Forecast − Airport"]}
-                      />
-                      <Bar dataKey="diff" radius={[3, 3, 0, 0]} isAnimationActive={false}>
-                        {diffBars.map((entry) => (
-                          <Cell key={entry.iso} fill={entry.diff >= 0 ? "var(--obs-color)" : "var(--fc-color)"} fillOpacity={0.85} />
-                        ))}
-                      </Bar>
-                    </BarChart>
-                  </ResponsiveContainer>
+            <div className="sw-calm-delta">
+              {currentDiff ? (
+                <div className={`sw-calm-delta-pill ${currentDiff.diff_c > 0.05 ? "is-warmer" : currentDiff.diff_c < -0.05 ? "is-cooler" : "is-equal"}`}>
+                  {currentDiff.diff_c > 0.05 && <MetricIcon name="trending-up" size={16} />}
+                  {currentDiff.diff_c < -0.05 && <MetricIcon name="trending-down" size={16} />}
+                  <div className="sw-calm-delta-copy">
+                    <strong>{Math.abs(currentDiff.diff_c) < 0.1 ? "0.0 °C difference" : `${currentDiff.abs_diff_c.toFixed(1)} °C difference`}</strong>
+                    <span>{diffDirection}</span>
+                  </div>
                 </div>
               ) : (
-                <Notice title="No aligned pairs">Not enough recent observations within ±20 minutes of forecast hours to plot differences.</Notice>
+                <div className="sw-calm-delta-pill is-unavailable">
+                  <strong>—</strong>
+                  <span>Needs aligned hours</span>
+                </div>
               )}
+            </div>
+
+            <div className="sw-source-btn is-static is-fc">
+              <div className="sw-source-btn-head">
+                <span className="sw-source-pill-dot is-fc" aria-hidden="true" />
+                <span className="sw-source-btn-title">Open-Meteo</span>
+              </div>
+              <strong className="sw-source-btn-temp">
+                {currentDiff
+                  ? `${currentDiff.forecast_temp_c.toFixed(1)} °C`
+                  : combined.forecastInfo.temp_c !== null
+                    ? `${combined.forecastInfo.temp_c.toFixed(1)} °C`
+                    : "—"}
+              </strong>
+              <span className="sw-source-btn-sub">
+                Hourly forecast · {currentDiff ? `${formatNpt(currentDiff.forecast_time)} NPT` : "Available"}
+              </span>
             </div>
           </div>
 
-          {/* Tier 4: Progressive Disclosure for Raw Archive & Timestamp Metadata */}
+          {/* Interactive Chart Mode + Series Legend */}
+          <div className="dw-chart-header dw-live-chart-controls">
+            <div className="simple-chart-controls" role="group" aria-label="Comparison chart view">
+              <button type="button" aria-pressed={chartView === "trend"} onClick={() => setChartView("trend")}>
+                24h temperature trend
+              </button>
+              <button type="button" aria-pressed={chartView === "difference"} onClick={() => setChartView("difference")}>
+                Aligned difference bars
+              </button>
+            </div>
+
+            {chartView === "trend" && (
+              <div className="sw-comp-legend" role="group" aria-label="Toggle series">
+                <button
+                  type="button"
+                  className={`sw-legend-pill${showObserved ? " is-active is-obs" : ""}`}
+                  aria-pressed={showObserved}
+                  onClick={() => setShowObserved((v) => !v)}
+                >
+                  <span className="sw-legend-dot is-obs" aria-hidden="true" />
+                  Kathmandu Airport
+                </button>
+                <button
+                  type="button"
+                  className={`sw-legend-pill${showForecast ? " is-active is-fc" : ""}`}
+                  aria-pressed={showForecast}
+                  onClick={() => setShowForecast((v) => !v)}
+                >
+                  <span className="sw-legend-dot is-fc" aria-hidden="true" />
+                  Open-Meteo
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Primary Concise Chart */}
+          {chartView === "trend" ? (
+            <div className="chart-wrap">
+              <ResponsiveContainer width="100%" height="100%">
+                <ComposedChart data={combined.series} margin={{ left: -4, right: 12, top: 8, bottom: 0 }}>
+                  <defs>
+                    <linearGradient id="dwFcArea" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="var(--fc-color)" stopOpacity={0.16} />
+                      <stop offset="95%" stopColor="var(--fc-color)" stopOpacity={0.01} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" vertical={false} />
+                  {firstIso && combined.nowMarkerIso && <ReferenceArea x1={firstIso} x2={combined.nowMarkerIso} fill="var(--obs-tint)" fillOpacity={1} />}
+                  <XAxis dataKey="iso" tickFormatter={(v) => formatNpt(String(v))} minTickGap={64} tickMargin={8} tickLine={false} axisLine={{ stroke: "var(--chart-grid)" }} tick={{ fill: "var(--chart-axis)", fontSize: 11 }} />
+                  <YAxis width={42} unit="°C" tickLine={false} axisLine={false} tick={{ fill: "var(--chart-axis)", fontSize: 11 }} domain={["auto", "auto"]} />
+                  <Tooltip content={<LiveChartTooltip />} />
+                  {combined.nowMarkerIso && (
+                    <ReferenceLine x={combined.nowMarkerIso} stroke="var(--border-strong)" strokeDasharray="4 4" label={{ value: "Now", position: "insideTopLeft", fill: "var(--text-3)", fontSize: 11 }} />
+                  )}
+                  {showForecast && (
+                    <Area type="monotone" dataKey="forecast_c" name="Open-Meteo forecast" stroke="var(--fc-color)" strokeWidth={2} strokeDasharray="6 4" fill="url(#dwFcArea)" dot={false} connectNulls isAnimationActive={false} />
+                  )}
+                  {showObserved && (
+                    <Line type="monotone" dataKey="observed_c" name="Kathmandu Airport (VNKT)" stroke="var(--obs-color)" strokeWidth={2.5} dot={{ r: 2.2, fill: "var(--obs-color)" }} connectNulls={false} isAnimationActive={false} />
+                  )}
+                </ComposedChart>
+              </ResponsiveContainer>
+            </div>
+          ) : diffBars.length > 0 ? (
+            <div className="chart-wrap">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={diffBars} margin={{ left: -4, right: 12, top: 8, bottom: 0 }}>
+                  <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" vertical={false} />
+                  <XAxis dataKey="iso" tickFormatter={(v) => formatNpt(String(v))} minTickGap={56} tickMargin={8} tickLine={false} axisLine={{ stroke: "var(--chart-grid)" }} tick={{ fill: "var(--chart-axis)", fontSize: 11 }} />
+                  <YAxis width={42} unit="°C" tickLine={false} axisLine={false} tick={{ fill: "var(--chart-axis)", fontSize: 11 }} />
+                  <ReferenceLine y={0} stroke="var(--border-strong)" />
+                  <Tooltip
+                    labelFormatter={(v) => `${formatNpt(String(v))} NPT`}
+                    formatter={(value) => [`${Number(value) > 0 ? "+" : ""}${Number(value).toFixed(1)} °C`, "Forecast − Airport"]}
+                  />
+                  <Bar dataKey="diff" radius={[3, 3, 0, 0]} isAnimationActive={false}>
+                    {diffBars.map((entry) => (
+                      <Cell key={entry.iso} fill={entry.diff >= 0 ? "var(--obs-color)" : "var(--fc-color)"} fillOpacity={0.85} />
+                    ))}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          ) : (
+            <Notice title="No aligned pairs">Not enough recent observations within ±20 minutes of forecast hours to plot differences.</Notice>
+          )}
+
+          {/* Progressive Disclosure for Detailed Timestamps, Agreement & Archive Status */}
           <details className="sw-more-details">
-            <summary>Source timing &amp; PostgreSQL archive status</summary>
-            <dl className="sw-details-strip">
-              <div>
-                <dt>AWC source receipt</dt>
-                <dd>{combined.latestObs?.receipt_time ? `${formatNptDetailed(combined.latestObs.receipt_time)} NPT` : "Unavailable"}</dd>
+            <summary>Timestamps, 24h agreement &amp; archive alignment</summary>
+            <div className="live-disclosure-body">
+              <SourceTelemetry
+                obsAgeMinutes={combined.latestObs?.age_minutes ?? null}
+                obsTimeIso={combined.latestObs?.report_time ?? null}
+                obsTone={combined.latestObs?.freshness.tone ?? "neutral"}
+                obsStatusLabel={combined.latestObs?.freshness.label}
+                receiptTimeIso={combined.latestObs?.receipt_time ?? null}
+                checkedAtIso={combined.latestObs?.retrieved_at ?? null}
+                checkedAgeMinutes={combined.latestObs?.retrieval_age_minutes ?? null}
+                lastAttemptAtIso={lastAttemptAt}
+                checkError={error}
+                forecastMeta={{
+                  validTimeIso: combined.forecastInfo.valid_time,
+                  retrievedAtIso: combined.forecastInfo.retrieved_at,
+                  retrievalAgeMinutes: combined.forecastInfo.retrieval_age_minutes,
+                }}
+                nowMs={now}
+              />
+              <div className="dw-disclosure-bottom">
+                <AgreementMetric
+                  within2cPct={combined.consistency.within_2c_pct}
+                  typicalDiffC={combined.consistency.mean_abs_diff_c}
+                  matchedCount={combined.consistency.matched_count}
+                  compact
+                />
+                <dl className="sw-details-strip">
+                  <div>
+                    <dt>AWC source receipt</dt>
+                    <dd>{combined.latestObs?.receipt_time ? `${formatNptDetailed(combined.latestObs.receipt_time)} NPT` : "Unavailable"}</dd>
+                  </div>
+                  <div>
+                    <dt>PostgreSQL archive (VNKT)</dt>
+                    <dd>{archiveObs ? `${archiveObs.temp_c ?? "—"} °C · ${archiveAgeMin !== null ? formatRelativeMinutes(archiveAgeMin) : "—"}` : "Unavailable"}</dd>
+                  </div>
+                </dl>
               </div>
-              <div>
-                <dt>Open-Meteo model clock</dt>
-                <dd>Not published by blended endpoint</dd>
-              </div>
-              <div>
-                <dt>PostgreSQL archive (VNKT)</dt>
-                <dd>{archiveObs ? `${archiveObs.temp_c ?? "—"} °C · ${archiveAgeMin !== null ? formatRelativeMinutes(archiveAgeMin) : "—"}` : "Unavailable"}</dd>
-              </div>
-              <div>
-                <dt>Comparison method</dt>
-                <dd>Historical matched hours only (±20 min)</dd>
-              </div>
-            </dl>
+            </div>
           </details>
         </>
       )}

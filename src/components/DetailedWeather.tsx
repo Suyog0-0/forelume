@@ -14,35 +14,57 @@ const ReportComparison = lazy(() => import("./ReportComparison"));
 const SourcePerformance = lazy(() => import("./SourcePerformance"));
 const OpsPanel = lazy(() => import("./OpsPanel"));
 
+const LAST_LATEST_STORAGE_KEY = "forelume:vnkt:latest:v1";
+
+function loadPersistedLatest(): LatestResponse | null {
+  try {
+    if (typeof window === "undefined") return null;
+    const raw = window.localStorage.getItem(LAST_LATEST_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as LatestResponse;
+    if (!parsed?.observation || typeof parsed.observation.report_time !== "string") return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function savePersistedLatest(latest: LatestResponse): void {
+  try {
+    if (typeof window === "undefined" || !latest.observation) return;
+    window.localStorage.setItem(LAST_LATEST_STORAGE_KEY, JSON.stringify(latest));
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
 export interface DetailedStatus {
   error: string;
 }
 
-const CHAPTERS: Array<{ id: string; num: string; label: string; icon: AppIconName }> = [
-  { id: "overview", num: "01", label: "Current", icon: "activity" },
-  { id: "live-source-analytics", num: "02", label: "Live analysis", icon: "layers" },
-  { id: "weather-workspace", num: "03", label: "Historical", icon: "calendar" },
-  { id: "forecast-analysis", num: "04", label: "Accuracy", icon: "bar-chart" },
-  { id: "sources-health", num: "05", label: "Sources & health", icon: "database" },
+const SECTIONS: Array<{ id: string; label: string; icon: AppIconName }> = [
+  { id: "overview", label: "Current", icon: "activity" },
+  { id: "live-source-analytics", label: "Live analysis", icon: "layers" },
+  { id: "weather-workspace", label: "Historical", icon: "calendar" },
+  { id: "forecast-analysis", label: "Accuracy", icon: "bar-chart" },
+  { id: "sources-health", label: "Sources & health", icon: "database" },
 ];
 
-const CHAPTER_IDS = CHAPTERS.map((item) => item.id);
+const SECTION_IDS = SECTIONS.map((item) => item.id);
 
-function chapterForHash(hash: string): string {
+function sectionForHash(hash: string): string {
   const clean = hash.replace(/^#/, "");
   if (clean === "source-comparison" || clean === "source-performance" || clean === "operations") return "sources-health";
-  return CHAPTER_IDS.includes(clean) ? clean : "overview";
+  return SECTION_IDS.includes(clean) ? clean : "overview";
 }
 
 function SectionChapter({
   id,
-  num,
   title,
   summary,
   children,
 }: {
   id: string;
-  num: string;
   title: string;
   summary: string;
   children: React.ReactNode;
@@ -50,7 +72,6 @@ function SectionChapter({
   return (
     <section id={id} className="dw-chapter" aria-labelledby={`chapter-heading-${id}`}>
       <header className="dw-chapter-head">
-        <span className="dw-chapter-num" aria-hidden="true">{num}</span>
         <div>
           <h2 id={`chapter-heading-${id}`}>{title}</h2>
           <p>{summary}</p>
@@ -62,20 +83,35 @@ function SectionChapter({
 }
 
 export default function DetailedWeather({ onStatusChange }: { onStatusChange?: (status: DetailedStatus) => void }) {
-  const [latest, setLatest] = useState<LatestResponse | null>(() => getCachedResponse<LatestResponse>("latest:VNKT")?.data ?? null);
-  const [stations, setStations] = useState<AnalysisStation[]>(() => getCachedResponse<{ stations: AnalysisStation[] }>("/api/stations")?.data.stations ?? []);
+  const [latest, setLatest] = useState<LatestResponse | null>(
+    () => getCachedResponse<LatestResponse>("latest:VNKT")?.data ?? loadPersistedLatest(),
+  );
+  const [stations, setStations] = useState<AnalysisStation[]>(
+    () => getCachedResponse<{ stations: AnalysisStation[] }>("/api/stations")?.data.stations ?? [],
+  );
   const [ops, setOps] = useState<OpsResponse | null>(() => getCachedResponse<OpsResponse>("/api/ops")?.data ?? null);
   const [error, setError] = useState("");
   const [latestRefreshing, setLatestRefreshing] = useState(false);
   const [latestAttemptAt, setLatestAttemptAt] = useState<string | null>(null);
-  const [activeId, setActiveId] = useState<string>(() => chapterForHash(window.location.hash));
+  const [activeId, setActiveId] = useState<string>(() => sectionForHash(window.location.hash));
 
   const loadLatest = useCallback(async (force = false, signal?: AbortSignal) => {
     setLatestRefreshing(true);
     setLatestAttemptAt(new Date().toISOString());
     try {
       const result = await getLatest("VNKT", force, signal);
-      setLatest(result);
+      setLatest((prev) => {
+        if (!result.observation && prev?.observation) {
+          return {
+            ...result,
+            observation: prev.observation,
+            age_minutes: prev.age_minutes,
+            checked_at: prev.checked_at,
+          };
+        }
+        if (result.observation) savePersistedLatest(result);
+        return result;
+      });
       setError("");
     } catch (reason) {
       if (!isAbortError(reason)) {
@@ -102,7 +138,6 @@ export default function DetailedWeather({ onStatusChange }: { onStatusChange?: (
     return () => controller.abort();
   }, [loadLatest]);
 
-  // Scroll-spy across the 5 main narrative chapters.
   useEffect(() => {
     if (typeof IntersectionObserver === "undefined") return;
     const observer = new IntersectionObserver(
@@ -116,7 +151,7 @@ export default function DetailedWeather({ onStatusChange }: { onStatusChange?: (
       },
       { rootMargin: "-145px 0px -62% 0px", threshold: 0 },
     );
-    for (const id of CHAPTER_IDS) {
+    for (const id of SECTION_IDS) {
       const el = document.getElementById(id);
       if (el) observer.observe(el);
     }
@@ -142,14 +177,14 @@ export default function DetailedWeather({ onStatusChange }: { onStatusChange?: (
       {error && <div className="banner" role="alert">{error}</div>}
       <div className="page-head" id="top">
         <div>
-          <span className="page-kicker">AVIATION WEATHER INTELLIGENCE</span>
+          <span className="page-kicker">AVIATION WEATHER ANALYTICS</span>
           <h1>Detailed weather</h1>
-          <p>Kathmandu airport observations followed through live comparisons, historical context, forecast accuracy, and pipeline health.</p>
+          <p>Kathmandu airport observations, live comparisons, model verification, and pipeline diagnostics.</p>
         </div>
       </div>
 
       <nav className="detail-nav" aria-label="Detailed weather sections">
-        {CHAPTERS.map((item) => (
+        {SECTIONS.map((item) => (
           <a
             key={item.id}
             href={`#${item.id}`}
@@ -157,7 +192,6 @@ export default function DetailedWeather({ onStatusChange }: { onStatusChange?: (
             aria-current={activeId === item.id ? "location" : undefined}
             onClick={(e) => navigateToSection(e, item.id)}
           >
-            <span className="detail-nav-num" aria-hidden="true">{item.num}</span>
             <NavigationIcon name={item.icon} size={14} />
             <span>{item.label}</span>
           </a>
@@ -167,9 +201,8 @@ export default function DetailedWeather({ onStatusChange }: { onStatusChange?: (
       <div className="dw-chapters">
         <SectionChapter
           id="overview"
-          num="01"
           title="Current conditions"
-          summary="Latest Kathmandu Tribhuvan Airport (VNKT) weather reading and short-range model outlook."
+          summary="Latest Kathmandu Tribhuvan Airport (VNKT) report and near-term model outlook."
         >
           <LiveCard
             data={latest}
@@ -182,27 +215,24 @@ export default function DetailedWeather({ onStatusChange }: { onStatusChange?: (
 
         <SectionChapter
           id="live-source-analytics"
-          num="02"
-          title="Live weather analysis"
-          summary="Temperature gap, direction, and 24-hour fluctuation between airport observations and Open-Meteo forecasts."
+          title="Live analysis"
+          summary="Direct temperature gap, 24-hour fluctuation, and trend alignment with Open-Meteo."
         >
           <LiveComparisonAnalytics latestArchive={latest} />
         </SectionChapter>
 
         <SectionChapter
           id="weather-workspace"
-          num="03"
-          title="Historical weather"
-          summary="Inspect retained station history, year-over-year comparisons, and regional forecast windows."
+          title="Historical archive"
+          summary="Retained airport records, year-over-year overlays, and multi-station comparisons."
         >
           <WeatherWorkspace stations={stations} active />
         </SectionChapter>
 
         <SectionChapter
           id="forecast-analysis"
-          num="04"
           title="Forecast accuracy"
-          summary="Evaluate how closely archived forecast models matched airport readings and persistence baselines."
+          summary="Archived forecast verification and model MAE performance against persistence."
         >
           <div className="analysis-grid">
             <Suspense fallback={<Panel title="Forecast verification"><Skeleton height={320} label="Loading comparison data" /></Panel>}>
@@ -216,9 +246,8 @@ export default function DetailedWeather({ onStatusChange }: { onStatusChange?: (
 
         <SectionChapter
           id="sources-health"
-          num="05"
-          title="Data sources & system health"
-          summary="Reporting feed agreement, source issue timing, and automated database ingestion health."
+          title="Sources & system health"
+          summary="Feed agreement, source issue timing, and automated database ingestion health."
         >
           <Suspense fallback={<Panel id="source-comparison" title="Station report comparison"><Skeleton height={220} label="Loading report comparison" /></Panel>}>
             <ReportComparison active />
