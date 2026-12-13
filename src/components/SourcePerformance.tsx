@@ -129,12 +129,27 @@ export default function SourcePerformance({ active }: { active: boolean }) {
         <FreshnessValue label="AWC source receipt" value={npt(data.metar.latest?.receipt_time ?? null)} detail={`${ago(stationAge)} since source receipt`} />
         <FreshnessValue label="Archive delay" value={data.metar.archive_delay_minutes === null ? "—" : `${data.metar.archive_delay_minutes.toFixed(1)} min`} detail={data.metar.median_archive_delay_minutes === null ? "No receipt-time samples" : `Period median ${data.metar.median_archive_delay_minutes.toFixed(1)} min`} />
       </div>
-      <div className="source-collection-meta"><span>First stored {npt(data.metar.latest?.first_seen_utc ?? null)}</span><span>Last successful collection {npt(data.metar.latest?.retrieved_utc ?? null)}</span><span>Most recent attempt {npt(data.metar.last_attempt_utc)} · {data.metar.last_attempt_status ?? "unknown"}</span><span>Median report interval {data.metar.median_reporting_interval_minutes === null ? "unavailable" : `${data.metar.median_reporting_interval_minutes.toFixed(0)} min`} ({data.metar.reporting_interval_sample_count} intervals)</span></div>
+      <div className="meta-row is-top-spaced">
+        <span className="meta-chip is-neutral">First stored <strong>{npt(data.metar.latest?.first_seen_utc ?? null)}</strong></span>
+        <span className="meta-chip is-neutral">Last collection <strong>{npt(data.metar.latest?.retrieved_utc ?? null)}</strong></span>
+        <span className="meta-chip is-neutral">Latest attempt <strong>{npt(data.metar.last_attempt_utc)}</strong> · {data.metar.last_attempt_status ?? "unknown"}</span>
+        <span className="meta-chip is-neutral">Median cadence <strong>{data.metar.median_reporting_interval_minutes === null ? "Unavailable" : `${data.metar.median_reporting_interval_minutes.toFixed(0)} min`}</strong> ({data.metar.reporting_interval_sample_count} intervals)</span>
+      </div>
       {selected && <ModelSource key={`${selected.code}:${period}:${lead}`} model={selected} response={data} />}
       <details className="source-method"><summary>Timing and verification method</summary><p>{data.message} METAR observation age is measured from report time; AWC source age is measured from receipt time. Open-Meteo model initialization and availability are separate from Forelume retrieval time. Freshness difference is AWC receipt age minus model source age; positive means the model source timestamp is newer. Run clocks are attached only to the exact pinned model with a matching metadata endpoint. GFS and ICON seamless aliases combine model inputs, so their individual source runs are not inferred. Times are shown in Nepal time (NPT); stored timestamps remain UTC.</p></details>
     </>}
     {data && !data.models.length && <div className="notice-gap"><Notice title="Model run metadata is not available yet">Forecast snapshots collected before migration 003 do not contain model issue and availability times, so they cannot be used for freshness or run-matched accuracy. Apply the migration and wait for a new ingestion cycle.</Notice></div>}
     {data && !selected && <div className="notice-gap"><Notice title="No forecast snapshots in the selected period">The station archive has no model records to analyze for the selected window.</Notice></div>}
-    {data && <p className="source-generated">Analysis generated {formatNpt(data.generated_at)} NPT · {data.coverage.observation_count} station reports in the selected period · freshness difference {ageDifference === null ? "unavailable" : `${ageDifference > 0 ? "+" : ""}${Math.round(ageDifference)} min (AWC receipt age minus model source age; positive means the model timestamp is newer)`}</p>}
+    {data && (
+      <div className="meta-row is-top-spaced">
+        <span className="meta-chip is-neutral">Generated <strong>{formatNpt(data.generated_at)} NPT</strong></span>
+        <span className="meta-sample-pill">{data.coverage.observation_count} station reports</span>
+        {ageDifference !== null && (
+          <span className="meta-chip is-accent">
+            Source timing gap <strong>{ageDifference > 0 ? "+" : ""}{Math.round(ageDifference)} min</strong>
+          </span>
+        )}
+      </div>
+    )}
   </Panel>;
 }

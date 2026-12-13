@@ -160,6 +160,7 @@ export default function DetailedWeather({ onStatusChange }: { onStatusChange?: (
           data={latest}
           refreshing={latestRefreshing}
           lastAttemptAt={latestAttemptAt}
+          error={error}
           onRefresh={() => void loadLatest(true)}
         />
         <LiveComparisonAnalytics latestArchive={latest} />

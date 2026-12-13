@@ -3,10 +3,10 @@ import { getCachedResponse, getReportComparison, isAbortError } from "../api";
 import type { ReportComparisonResponse, ReportSourceStatus } from "../contracts";
 import Notice from "./ui/Notice";
 import Panel from "./ui/Panel";
+import RefreshControl from "./ui/RefreshControl";
 import Skeleton from "./ui/Skeleton";
 import StatusBadge from "./ui/StatusBadge";
 import TableWrap from "./ui/TableWrap";
-import Icon from "./ui/Icon";
 
 const STATUS_LABEL: Record<ReportComparisonResponse["status"], string> = {
   comparable: "Reports paired",
@@ -116,13 +116,33 @@ export default function ReportComparison({ active = true }: { active?: boolean }
       className="source-comparison"
       title="Station report comparison"
       description="Compare the latest Kathmandu airport temperature reports from Nepal’s DHM and NOAA Aviation Weather Center."
-      actions={<div className="report-actions">{data && <StatusBadge tone={comparisonTone(data.status)}>{STATUS_LABEL[data.status]}</StatusBadge>}<button type="button" className="refresh-button" onClick={() => void refresh(true)} disabled={refreshing} aria-label="Refresh report comparison"><Icon name="refresh" size={15} />{refreshing ? "Checking…" : "Refresh"}</button></div>}
+      actions={
+        <div className="report-actions">
+          {data && <StatusBadge tone={comparisonTone(data.status)}>{STATUS_LABEL[data.status]}</StatusBadge>}
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => void refresh(true)}
+            lastUpdatedAt={data?.checked_at ?? null}
+            error={error}
+            compact
+          />
+        </div>
+      }
     >
-      {error && <Notice tone="warn" title={error} />}
+      {error && <div className="notice-gap"><Notice tone="warn" title={error} /></div>}
       {!data && !error && <Skeleton height={112} label="Loading report comparison" />}
       {data && (
         <>
-          <p className="report-check-meta">Last checked {formatTime(data.checked_at)} NPT{lastAttemptAt && new Date(lastAttemptAt).getTime() > new Date(data.checked_at).getTime() ? ` · latest attempt ${formatTime(lastAttemptAt)} NPT` : ""}</p>
+          <div className="meta-row">
+            <span className="meta-chip is-neutral">
+              Last checked <strong>{formatTime(data.checked_at)} NPT</strong>
+            </span>
+            {lastAttemptAt && new Date(lastAttemptAt).getTime() > new Date(data.checked_at).getTime() && (
+              <span className="meta-chip is-neutral">
+                Latest attempt <strong>{formatTime(lastAttemptAt)} NPT</strong>
+              </span>
+            )}
+          </div>
           {data.message && <Notice title={STATUS_LABEL[data.status]}>{data.message}</Notice>}
           <TableWrap label="Nepal DHM and NOAA airport temperature reports">
             <table className="data-table report-table">

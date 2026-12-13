@@ -2,8 +2,8 @@
 
 /* ---------- Top bar ---------- */
 .topbar {
-  backdrop-filter: blur(14px);
-  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  backdrop-filter: blur(18px) saturate(180%);
+  background: color-mix(in srgb, var(--surface) 84%, transparent);
   border-bottom: 1px solid var(--border);
   position: sticky;
   top: 0;
@@ -44,31 +44,34 @@
 .topnav {
   align-items: center;
   background: var(--surface-2);
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  border-radius: 999px;
   display: inline-flex;
   gap: 2px;
   padding: 3px;
 }
 .topnav a {
   align-items: center;
-  border-radius: 9px;
+  border-radius: 999px;
   color: var(--text-2);
   display: inline-flex;
-  font-size: var(--text-sm);
-  font-weight: 500;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  gap: 7px;
   min-height: 32px;
-  padding: 0 13px;
-  transition: background-color var(--duration) var(--ease), color var(--duration) var(--ease), box-shadow var(--duration) var(--ease);
+  padding: 0 14px;
+  transition: background-color var(--duration) var(--ease), color var(--duration) var(--ease), box-shadow var(--duration) var(--ease), transform 90ms var(--ease);
   white-space: nowrap;
 }
+.topnav a svg { color: var(--text-3); flex: 0 0 auto; transition: color var(--duration) var(--ease); }
 .topnav a:hover { color: var(--text); }
+.topnav a:active { transform: scale(0.98); }
 .topnav a[aria-current="page"] {
   background: var(--control-active);
   box-shadow: var(--shadow-xs);
   color: var(--text);
-  font-weight: 600;
 }
+.topnav a[aria-current="page"] svg { color: var(--accent-text); }
 .topbar-actions { align-items: center; display: flex; gap: var(--space-3); margin-left: auto; }
 .connection {
   align-items: center;
@@ -756,24 +759,6 @@
 .stack { animation: content-enter 220ms var(--ease) both; display: grid; gap: var(--space-5); grid-template-columns: minmax(0, 1fr); }
 .analysis-grid { align-items: start; display: grid; gap: var(--space-5); grid-template-columns: minmax(0, 1fr); }
 
-.refresh-button {
-  align-items: center;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  color: var(--text-2);
-  cursor: pointer;
-  display: inline-flex;
-  font-size: var(--text-xs);
-  font-weight: 600;
-  gap: 7px;
-  justify-content: center;
-  min-height: 34px;
-  padding: 0 12px;
-  transition: background-color var(--duration) var(--ease), border-color var(--duration) var(--ease), color var(--duration) var(--ease);
-}
-.refresh-button:hover:not(:disabled) { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 30%, var(--border)); color: var(--accent-text); }
-.refresh-button:disabled { cursor: wait; opacity: 0.65; }
 .report-actions { flex-wrap: wrap; gap: var(--space-2); justify-content: flex-end; }
 .panel-pad { padding: var(--space-5) var(--space-6) var(--space-6); }
 .subhead { align-items: baseline; display: flex; gap: var(--space-3); margin-bottom: var(--space-3); }
@@ -784,10 +769,10 @@
 
 /* Live observation card */
 .live-loading { display: grid; gap: var(--space-4); min-height: 310px; padding: var(--space-6); }
-.live-main { align-items: center; display: grid; gap: var(--space-8); grid-template-columns: minmax(220px, 0.85fr) 1.6fr; padding: var(--space-6); }
-.temperature { border-right: 1px solid var(--border-subtle); padding-right: var(--space-6); }
+.live-main { align-items: start; display: grid; gap: var(--space-6); grid-template-columns: minmax(290px, 1.05fr) 1.35fr; padding: var(--space-6); }
+.temperature { border-right: 1px solid var(--border-subtle); display: grid; gap: var(--space-3); padding-right: var(--space-6); }
 .temperature-label { color: var(--text-3); font-size: var(--text-xs); font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase; }
-.temperature-value { font-family: var(--font-display); font-size: clamp(3.8rem, 7vw, 5.25rem); font-variant-numeric: lining-nums tabular-nums; font-weight: 500; letter-spacing: -0.05em; line-height: 1; margin: var(--space-2) 0 var(--space-3); white-space: nowrap; }
+.temperature-value { font-family: var(--font-display); font-size: clamp(3.75rem, 6.5vw, 5rem); font-variant-numeric: lining-nums tabular-nums; font-weight: 500; letter-spacing: -0.05em; line-height: 0.96; margin: 0; white-space: nowrap; }
 .temperature-value span { color: var(--text-3); font-size: 0.32em; font-weight: 500; letter-spacing: 0; margin-left: 6px; vertical-align: 1.35em; }
 .temperature-meta { color: var(--text-3); font-size: var(--text-xs); line-height: 1.5; }
 .readings { display: grid; gap: var(--space-5) var(--space-6); grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -1023,36 +1008,104 @@
 .source-method p { margin-top: 8px; max-width: 108ch; }
 .source-generated { color: var(--text-3); font-size: 11px; line-height: 1.5; margin-top: 12px; }
 
-/* Detailed Weather Live Source Analytics */
-.dw-freshness-matrix {
+/* Detailed Weather & Simple Weather Source Comparison Bridges */
+.sw-compare-summary {
+  align-items: stretch;
+  display: grid;
+  gap: var(--space-3);
+  grid-template-columns: minmax(0, 1.35fr) minmax(220px, 1fr);
+  margin-top: var(--space-3);
+}
+.sw-compare-pair {
+  align-items: center;
+  background: var(--surface-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  display: grid;
+  gap: var(--space-2);
+  grid-template-columns: minmax(0, 0.9fr) minmax(130px, 1.3fr) minmax(0, 0.9fr);
+  padding: 12px 14px;
+}
+.sw-compare-node { display: grid; gap: 3px; min-width: 0; }
+.sw-compare-node strong { color: var(--text); font-family: var(--font-display); font-size: var(--text-lg); font-variant-numeric: tabular-nums; font-weight: 600; }
+.sw-compare-node.is-fc { justify-items: end; text-align: right; }
+.sw-compare-delta { align-items: center; border-left: 1px solid var(--border-subtle); border-right: 1px solid var(--border-subtle); display: grid; gap: 3px; justify-items: center; padding: 0 10px; text-align: center; }
+.sw-compare-delta strong { font-family: var(--font-display); font-size: var(--text-md); font-variant-numeric: tabular-nums; font-weight: 600; }
+.sw-compare-delta strong.is-warm { color: var(--obs-color); }
+.sw-compare-delta strong.is-cool { color: var(--fc-color); }
+.sw-compare-delta > span:not(.meta-sample-pill) { color: var(--text-2); font-size: 11px; font-weight: 500; }
+
+.dw-compare-bridge {
   display: grid;
   gap: var(--space-4);
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1.45fr) minmax(280px, 1fr);
   margin-bottom: var(--space-5);
+  margin-top: var(--space-4);
 }
-.dw-src-tile {
+.dw-bridge-sources {
+  align-items: center;
   background: var(--surface-2);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
   display: grid;
   gap: var(--space-3);
+  grid-template-columns: minmax(0, 1fr) minmax(145px, 1.2fr) minmax(0, 1fr);
   padding: var(--space-4);
 }
-.dw-src-head { align-items: center; display: flex; gap: 10px; }
-.dw-src-head > div { flex: 1; min-width: 0; }
-.dw-src-head h3 { font-size: var(--text-sm); font-weight: 600; }
-.dw-src-head small { color: var(--text-3); display: block; font-size: 11px; }
-.dw-src-dl { display: grid; gap: var(--space-2) var(--space-3); grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.dw-src-dl div { display: grid; gap: 2px; min-width: 0; }
-.dw-src-dl dt { color: var(--text-3); font-size: 11px; }
-.dw-src-dl dd { color: var(--text); font-size: var(--text-xs); font-variant-numeric: tabular-nums; font-weight: 600; overflow-wrap: anywhere; }
-.dw-src-dl dd.muted { color: var(--text-3); font-weight: 400; }
+.dw-bridge-value { display: grid; gap: 3px; min-width: 0; }
+.dw-bridge-value.is-fc { justify-items: end; text-align: right; }
+.dw-bridge-label { align-items: center; color: var(--text-2); display: inline-flex; font-size: 11px; font-weight: 600; gap: 6px; }
+.dw-bridge-label i { border-radius: 50%; flex: 0 0 auto; height: 8px; width: 8px; }
+.dw-bridge-value.is-obs .dw-bridge-label i,
+.sw-compare-node.is-obs .dw-bridge-label i { background: var(--obs-color); }
+.dw-bridge-value.is-fc .dw-bridge-label i,
+.sw-compare-node.is-fc .dw-bridge-label i { background: var(--fc-color); }
+.dw-bridge-value strong { color: var(--text); font-family: var(--font-display); font-size: var(--text-xl); font-variant-numeric: tabular-nums; font-weight: 600; letter-spacing: -0.02em; }
+.dw-bridge-value small { color: var(--text-3); font-size: 11px; }
+.dw-bridge-delta {
+  align-items: center;
+  border-left: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+  display: grid;
+  gap: 4px;
+  justify-items: center;
+  padding: 2px var(--space-3);
+  text-align: center;
+}
+.dw-bridge-delta-kicker { color: var(--text-3); font-size: 10px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
+.dw-bridge-delta strong {
+  align-items: center;
+  color: var(--text);
+  display: inline-flex;
+  font-family: var(--font-display);
+  font-size: var(--text-lg);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  gap: 5px;
+}
+.dw-bridge-delta strong.is-warm { color: var(--obs-color); }
+.dw-bridge-delta strong.is-cool { color: var(--fc-color); }
+.dw-bridge-dir { color: var(--text-2); font-size: var(--text-xs); font-weight: 600; }
+.dw-bridge-unavailable { color: var(--text-3); font-size: var(--text-xs); }
+.dw-bridge-analytics { display: grid; gap: var(--space-3); grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.fluctuation-card {
+  background: var(--surface-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  padding: 11px 14px;
+}
+.fluctuation-range { color: var(--text); font-family: var(--font-display); font-size: var(--text-lg); font-variant-numeric: tabular-nums; font-weight: 600; letter-spacing: -0.02em; }
+.fluctuation-range span { color: var(--text-2); font-family: var(--font-sans); font-size: var(--text-xs); font-weight: 500; margin-left: 6px; }
+.fluctuation-sub { color: var(--text-3); font-size: 11px; line-height: 1.35; }
 
-.dw-dual-charts { display: grid; gap: var(--space-5); grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); }
+.dw-dual-charts { display: grid; gap: var(--space-5); grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); margin-bottom: var(--space-4); }
 .dw-chart-block { min-width: 0; }
-.dw-chart-header { align-items: baseline; display: flex; flex-wrap: wrap; gap: 4px 12px; justify-content: space-between; margin-bottom: var(--space-2); }
+.dw-chart-header { align-items: center; display: flex; flex-wrap: wrap; gap: 6px 12px; justify-content: space-between; margin-bottom: var(--space-2); }
 .dw-chart-header h4 { font-size: var(--text-sm); font-weight: 600; }
-.dw-chart-header span { color: var(--text-3); font-size: var(--text-xs); }
+.dw-chart-header > span { color: var(--text-3); font-size: var(--text-xs); }
 .chart-wrap.compact { height: 270px; }
 
 /* Operations panel */
@@ -1107,13 +1160,12 @@
   .analysis-grid { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); }
 }
 @media (max-width: 1040px) {
+  .dw-compare-bridge { grid-template-columns: 1fr; }
   .ops-stages { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ops-stage:nth-child(2n) { border-right: 0; }
   .ops-stage:nth-child(n + 3) { border-top: 1px solid var(--border-subtle); }
-  .dw-freshness-matrix { grid-template-columns: 1fr; }
   .dw-dual-charts { grid-template-columns: 1fr; }
-  .sw-hub-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .sw-hub-summary { grid-column: 1 / -1; }
+  .sw-compare-summary { grid-template-columns: 1fr; }
   .stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .stat:nth-child(3) { border-right: 0; }
   .stat:nth-child(n + 4) { border-top: 1px solid var(--border-subtle); }
@@ -1209,6 +1261,14 @@
   .station-report-temperature { grid-column: 1 / -1; }
   .station-report-actions { align-items: flex-start; flex-direction: column; }
   .station-report-actions .refresh-button { width: 100%; }
+  .sw-compare-pair,
+  .dw-bridge-sources { grid-template-columns: 1fr; gap: var(--space-3); }
+  .sw-compare-node.is-fc,
+  .dw-bridge-value.is-fc { justify-items: start; text-align: left; }
+  .sw-compare-delta,
+  .dw-bridge-delta { border-bottom: 1px solid var(--border-subtle); border-left: 0; border-right: 0; border-top: 1px solid var(--border-subtle); justify-items: start; padding: var(--space-2) 0; text-align: left; }
+  .dw-bridge-analytics { grid-template-columns: 1fr; }
+  .telemetry-strip { grid-template-columns: 1fr; }
   .station-option { max-width: 100%; min-height: 38px; padding: 8px 12px; }
   .station-name { line-height: 1.3; white-space: normal; }
   .source-controls .filter-field { max-width: none; }

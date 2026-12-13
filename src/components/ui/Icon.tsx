@@ -24,7 +24,11 @@ export type IconName =
   | "bar-chart"
   | "sliders"
   | "layers"
-  | "chevron-right";
+  | "chevron-right"
+  | "chevron-down"
+  | "check"
+  | "trending-up"
+  | "trending-down";
 
 type IconProps = SVGProps<SVGSVGElement> & { name: IconName; size?: number; label?: string };
 
@@ -57,6 +61,10 @@ export default function Icon({ name, size = 18, label, ...props }: IconProps) {
     case "sliders": shape = <path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6" />; break;
     case "layers": shape = <><polygon points="12 2 2 7 12 12 22 7 12 2" /><polyline points="2 12 12 17 22 12" /><polyline points="2 17 12 22 22 17" /></>; break;
     case "chevron-right": shape = <path d="m9 18 6-6-6-6" />; break;
+    case "chevron-down": shape = <path d="m6 9 6 6 6-6" />; break;
+    case "check": shape = <path d="m5 12.5 4.2 4.2L19 7" />; break;
+    case "trending-up": shape = <><polyline points="22 7 13.5 15.5 8.5 10.5 2 17" /><polyline points="16 7 22 7 22 13" /></>; break;
+    case "trending-down": shape = <><polyline points="22 17 13.5 8.5 8.5 13.5 2 7" /><polyline points="16 17 22 17 22 11" /></>; break;
   }
   return <svg {...shared} {...props} width={size} height={size} viewBox="0 0 24 24" role={label ? "img" : undefined} aria-label={label} aria-hidden={label ? undefined : true}>{shape}</svg>;
 }
