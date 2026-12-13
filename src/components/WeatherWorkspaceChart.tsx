@@ -48,7 +48,7 @@ function ForecastTooltip({ active, payload, unit }: { active?: boolean; payload?
   );
 }
 
-const colors = ["var(--series-obs)", "var(--series-1)", "var(--series-2)", "var(--series-3)", "var(--series-4)"];
+const colors = ["var(--obs-color)", "var(--series-1)", "var(--series-2)", "var(--series-3)", "var(--series-4)"];
 const observedKey = (icao: string) => `${icao}__observed`;
 const forecastKey = (icao: string, model: string) => `${icao}__${model}__forecast`;
 

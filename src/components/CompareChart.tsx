@@ -13,7 +13,7 @@ import { modelName, stationName } from "../displayNames";
 type ChartRow = { t: string; observed?: number | null; [model: string]: string | number | null | undefined };
 const UNITS: Record<Variable, string> = { temp: "°C", dew: "°C", wind: "kt" };
 const VARIABLES: Record<Variable, string> = { temp: "Temperature", dew: "Dew point", wind: "Wind speed" };
-const OBSERVED_COLOR = "var(--series-obs)";
+const OBSERVED_COLOR = "var(--obs-color)";
 const seriesColor = (index: number) => `var(--series-${(index % 5) + 1})`;
 const DASHES = ["6 4", "2 3", "8 3 2 3", "1 4", "10 4"];
 const dashFor = (index: number) => DASHES[index % DASHES.length];
@@ -64,8 +64,8 @@ export default function CompareChart({ active: enabled = true }: { active?: bool
   const unit = UNITS[variable];
   return <Panel title="Forecast verification" description="Compare archived forecast runs against actual VNKT observations over a chosen lead window." toolbar={<><Segmented label="Weather variable" value={variable} options={VARIABLE_OPTIONS} onChange={setVariable} /><Segmented label="Forecast lead" value={lead} options={LEAD_OPTIONS} onChange={setLead} /><Segmented label="Time window" value={hours} options={WINDOW_OPTIONS} onChange={setHours} /></>}>
     <div className="section-guide">
-      <span><strong>What this shows</strong> Archived predictions vs {data?.observed.length ?? 0} real airport observations (±2 h window).</span>
-      <span><strong>Focus on</strong> How closely model curves track the solid orange airport line.</span>
+      <span><strong>What this shows</strong> {models.length} verified model{models.length === 1 ? "" : "s"} vs {data?.observed.length ?? 0} VNKT readings ({lead} h lead).</span>
+      <span><strong>Focus on</strong> How closely dashed model curves stay aligned with the solid orange airport line.</span>
     </div>
     {error && <Notice tone="warn" title={error} />}{!data && !error && <Skeleton height={320} label="Loading comparison data" />}
     {data && models.length === 0 && rows.length > 0 && <div className="notice-gap"><Notice title="Model comparisons pending overlap">{data.observed.length} station observations loaded for the last {hours} h, but no archived model snapshots match a {lead} h lead yet. Try a wider window or shorter lead.</Notice></div>}

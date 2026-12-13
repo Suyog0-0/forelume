@@ -190,7 +190,7 @@ export default function LiveCard({
             </p>
             {condVisual && (
               <span className="wx-chip" data-wx-tone={condVisual.tone}>
-                <WeatherIcon condition={condVisual.icon} size={15} />
+                <WeatherIcon condition={condVisual.icon} size={15} animate />
                 {observation.weather_text}
               </span>
             )}

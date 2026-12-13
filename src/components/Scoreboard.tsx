@@ -101,7 +101,9 @@ export default function Scoreboard({ active: enabled = true }: { active?: boolea
           {bestRow && (
             <div className="sb-winner-strip">
               <div className="sb-winner-copy">
-                <StatusBadge tone="ok"><StatusIcon name="check" size={11} /> Top model</StatusBadge>
+                <StatusBadge tone={maxSamples < 5 ? "neutral" : "ok"}>
+                  <StatusIcon name="check" size={11} /> {maxSamples < 5 ? "Lowest error (early)" : "Top model"}
+                </StatusBadge>
                 <strong>{modelName(bestRow.model_code, bestRow.model_label)}</strong>
                 <span>{bestRow.mae.toFixed(1)} {UNIT[variable]} MAE</span>
                 {bestRow.mae_persistence !== null && (
@@ -109,7 +111,7 @@ export default function Scoreboard({ active: enabled = true }: { active?: boolea
                 )}
               </div>
               {maxSamples > 0 && maxSamples < 5 && (
-                <span className="meta-sample-pill">Early sample (n={maxSamples})</span>
+                <span className="meta-sample-pill">Early sample (n={maxSamples}) · directional</span>
               )}
             </div>
           )}

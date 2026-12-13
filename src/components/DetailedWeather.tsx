@@ -48,9 +48,9 @@ export interface DetailedStatus {
 const SECTIONS: Array<{ id: string; label: string; icon: AppIconName }> = [
   { id: "overview", label: "Current", icon: "activity" },
   { id: "live-source-analytics", label: "Live analysis", icon: "layers" },
-  { id: "weather-workspace", label: "Historical", icon: "calendar" },
+  { id: "weather-workspace", label: "Archive", icon: "calendar" },
   { id: "forecast-analysis", label: "Accuracy", icon: "bar-chart" },
-  { id: "sources-health", label: "Sources & health", icon: "database" },
+  { id: "sources-health", label: "Reliability", icon: "database" },
 ];
 
 const SECTION_IDS = SECTIONS.map((item) => item.id);
@@ -63,11 +63,13 @@ function sectionForHash(hash: string): string {
 
 function SectionChapter({
   id,
+  icon,
   title,
   summary,
   children,
 }: {
   id: string;
+  icon: AppIconName;
   title: string;
   summary: string;
   children: React.ReactNode;
@@ -75,6 +77,9 @@ function SectionChapter({
   return (
     <section id={id} className="dw-chapter" aria-labelledby={`chapter-heading-${id}`}>
       <header className="dw-chapter-head">
+        <span className="dw-chapter-icon" aria-hidden="true">
+          <NavigationIcon name={icon} size={16} />
+        </span>
         <div>
           <h2 id={`chapter-heading-${id}`}>{title}</h2>
           <p>{summary}</p>
@@ -106,6 +111,20 @@ export default function DetailedWeather({ onStatusChange }: { onStatusChange?: (
   const [latestRefreshing, setLatestRefreshing] = useState(false);
   const [latestAttemptAt, setLatestAttemptAt] = useState<string | null>(null);
   const [activeId, setActiveId] = useState<string>(() => sectionForHash(window.location.hash));
+  const [unlocked, setUnlocked] = useState<Set<string>>(() => {
+    const initial = sectionForHash(window.location.hash);
+    return new Set(["overview", "live-source-analytics", initial]);
+  });
+  const [techOpen, setTechOpen] = useState(() => window.location.hash === "#source-performance");
+
+  const unlockSection = useCallback((id: string) => {
+    setUnlocked((prev) => {
+      if (prev.has(id)) return prev;
+      const next = new Set(prev);
+      next.add(id);
+      return next;
+    });
+  }, []);
 
   const loadLatest = useCallback(async (force = false, signal?: AbortSignal) => {
     setLatestRefreshing(true);
@@ -141,22 +160,36 @@ export default function DetailedWeather({ onStatusChange }: { onStatusChange?: (
   useEffect(() => {
     const controller = new AbortController();
     void loadLatest(false, controller.signal);
-    getStations(controller.signal)
-      .then((result) => setStations(result.stations))
-      .catch((reason) => { if (!isAbortError(reason)) setStations([]); });
-    getOps(controller.signal)
-      .then((result) => setOps(result))
-      .catch(() => undefined);
     getStationReport(false, controller.signal)
       .then((result) => setStationReport(result))
       .catch(() => undefined);
     getNepalWeather({ includeReport: false, signal: controller.signal })
       .then((result) => setWeather(result))
       .catch(() => undefined);
-    getScoreboard("temp", controller.signal)
-      .then((result) => setScoreboard(result))
-      .catch(() => undefined);
-    return () => controller.abort();
+    getStations(controller.signal)
+      .then((result) => setStations(result.stations))
+      .catch((reason) => { if (!isAbortError(reason)) setStations([]); });
+
+    // Defer secondary summary metrics briefly so top-of-page live observations & charts render first.
+    const secondaryTimer = window.setTimeout(() => {
+      getOps(controller.signal)
+        .then((result) => setOps(result))
+        .catch(() => undefined);
+      getScoreboard("temp", controller.signal)
+        .then((result) => setScoreboard(result))
+        .catch(() => undefined);
+    }, 180);
+
+    // Ensure below-the-fold sections warm up even if the user hasn't scrolled yet after primary render settles.
+    const idleTimer = window.setTimeout(() => {
+      setUnlocked((prev) => new Set([...prev, "weather-workspace", "forecast-analysis", "sources-health"]));
+    }, 1100);
+
+    return () => {
+      window.clearTimeout(secondaryTimer);
+      window.clearTimeout(idleTimer);
+      controller.abort();
+    };
   }, [loadLatest]);
 
   const whatMatters = useMemo(() => {
@@ -214,7 +247,7 @@ export default function DetailedWeather({ onStatusChange }: { onStatusChange?: (
 
   useEffect(() => {
     if (typeof IntersectionObserver === "undefined") return;
-    const observer = new IntersectionObserver(
+    const navObserver = new IntersectionObserver(
       (entries) => {
         const visible = entries
           .filter((entry) => entry.isIntersecting)
@@ -225,16 +258,33 @@ export default function DetailedWeather({ onStatusChange }: { onStatusChange?: (
       },
       { rootMargin: "-145px 0px -62% 0px", threshold: 0 },
     );
+    const loadObserver = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting && entry.target.id) {
+            unlockSection(entry.target.id);
+          }
+        }
+      },
+      { rootMargin: "420px 0px", threshold: 0 },
+    );
     for (const id of SECTION_IDS) {
       const el = document.getElementById(id);
-      if (el) observer.observe(el);
+      if (el) {
+        navObserver.observe(el);
+        loadObserver.observe(el);
+      }
     }
-    return () => observer.disconnect();
-  }, []);
+    return () => {
+      navObserver.disconnect();
+      loadObserver.disconnect();
+    };
+  }, [unlockSection]);
 
   const navigateToSection = (event: React.MouseEvent<HTMLAnchorElement>, id: string) => {
     event.preventDefault();
     setActiveId(id);
+    unlockSection(id);
     const el = document.getElementById(id);
     if (el) {
       el.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -253,7 +303,7 @@ export default function DetailedWeather({ onStatusChange }: { onStatusChange?: (
         <div>
           <span className="page-kicker">AVIATION WEATHER ANALYTICS</span>
           <h1>Detailed weather</h1>
-          <p>Kathmandu airport observations, live comparisons, model verification, and pipeline diagnostics.</p>
+          <p>Kathmandu airport observations, live comparisons, historical trends, model accuracy, and data reliability.</p>
         </div>
       </div>
 
@@ -275,6 +325,7 @@ export default function DetailedWeather({ onStatusChange }: { onStatusChange?: (
       <div className="dw-chapters">
         <SectionChapter
           id="overview"
+          icon="activity"
           title="Current conditions"
           summary="Latest Kathmandu Tribhuvan Airport (VNKT) report and near-term model outlook."
         >
@@ -318,62 +369,70 @@ export default function DetailedWeather({ onStatusChange }: { onStatusChange?: (
 
         <SectionChapter
           id="live-source-analytics"
-          title="Live analysis"
-          summary="Direct temperature gap, 24-hour fluctuation, and trend alignment with Open-Meteo."
+          icon="layers"
+          title="Live weather analysis"
+          summary="Direct temperature gap, 24-hour fluctuation, and trend alignment between VNKT and Open-Meteo."
         >
           <LiveComparisonAnalytics latestArchive={latest} />
         </SectionChapter>
 
         <SectionChapter
           id="weather-workspace"
-          title="Historical archive"
-          summary="Retained airport records, year-over-year overlays, and multi-station comparisons."
+          icon="calendar"
+          title="Historical & seasonal archive"
+          summary="Retained Kathmandu airport records, seasonal year-over-year patterns, and archived forecasts."
         >
-          <WeatherWorkspace stations={stations} active />
+          <WeatherWorkspace stations={stations} active={unlocked.has("weather-workspace")} />
         </SectionChapter>
 
         <SectionChapter
           id="forecast-analysis"
+          icon="bar-chart"
           title="Forecast accuracy"
-          summary="Archived forecast verification and model MAE performance against persistence."
+          summary="How closely past model forecasts matched actual airport observations and which model performed best."
         >
           <div className="analysis-grid">
             <Suspense fallback={<Panel title="Forecast verification"><Skeleton height={320} label="Loading comparison data" /></Panel>}>
-              <CompareChart active />
+              <CompareChart active={unlocked.has("forecast-analysis")} />
             </Suspense>
             <Suspense fallback={<Panel title="Forecast performance"><Skeleton height={240} label="Loading performance data" /></Panel>}>
-              <Scoreboard active />
+              <Scoreboard active={unlocked.has("forecast-analysis")} />
             </Suspense>
           </div>
         </SectionChapter>
 
         <SectionChapter
           id="sources-health"
-          title="Sources & system health"
-          summary="Feed agreement, source issue timing, and automated database ingestion health."
+          icon="database"
+          title="Data reliability"
+          summary="Overall status of airport reports, forecast availability, archive completeness, and collection runs."
         >
-          <Suspense fallback={<Panel id="source-comparison" title="Station report comparison"><Skeleton height={220} label="Loading report comparison" /></Panel>}>
-            <ReportComparison active />
+          <Suspense fallback={<Panel id="operations" title="Data reliability"><Skeleton height={180} label="Loading data reliability" /></Panel>}>
+            <OpsPanel ops={ops} latest={latest} stationReport={stationReport} weather={weather} />
           </Suspense>
 
-          <details className="dw-tech-disclosure">
+          <Suspense fallback={<Panel id="source-comparison" title="Feed cross-check"><Skeleton height={200} label="Loading report comparison" /></Panel>}>
+            <ReportComparison active={unlocked.has("sources-health")} />
+          </Suspense>
+
+          <details
+            className="dw-tech-disclosure"
+            open={techOpen}
+            onToggle={(e) => setTechOpen(e.currentTarget.open)}
+          >
             <summary>
               <span className="dw-tech-summary-title">
                 <NavigationIcon name="clock" size={15} />
-                <span>Source timing &amp; model issue verification</span>
+                <span>Technical source timing &amp; model run cadence</span>
               </span>
-              <span className="meta-sample-pill">Run clocks · Cadence · RMSE</span>
+              <span className="meta-sample-pill">METAR delay · Model clocks · RMSE</span>
             </summary>
             <div className="dw-tech-disclosure-body">
               <Suspense fallback={<Panel id="source-performance" title="Source timing & verification"><Skeleton height={260} label="Loading source analysis" /></Panel>}>
-                <SourcePerformance active />
+                <SourcePerformance active={techOpen} />
               </Suspense>
             </div>
           </details>
-
-          <Suspense fallback={<Panel id="operations" title="Pipeline health"><Skeleton height={220} label="Loading pipeline health" /></Panel>}>
-            <OpsPanel ops={ops} />
-          </Suspense>
         </SectionChapter>
       </div>
 

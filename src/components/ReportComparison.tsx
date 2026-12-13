@@ -114,8 +114,8 @@ export default function ReportComparison({ active = true }: { active?: boolean }
     <Panel
       id="source-comparison"
       className="source-comparison"
-      title="DHM Nepal vs NOAA AWC station report"
-      description="Live check comparing Nepal’s Department of Hydrology & Meteorology against NOAA Aviation Weather Center for VNKT."
+      title="Feed cross-check · DHM Nepal vs NOAA AWC"
+      description="Verifies whether Nepal DHM and NOAA Aviation Weather Center report consistent VNKT airport temperatures."
       actions={
         <div className="report-actions">
           {data && <StatusBadge tone={comparisonTone(data.status)}>{STATUS_LABEL[data.status]}</StatusBadge>}
