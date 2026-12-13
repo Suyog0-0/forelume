@@ -4,8 +4,7 @@ import type { AnalysisStation, LatestResponse, OpsResponse } from "../contracts"
 import LiveCard from "./LiveCard";
 import LiveComparisonAnalytics from "./LiveComparisonAnalytics";
 import WeatherWorkspace from "./WeatherWorkspace";
-import DeferredSection from "./ui/DeferredSection";
-import Icon from "./ui/Icon";
+import Icon, { type IconName } from "./ui/Icon";
 import Panel from "./ui/Panel";
 import Skeleton from "./ui/Skeleton";
 
@@ -19,15 +18,17 @@ export interface DetailedStatus {
   error: string;
 }
 
-const SECTION_ANCHORS = new Set([
-  "#overview",
-  "#live-source-analytics",
-  "#weather-workspace",
-  "#forecast-analysis",
-  "#source-comparison",
-  "#source-performance",
-  "#operations",
-]);
+const NAV_ITEMS: Array<{ id: string; label: string; icon: IconName }> = [
+  { id: "overview", label: "Current", icon: "activity" },
+  { id: "live-source-analytics", label: "Live comparison", icon: "layers" },
+  { id: "source-comparison", label: "Station reports", icon: "compass" },
+  { id: "weather-workspace", label: "Historical", icon: "calendar" },
+  { id: "forecast-analysis", label: "Verification", icon: "bar-chart" },
+  { id: "source-performance", label: "Source timing", icon: "clock" },
+  { id: "operations", label: "Pipeline health", icon: "database" },
+];
+
+const SECTION_IDS = NAV_ITEMS.map((item) => item.id);
 
 export default function DetailedWeather({ onStatusChange }: { onStatusChange?: (status: DetailedStatus) => void }) {
   const [latest, setLatest] = useState<LatestResponse | null>(() => getCachedResponse<LatestResponse>("latest:VNKT")?.data ?? null);
@@ -36,8 +37,10 @@ export default function DetailedWeather({ onStatusChange }: { onStatusChange?: (
   const [error, setError] = useState("");
   const [latestRefreshing, setLatestRefreshing] = useState(false);
   const [latestAttemptAt, setLatestAttemptAt] = useState<string | null>(null);
-  const [activeAnchor, setActiveAnchor] = useState<string>(() => (SECTION_ANCHORS.has(window.location.hash) ? window.location.hash : ""));
-  const [opsVisible, setOpsVisible] = useState(() => window.location.hash === "#operations");
+  const [activeId, setActiveId] = useState<string>(() => {
+    const hash = window.location.hash.replace(/^#/, "");
+    return SECTION_IDS.includes(hash) ? hash : "overview";
+  });
 
   const loadLatest = useCallback(async (force = false, signal?: AbortSignal) => {
     setLatestRefreshing(true);
@@ -65,30 +68,63 @@ export default function DetailedWeather({ onStatusChange }: { onStatusChange?: (
     getStations(controller.signal)
       .then((result) => setStations(result.stations))
       .catch((reason) => { if (!isAbortError(reason)) setStations([]); });
+    getOps(controller.signal)
+      .then((result) => setOps(result))
+      .catch(() => undefined);
     return () => controller.abort();
   }, [loadLatest]);
 
+  // Scroll-spy: highlight the section currently near the top of the viewport.
+  // Re-observe when lazy Suspense boundaries swap fallback panels for mounted sections.
   useEffect(() => {
-    if (!opsVisible || ops) return;
-    const controller = new AbortController();
-    getOps(controller.signal).then((result) => setOps(result)).catch(() => undefined);
-    return () => controller.abort();
-  }, [opsVisible, ops]);
-
-  useEffect(() => {
-    const onHashChange = () => {
-      if (SECTION_ANCHORS.has(window.location.hash)) {
-        setActiveAnchor(window.location.hash);
-        if (window.location.hash === "#operations") setOpsVisible(true);
+    if (typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries
+          .filter((entry) => entry.isIntersecting)
+          .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
+        if (visible[0]?.target.id) {
+          setActiveId(visible[0].target.id);
+        }
+      },
+      { rootMargin: "-140px 0px -65% 0px", threshold: 0 },
+    );
+    const observed = new Set<Element>();
+    const syncTargets = () => {
+      for (const id of SECTION_IDS) {
+        const el = document.getElementById(id);
+        if (el && !observed.has(el)) {
+          observed.add(el);
+          observer.observe(el);
+        }
       }
     };
-    window.addEventListener("hashchange", onHashChange);
-    return () => window.removeEventListener("hashchange", onHashChange);
+    syncTargets();
+    const container = document.getElementById("detailed");
+    const mutationObserver = container && typeof MutationObserver !== "undefined"
+      ? new MutationObserver(syncTargets)
+      : null;
+    if (mutationObserver && container) {
+      mutationObserver.observe(container, { childList: true, subtree: true });
+    }
+    return () => {
+      mutationObserver?.disconnect();
+      observer.disconnect();
+    };
   }, []);
 
-  const activateSection = (hash: string) => {
-    setActiveAnchor(hash);
-    if (hash === "#operations") setOpsVisible(true);
+  const navigateToSection = (event: React.MouseEvent<HTMLAnchorElement>, id: string) => {
+    event.preventDefault();
+    setActiveId(id);
+    const el = document.getElementById(id);
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+    try {
+      window.history.replaceState(null, "", `#${id}`);
+    } catch {
+      // Ignore history restrictions.
+    }
   };
 
   return (
@@ -96,22 +132,29 @@ export default function DetailedWeather({ onStatusChange }: { onStatusChange?: (
       {error && <div className="banner" role="alert">{error}</div>}
       <div className="page-head" id="top">
         <div>
-          <span className="page-kicker">AVIATION WEATHER INTELLIGENCE</span>
+          <span className="page-kicker">AVIATION WEATHER ANALYTICS</span>
           <h1>Detailed weather</h1>
-          <p>Station observations, forecast comparisons, and source timing in a technical workspace.</p>
+          <p>Kathmandu airport observations, model verification, and data pipeline health.</p>
         </div>
-        <span className="experience-badge">Professional · Advanced</span>
       </div>
+
       <nav className="detail-nav" aria-label="Detailed weather sections">
-        <a href="#overview" className={activeAnchor === "#overview" || !activeAnchor ? "is-active" : undefined} onClick={() => activateSection("#overview")}><Icon name="activity" size={14} />Current weather</a>
-        <a href="#live-source-analytics" className={activeAnchor === "#live-source-analytics" ? "is-active" : undefined} onClick={() => activateSection("#live-source-analytics")}><Icon name="layers" size={14} />Live analytics</a>
-        <a href="#weather-workspace" className={activeAnchor === "#weather-workspace" ? "is-active" : undefined} onClick={() => activateSection("#weather-workspace")}><Icon name="sliders" size={14} />Historical &amp; models</a>
-        <a href="#forecast-analysis" className={activeAnchor === "#forecast-analysis" ? "is-active" : undefined} onClick={() => activateSection("#forecast-analysis")}><Icon name="bar-chart" size={14} />Forecast accuracy</a>
-        <a href="#source-comparison" className={activeAnchor === "#source-comparison" ? "is-active" : undefined} onClick={() => activateSection("#source-comparison")}><Icon name="compass" size={14} />Station reports</a>
-        <a href="#source-performance" className={activeAnchor === "#source-performance" ? "is-active" : undefined} onClick={() => activateSection("#source-performance")}><Icon name="clock" size={14} />Source freshness</a>
-        <a href="#operations" className={activeAnchor === "#operations" ? "is-active" : undefined} onClick={() => activateSection("#operations")}><Icon name="database" size={14} />Data operations</a>
+        {NAV_ITEMS.map((item) => (
+          <a
+            key={item.id}
+            href={`#${item.id}`}
+            className={activeId === item.id ? "is-active" : undefined}
+            aria-current={activeId === item.id ? "location" : undefined}
+            onClick={(e) => navigateToSection(e, item.id)}
+          >
+            <Icon name={item.icon} size={14} />
+            <span>{item.label}</span>
+          </a>
+        ))}
       </nav>
+
       <div className="stack">
+        {/* Primary Weather Information */}
         <LiveCard
           id="overview"
           data={latest}
@@ -120,70 +163,33 @@ export default function DetailedWeather({ onStatusChange }: { onStatusChange?: (
           onRefresh={() => void loadLatest(true)}
         />
         <LiveComparisonAnalytics latestArchive={latest} />
+        <Suspense fallback={<Panel id="source-comparison" title="Station report comparison"><Skeleton height={220} label="Loading report comparison" /></Panel>}>
+          <ReportComparison active />
+        </Suspense>
+
+        {/* Historical and Predictive Information */}
         <WeatherWorkspace stations={stations} active />
-        <DeferredSection
-          id="forecast-analysis"
-          title="Forecast verification & performance"
-          description="Model predictions compared against airport observations and verification error scores."
-          minHeight={380}
-          forceActive={activeAnchor === "#forecast-analysis"}
-        >
-          <div className="analysis-grid" id="forecast-analysis">
-            <Suspense fallback={<Panel title="Forecast verification"><Skeleton height={320} label="Loading comparison data" /></Panel>}>
-              <CompareChart active />
-            </Suspense>
-            <Suspense fallback={<Panel title="Forecast performance"><Skeleton height={220} label="Loading performance data" /></Panel>}>
-              <Scoreboard active />
-            </Suspense>
-          </div>
-        </DeferredSection>
-        <DeferredSection
-          id="source-comparison"
-          title="Station report comparison"
-          description="Compare the latest Kathmandu airport temperature reports from Nepal’s DHM and NOAA Aviation Weather Center."
-          minHeight={340}
-          forceActive={activeAnchor === "#source-comparison"}
-        >
-          <Suspense fallback={<Panel title="Station report comparison"><Skeleton height={180} label="Loading report comparison" /></Panel>}>
-            <ReportComparison active />
+        <div className="analysis-grid" id="forecast-analysis">
+          <Suspense fallback={<Panel title="Forecast verification"><Skeleton height={320} label="Loading comparison data" /></Panel>}>
+            <CompareChart active />
           </Suspense>
-        </DeferredSection>
-        <DeferredSection
-          id="source-performance"
-          title="Source freshness & forecast verification"
-          description="Compare when station reports and model runs became available, then verify archived forecasts against nearby METAR observations."
-          minHeight={240}
-          forceActive={activeAnchor === "#source-performance"}
-        >
-          <Suspense fallback={<Panel title="Source freshness & forecast verification"><Skeleton height={280} label="Loading source performance" /></Panel>}>
-            <SourcePerformance active />
+          <Suspense fallback={<Panel title="Forecast performance"><Skeleton height={240} label="Loading performance data" /></Panel>}>
+            <Scoreboard active />
           </Suspense>
-        </DeferredSection>
-        <DeferredSection
-          id="operations"
-          title="Pipeline health"
-          description="Collection, freshness and verification coverage"
-          minHeight={440}
-          forceActive={activeAnchor === "#operations"}
-        >
-          <OpsTrigger onActivate={() => setOpsVisible(true)}>
-            <Suspense fallback={<Panel title="Pipeline health"><Skeleton height={180} label="Loading pipeline health" /></Panel>}>
-              <OpsPanel ops={ops} />
-            </Suspense>
-          </OpsTrigger>
-        </DeferredSection>
+        </div>
+
+        {/* Data Infrastructure & Diagnostics */}
+        <Suspense fallback={<Panel id="source-performance" title="Source timing & verification"><Skeleton height={260} label="Loading source analysis" /></Panel>}>
+          <SourcePerformance active />
+        </Suspense>
+        <Suspense fallback={<Panel id="operations" title="Pipeline health"><Skeleton height={220} label="Loading pipeline health" /></Panel>}>
+          <OpsPanel ops={ops} />
+        </Suspense>
       </div>
+
       <footer className="footer">
-        <p>Observations from <a href="https://aviationweather.gov/" target="_blank" rel="noreferrer">NOAA Aviation Weather Center</a>. Forecast data by <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a> (CC BY 4.0), from the underlying weather models.</p>
-        <p>One airport and a short collection period cannot support seasonal claims. Whole-degree temperature reports create an error floor of about 0.5°C.</p>
+        <p>Observations from <a href="https://aviationweather.gov/" target="_blank" rel="noreferrer">NOAA Aviation Weather Center</a> and <a href="https://dhm.gov.np/mfd/" target="_blank" rel="noreferrer">DHM Nepal</a>. Forecasts from <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a> (CC BY 4.0).</p>
       </footer>
     </div>
   );
-}
-
-function OpsTrigger({ onActivate, children }: { onActivate: () => void; children: React.ReactNode }) {
-  useEffect(() => {
-    onActivate();
-  }, [onActivate]);
-  return <>{children}</>;
 }

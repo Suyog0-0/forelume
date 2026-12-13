@@ -176,9 +176,12 @@ export default function ReportComparison({ active = true }: { active?: boolean }
             </div>
           </section>
 
-          <p className="comparison-method">
-            Both values are parsed from airport METAR reports. The gap describes how far the reports differ; it does not prove which source is wrong. The calculation is withheld when either report is missing, older than two hours, or more than {data.pair_window_minutes} minutes apart.
-          </p>
+          <details className="sw-more-details">
+            <summary>Pairing &amp; comparison method</summary>
+            <p className="comparison-method">
+              Both values are parsed from airport METAR reports. The gap measures report disagreement; it does not establish which source is wrong. Values are withheld if either report is missing, older than two hours, or more than {data.pair_window_minutes} minutes apart.
+            </p>
+          </details>
         </>
       )}
     </Panel>

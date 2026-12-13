@@ -32,6 +32,7 @@ export function useNepalWeather(active: boolean) {
   const [lastAttemptAt, setLastAttemptAt] = useState<string | null>(null);
   const weatherRef = useRef<NepalWeatherResponse | null>(weather);
   const reportRefreshLock = useRef(false);
+  const reportAttemptedRef = useRef(false);
   const activeRef = useRef(active);
   const weatherRequest = useRef(0);
   const reportRequest = useRef(0);
@@ -41,13 +42,14 @@ export function useNepalWeather(active: boolean) {
   weatherRef.current = weather;
 
   const fetchReport = useCallback(async (forceRefresh: boolean) => {
-    if (!activeRef.current || (forceRefresh && reportRefreshLock.current)) return;
+    if (!activeRef.current || reportRefreshLock.current) return;
+    reportAttemptedRef.current = true;
     reportAbortRef.current?.abort();
     const controller = new AbortController();
     reportAbortRef.current = controller;
     const requestId = ++reportRequest.current;
+    reportRefreshLock.current = true;
     if (forceRefresh) {
-      reportRefreshLock.current = true;
       setLastAttemptAt(new Date().toISOString());
     }
     setReportRefreshing(true);
@@ -59,6 +61,20 @@ export function useNepalWeather(active: boolean) {
     } catch (error) {
       if (isAbortError(error)) return;
       if (activeRef.current && requestId === reportRequest.current) {
+        setWeather((current) =>
+          current
+            ? {
+                ...current,
+                station_report: {
+                  ...current.station_report,
+                  status: "unavailable",
+                  error: current.station_report.observation
+                    ? "The latest check failed. The previous station report is still shown."
+                    : "The station report could not be checked.",
+                },
+              }
+            : current,
+        );
         if (weatherRef.current?.station_report.observation) {
           setReportRefreshError("The latest check failed. The previous station report is still shown.");
         } else {
@@ -66,7 +82,7 @@ export function useNepalWeather(active: boolean) {
         }
       }
     } finally {
-      if (forceRefresh) reportRefreshLock.current = false;
+      reportRefreshLock.current = false;
       if (activeRef.current && requestId === reportRequest.current) setReportRefreshing(false);
     }
   }, []);
@@ -98,27 +114,29 @@ export function useNepalWeather(active: boolean) {
 
   useEffect(() => {
     if (!active) return;
+    reportAttemptedRef.current = false;
     void reloadWeather(false);
     return () => {
       weatherRequest.current += 1;
       reportRequest.current += 1;
+      reportRefreshLock.current = false;
       weatherAbortRef.current?.abort();
       reportAbortRef.current?.abort();
     };
   }, [active, reloadWeather]);
 
-  // Load the secondary airport METAR report asynchronously after forecast is available (or immediately on expand).
+  // Fetch the 24h live station observation once per mount (after forecast loads or from cache) without looping on empty/failed results.
+  useEffect(() => {
+    if (!active || !weather || reportAttemptedRef.current) return;
+    if ((weather.station_report.history?.length ?? 0) > 0 && getCachedResponse("station-report")?.isFresh) return;
+    void fetchReport(false);
+  }, [active, weather, fetchReport]);
+
   const ensureStationReport = useCallback(() => {
     if (!weatherRef.current) return;
     if (weatherRef.current.station_report.observation && getCachedResponse("station-report")?.isFresh) return;
     void fetchReport(false);
   }, [fetchReport]);
-
-  useEffect(() => {
-    if (!active || !weather) return;
-    if ((weather.station_report.history?.length ?? 0) > 0 || reportRefreshing) return;
-    void fetchReport(false);
-  }, [active, weather, reportRefreshing, fetchReport]);
 
   const refreshStationReport = useCallback(() => fetchReport(true), [fetchReport]);
 

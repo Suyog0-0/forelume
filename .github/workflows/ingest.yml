@@ -8,10 +8,9 @@ on:
         default: metar
         type: choice
         options: [metar, forecast]
-  # Enable only if EventBridge or Lambda is unavailable.
-  # schedule:
-  #   - cron: "10,40 * * *"
-  #   - cron: "17 */3 * * *"
+  schedule:
+    - cron: "10,40 * * * *"
+    - cron: "17 */3 * * *"
 
 jobs:
   run:
@@ -32,4 +31,4 @@ jobs:
           if [ -z "$MODE" ]; then
             if [ "${{ github.event.schedule }}" = "17 */3 * * *" ]; then MODE=forecast; else MODE=metar; fi
           fi
-          node scripts/run-ingest.js "$MODE"
+          node --experimental-strip-types scripts/run-ingest.ts "$MODE"
