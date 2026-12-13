@@ -22,11 +22,13 @@ export default function SimpleWeatherChart({ data, metric, label, unit, hourLabe
       <div className="simple-chart-wrap">
         <ResponsiveContainer width="100%" height="100%">
           <ComposedChart data={data} margin={{ top: 8, right: 14, left: 0, bottom: 0 }}>
-            <CartesianGrid stroke="var(--chart-grid)" vertical={false} />
-            <XAxis dataKey="time" tickFormatter={hourLabel} minTickGap={40} tick={{ fill: "var(--chart-axis)", fontSize: 11 }} />
+            <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" vertical={false} />
+            <XAxis dataKey="time" tickFormatter={hourLabel} minTickGap={40} tickMargin={8} tickLine={false} axisLine={{ stroke: "var(--chart-grid)" }} tick={{ fill: "var(--chart-axis)", fontSize: 11 }} />
             <YAxis
-              width={45}
+              width={46}
               unit={unit}
+              tickLine={false}
+              axisLine={false}
               tick={{ fill: "var(--chart-axis)", fontSize: 11 }}
               domain={metric === "precipitation_probability" ? [0, 100] : metric === "temperature_2m" ? ["auto", "auto"] : [0, "auto"]}
             />

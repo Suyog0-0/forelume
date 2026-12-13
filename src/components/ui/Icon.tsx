@@ -1,11 +1,35 @@
 import type { SVGProps } from "react";
 
-export type IconName = "sun" | "cloud-sun" | "cloud" | "cloud-rain" | "cloud-lightning" | "cloud-snow" | "fog" | "wind" | "thermometer" | "droplet" | "eye" | "gauge" | "clock" | "refresh" | "alert" | "map-pin" | "database";
+export type IconName =
+  | "sun"
+  | "cloud-sun"
+  | "cloud"
+  | "cloud-rain"
+  | "cloud-lightning"
+  | "cloud-snow"
+  | "fog"
+  | "wind"
+  | "thermometer"
+  | "droplet"
+  | "eye"
+  | "gauge"
+  | "clock"
+  | "refresh"
+  | "alert"
+  | "map-pin"
+  | "database"
+  | "calendar"
+  | "compass"
+  | "activity"
+  | "bar-chart"
+  | "sliders"
+  | "layers"
+  | "chevron-right";
 
 type IconProps = SVGProps<SVGSVGElement> & { name: IconName; size?: number; label?: string };
 
 export default function Icon({ name, size = 18, label, ...props }: IconProps) {
-  const shared = { fill: "none", stroke: "currentColor", strokeWidth: 1.7, strokeLinecap: "round" as const, strokeLinejoin: "round" as const };
+  const shared = { fill: "none", stroke: "currentColor", strokeWidth: 1.75, strokeLinecap: "round" as const, strokeLinejoin: "round" as const };
   const cloud = <path d="M7.1 18.2h9.7a4.4 4.4 0 0 0 .2-8.8 6.5 6.5 0 0 0-12.2 1.8 3.6 3.6 0 0 0 2.3 7Z" />;
   let shape;
   switch (name) {
@@ -26,6 +50,13 @@ export default function Icon({ name, size = 18, label, ...props }: IconProps) {
     case "alert": shape = <><path d="M10.3 4.4 2.8 17.3A1.8 1.8 0 0 0 4.4 20h15.2a1.8 1.8 0 0 0 1.6-2.7L13.7 4.4a2 2 0 0 0-3.4 0Z" /><path d="M12 9v4m0 3h.01" /></>; break;
     case "map-pin": shape = <><path d="M19 10c0 5-7 11-7 11S5 15 5 10a7 7 0 1 1 14 0Z" /><circle cx="12" cy="10" r="2.2" /></>; break;
     case "database": shape = <><ellipse cx="12" cy="5" rx="8" ry="3" /><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" /></>; break;
+    case "calendar": shape = <><rect x="3" y="4" width="18" height="17" rx="2" /><path d="M16 2v4M8 2v4M3 10h18" /></>; break;
+    case "compass": shape = <><circle cx="12" cy="12" r="9" /><polygon points="15.5 8.5 13.5 13.5 8.5 15.5 10.5 10.5 15.5 8.5" /></>; break;
+    case "activity": shape = <path d="M3 12h4l2.5-6 4 12 2.5-6H21" />; break;
+    case "bar-chart": shape = <path d="M12 20V10M18 20V4M6 20v-4" />; break;
+    case "sliders": shape = <path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6" />; break;
+    case "layers": shape = <><polygon points="12 2 2 7 12 12 22 7 12 2" /><polyline points="2 12 12 17 22 12" /><polyline points="2 17 12 22 22 17" /></>; break;
+    case "chevron-right": shape = <path d="m9 18 6-6-6-6" />; break;
   }
   return <svg {...shared} {...props} width={size} height={size} viewBox="0 0 24 24" role={label ? "img" : undefined} aria-label={label} aria-hidden={label ? undefined : true}>{shape}</svg>;
 }

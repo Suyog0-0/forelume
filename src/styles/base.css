@@ -1,5 +1,5 @@
 *, *::before, *::after { box-sizing: border-box; }
-html { scroll-behavior: smooth; scroll-padding-top: calc(var(--topbar-height) + 16px); -webkit-text-size-adjust: 100%; }
+html { scroll-behavior: smooth; scroll-padding-top: calc(var(--topbar-height) + 18px); -webkit-text-size-adjust: 100%; }
 body {
   background: var(--bg);
   color: var(--text);
@@ -11,9 +11,10 @@ body {
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
+  transition: background-color 180ms var(--ease), color 180ms var(--ease);
 }
-h1, h2, h3 { font-family: var(--font-display); }
-h1, h2, h3, p, dl, dd, ul { margin: 0; }
+h1, h2, h3, h4 { font-family: var(--font-display); }
+h1, h2, h3, h4, p, dl, dd, ul { margin: 0; }
 ul { padding: 0; list-style: none; }
 button, input, select { font: inherit; color: inherit; }
 a { color: inherit; text-decoration: none; }

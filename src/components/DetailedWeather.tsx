@@ -4,6 +4,7 @@ import type { AnalysisStation, LatestResponse, OpsResponse } from "../contracts"
 import LiveCard from "./LiveCard";
 import WeatherWorkspace from "./WeatherWorkspace";
 import DeferredSection from "./ui/DeferredSection";
+import Icon from "./ui/Icon";
 import Panel from "./ui/Panel";
 import Skeleton from "./ui/Skeleton";
 
@@ -100,12 +101,12 @@ export default function DetailedWeather({ onStatusChange }: { onStatusChange?: (
         <span className="experience-badge">Professional · Advanced</span>
       </div>
       <nav className="detail-nav" aria-label="Detailed weather sections">
-        <a href="#overview" onClick={() => activateSection("#overview")}>Current weather</a>
-        <a href="#weather-workspace" onClick={() => activateSection("#weather-workspace")}>Comparison</a>
-        <a href="#forecast-analysis" onClick={() => activateSection("#forecast-analysis")}>Forecast accuracy</a>
-        <a href="#source-comparison" onClick={() => activateSection("#source-comparison")}>Station reports</a>
-        <a href="#source-performance" onClick={() => activateSection("#source-performance")}>Source freshness</a>
-        <a href="#operations" onClick={() => activateSection("#operations")}>Data operations</a>
+        <a href="#overview" className={activeAnchor === "#overview" || !activeAnchor ? "is-active" : undefined} onClick={() => activateSection("#overview")}><Icon name="activity" size={14} />Current weather</a>
+        <a href="#weather-workspace" className={activeAnchor === "#weather-workspace" ? "is-active" : undefined} onClick={() => activateSection("#weather-workspace")}><Icon name="sliders" size={14} />Comparison</a>
+        <a href="#forecast-analysis" className={activeAnchor === "#forecast-analysis" ? "is-active" : undefined} onClick={() => activateSection("#forecast-analysis")}><Icon name="bar-chart" size={14} />Forecast accuracy</a>
+        <a href="#source-comparison" className={activeAnchor === "#source-comparison" ? "is-active" : undefined} onClick={() => activateSection("#source-comparison")}><Icon name="compass" size={14} />Station reports</a>
+        <a href="#source-performance" className={activeAnchor === "#source-performance" ? "is-active" : undefined} onClick={() => activateSection("#source-performance")}><Icon name="clock" size={14} />Source freshness</a>
+        <a href="#operations" className={activeAnchor === "#operations" ? "is-active" : undefined} onClick={() => activateSection("#operations")}><Icon name="database" size={14} />Data operations</a>
       </nav>
       <div className="stack">
         <LiveCard

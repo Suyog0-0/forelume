@@ -82,9 +82,9 @@ export default function WeatherWorkspaceChart({
       <div className="chart-wrap">
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={chart} margin={{ left: 0, right: 8, top: 8, bottom: 0 }}>
-            <CartesianGrid stroke="var(--chart-grid)" vertical={false} />
-            <XAxis dataKey="t" tickFormatter={formatNpt} minTickGap={56} tick={{ fill: "var(--chart-axis)", fontSize: 12 }} />
-            <YAxis width={42} tick={{ fill: "var(--chart-axis)", fontSize: 12 }} unit={unit} domain={["auto", "auto"]} />
+            <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" vertical={false} />
+            <XAxis dataKey="t" tickFormatter={formatNpt} minTickGap={56} tickMargin={8} tickLine={false} axisLine={{ stroke: "var(--chart-grid)" }} tick={{ fill: "var(--chart-axis)", fontSize: 11 }} />
+            <YAxis width={46} tickMargin={4} tickLine={false} axisLine={false} tick={{ fill: "var(--chart-axis)", fontSize: 11 }} unit={unit} domain={["auto", "auto"]} />
             <Tooltip
               content={mode === "forecast" ? <ForecastTooltip unit={unit} /> : undefined}
               labelFormatter={(value) => `${formatNpt(String(value))} Nepal time`}
