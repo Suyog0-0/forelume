@@ -5,6 +5,9 @@ export type IconName =
   | "cloud-sun"
   | "cloud"
   | "cloud-rain"
+  | "cloud-drizzle"
+  | "cloud-showers"
+  | "cloud-rain-heavy"
   | "cloud-lightning"
   | "cloud-snow"
   | "fog"
@@ -40,7 +43,10 @@ export default function Icon({ name, size = 18, label, ...props }: IconProps) {
     case "sun": shape = <><circle cx="12" cy="12" r="4" /><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42" /></>; break;
     case "cloud-sun": shape = <><path d="M14 4.5a4.5 4.5 0 0 0-8.1 2.7M4.5 4.5l1 1m3-4v1.4M2.5 8h1.4" /><path d="M7.1 19h9.7a4.4 4.4 0 0 0 .2-8.8 6.5 6.5 0 0 0-12.2 1.8A3.6 3.6 0 0 0 7.1 19Z" /></>; break;
     case "cloud": shape = cloud; break;
-    case "cloud-rain": shape = <>{cloud}<path d="m8 20-1 2m6-2-1 2m6-2-1 2" /></>; break;
+    case "cloud-rain": shape = <>{cloud}<path d="M9 20.2v1.6M13 20v2M17 20.2v1.6" /></>; break;
+    case "cloud-drizzle": shape = <>{cloud}<path d="M8.5 20.5h.01M12 20.8h.01M15.5 20.5h.01" strokeWidth={2.4} /></>; break;
+    case "cloud-showers": shape = <><path d="M16.5 4.2a4 4 0 0 0-7.2 2.2M4.5 4.5l.9.9M7.2 2.2v1.2" /><path d="M7.1 17.5h9.7a4.4 4.4 0 0 0 .2-8.8 6.5 6.5 0 0 0-12.2 1.8A3.6 3.6 0 0 0 7.1 17.5Z" /><path d="m8.5 19.5-.8 2m4-2-.8 2m4-2-.8 2" /></>; break;
+    case "cloud-rain-heavy": shape = <>{cloud}<path d="m7.5 19.8-1 2.7m4.2-2.7-1 2.7m4.2-2.7-1 2.7m4.1-2.7-1 2.7" /></>; break;
     case "cloud-lightning": shape = <><path d="M7.1 15.5h9.7a4.4 4.4 0 0 0 .2-8.8 6.5 6.5 0 0 0-12.2 1.8 3.6 3.6 0 0 0 2.3 7Z" /><path d="m13 14-3 4h3l-2 4 5-6h-3l2-2" /></>; break;
     case "cloud-snow": shape = <>{cloud}<path d="M8 20v3m-1.3-2.25 2.6 1.5m0-1.5-2.6 1.5m7.3-2.25v3m-1.3-2.25 2.6 1.5m0-1.5-2.6 1.5" /></>; break;
     case "fog": shape = <><path d="M7.1 15h9.7a4.4 4.4 0 0 0 .2-8.8 6.5 6.5 0 0 0-12.2 1.8A3.6 3.6 0 0 0 7.1 15Z" /><path d="M3 18h14m-10 3h14" /></>; break;

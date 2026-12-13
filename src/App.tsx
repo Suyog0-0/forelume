@@ -16,10 +16,7 @@ const loadDetailedWeather = () => import("./components/DetailedWeather");
 const SimpleWeather = lazy(loadSimpleWeather);
 const DetailedWeather = lazy(loadDetailedWeather);
 
-const DETAILED_SECTION_HASHES = new Set([
-  "",
-  "#",
-  "#top",
+const DETAILED_HASHES = new Set([
   "#detailed",
   "#overview",
   "#live-source-analytics",
@@ -31,25 +28,25 @@ const DETAILED_SECTION_HASHES = new Set([
 ]);
 
 function experienceFromHash(hash: string): "simple" | "detailed" {
-  return hash === "#simple" ? "simple" : "detailed";
+  return DETAILED_HASHES.has(hash) ? "detailed" : "simple";
 }
 
 // Kick off the active route's chunk and primary API request immediately in parallel.
 if (typeof window !== "undefined") {
-  if (experienceFromHash(window.location.hash) === "simple") {
-    void loadSimpleWeather();
-    void getNepalWeather({ includeReport: false }).catch(() => undefined);
-    void getStationReport(false).catch(() => undefined);
-  } else {
+  if (experienceFromHash(window.location.hash) === "detailed") {
     void loadDetailedWeather();
     void getLatest("VNKT").catch(() => undefined);
     void getStations().catch(() => undefined);
+  } else {
+    void loadSimpleWeather();
+    void getNepalWeather({ includeReport: false }).catch(() => undefined);
+    void getStationReport(false).catch(() => undefined);
   }
 }
 
 export default function App() {
   const [experience, setExperience] = useState<"simple" | "detailed">(() =>
-    typeof window !== "undefined" ? experienceFromHash(window.location.hash) : "detailed",
+    typeof window !== "undefined" ? experienceFromHash(window.location.hash) : "simple",
   );
   const [detailedError, setDetailedError] = useState("");
   const [simpleApiStatus, setSimpleApiStatus] = useState<WeatherApiStatus>("checking");
@@ -83,9 +80,9 @@ export default function App() {
       const hash = window.location.hash;
       const next = experienceFromHash(hash);
       setExperience(next);
-      if (hash === "#simple" || hash === "#detailed" || hash === "" || hash === "#top") {
+      if (hash === "#simple" || hash === "#detailed" || hash === "" || hash === "#" || hash === "#top") {
         scrollToPageTop();
-      } else if (DETAILED_SECTION_HASHES.has(hash)) {
+      } else if (DETAILED_HASHES.has(hash)) {
         const target = document.getElementById(hash.slice(1));
         if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
       }
@@ -94,7 +91,7 @@ export default function App() {
     return () => window.removeEventListener("hashchange", syncExperience);
   }, [scrollToPageTop]);
 
-  const selectExperience = (target: "detailed" | "simple") => {
+  const selectExperience = (target: "simple" | "detailed") => {
     setExperience(target);
     scrollToPageTop();
   };
@@ -106,9 +103,9 @@ export default function App() {
         <div className="topbar-inner">
           <a
             className="brand"
-            href="#detailed"
-            onClick={() => selectExperience("detailed")}
-            aria-label="Forelume home — Detailed Weather"
+            href="#simple"
+            onClick={() => selectExperience("simple")}
+            aria-label="Forelume home — Simple Weather"
           >
             <span className="brand-mark" aria-hidden="true">F</span>
             <span className="brand-wordmark">Forelume</span>
@@ -116,20 +113,20 @@ export default function App() {
 
           <nav className="topnav" aria-label="Weather experiences">
             <a
-              href="#detailed"
-              onClick={() => selectExperience("detailed")}
-              aria-current={experience === "detailed" ? "page" : undefined}
-            >
-              <Icon name="bar-chart" size={14} />
-              <span>Detailed Weather</span>
-            </a>
-            <a
               href="#simple"
               onClick={() => selectExperience("simple")}
               aria-current={experience === "simple" ? "page" : undefined}
             >
               <Icon name="sun" size={14} />
               <span>Simple Weather</span>
+            </a>
+            <a
+              href="#detailed"
+              onClick={() => selectExperience("detailed")}
+              aria-current={experience === "detailed" ? "page" : undefined}
+            >
+              <Icon name="bar-chart" size={14} />
+              <span>Detailed Weather</span>
             </a>
           </nav>
 

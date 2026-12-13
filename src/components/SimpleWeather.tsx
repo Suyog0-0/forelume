@@ -104,9 +104,13 @@ function HeroWeather({ weather, loading, todayIndex }: { weather: NepalWeatherRe
           <div className="sw-temp-row">
             <strong className="sw-temp">{latest === null ? "—" : Math.round(latest)}<span>°C</span></strong>
             <div className="sw-condition-badge">
-              <Icon className="sw-hero-icon" name={condition.icon} size={42} label={condition.label} />
+              <span className="wx-icon-badge" data-wx-tone={condition.tone}>
+                <Icon className="sw-hero-icon" name={condition.icon} size={30} label={condition.label} />
+              </span>
               <div>
-                <p className="sw-condition-label">{condition.label}</p>
+                <p className="sw-condition-label">
+                  <span className="wx-chip" data-wx-tone={condition.tone}>{condition.label}</span>
+                </p>
                 <p className="sw-summary">{summary}</p>
               </div>
             </div>
@@ -275,7 +279,9 @@ export default function SimpleWeather({ active = false, onStatusChange }: { acti
                     <li className="sw-day-row" key={date}>
                       <time className="sw-day-date" dateTime={date}>{dayLabel(date, displayIndex)}</time>
                       <span className="sw-day-cond">
-                        <Icon className="day-icon" name={condition.icon} size={20} label={condition.label} />
+                        <span className="wx-mini-badge" data-wx-tone={condition.tone}>
+                          <Icon className="day-icon" name={condition.icon} size={16} label={condition.label} />
+                        </span>
                         <span>{condition.label}</span>
                       </span>
                       <span className="sw-day-rain">

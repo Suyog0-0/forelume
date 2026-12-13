@@ -2,6 +2,8 @@ import type { CSSProperties, ReactNode } from "react";
 import type { ForecastPoint, LatestResponse, Observation } from "../contracts";
 import { classifyReportFreshness } from "../simpleComparison";
 import { flightCategoryName, modelName, stationName } from "../displayNames";
+import { weatherConditionFromText } from "../weather";
+import Icon from "./ui/Icon";
 import Panel from "./ui/Panel";
 import Notice from "./ui/Notice";
 import RefreshControl from "./ui/RefreshControl";
@@ -208,7 +210,17 @@ export default function LiveCard({
           {observation.flight_category && (
             <Reading label="Flight category">{flightCategoryName(observation.flight_category)}</Reading>
           )}
-          {observation.weather_text && <Reading label="Reported conditions">{observation.weather_text}</Reading>}
+          {observation.weather_text && (() => {
+            const visual = weatherConditionFromText(observation.weather_text);
+            return (
+              <Reading label="Reported conditions">
+                <span className="wx-chip" data-wx-tone={visual.tone}>
+                  <Icon name={visual.icon} size={13} />
+                  {observation.weather_text}
+                </span>
+              </Reading>
+            );
+          })()}
         </dl>
       </div>
 
