@@ -12,11 +12,11 @@ export default function StatusBadge({
   const id = useId();
 
   const toneStyles = {
-    ok: "background: var(--ok-soft); color: var(--ok-text);",
-    warn: "background: var(--warn-soft); color: var(--warn-text);",
-    danger: "background: var(--danger-soft); color: var(--danger-text);",
-    accent: "background: var(--accent-soft); color: var(--accent-text);",
-    neutral: "background: var(--surface-3); color: var(--text-2);",
+    ok: { background: "var(--ok-soft)", color: "var(--ok-text)" },
+    warn: { background: "var(--warn-soft)", color: "var(--warn-text)" },
+    danger: { background: "var(--danger-soft)", color: "var(--danger-text)" },
+    accent: { background: "var(--accent-soft)", color: "var(--accent-text)" },
+    neutral: { background: "var(--surface-3)", color: "var(--text-2)" },
   };
 
   const style = toneStyles[tone] || toneStyles.ok;
