@@ -167,7 +167,7 @@ export default function ReportComparison({ active = true }: { active?: boolean }
               </thead>
               <tbody>
                 <ReportRow
-                  source={<a href="https://dhm.gov.np/mfd/" target="_blank" rel="noreferrer">Nepal · DHM</a>}
+                  source={<a href="https://dhm.gov.np/mfd/" target="_blank" rel="noopener noreferrer">Nepal · DHM</a>}
                   station={data.dhm.station}
                   value={data.dhm.value_c}
                   time={data.dhm.report_time}
@@ -175,7 +175,7 @@ export default function ReportComparison({ active = true }: { active?: boolean }
                   status={data.dhm.status}
                 />
                 <ReportRow
-                  source={<a href="https://aviationweather.gov/" target="_blank" rel="noreferrer">NOAA Aviation Weather Center</a>}
+                  source={<a href="https://aviationweather.gov/" target="_blank" rel="noopener noreferrer">NOAA Aviation Weather Center</a>}
                   station={data.awc.station}
                   value={data.awc.value_c}
                   time={data.awc.report_time}

@@ -5,12 +5,30 @@ on:
     - cron: "23 * * * *"
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: health-check
+  cancel-in-progress: true
+
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Is the data fresh?
+        env:
+          SITE_URL: ${{ secrets.SITE_URL }}
         run: |
-          out=$(curl -fsS "${{ secrets.SITE_URL }}/api/health")
+          if [ -z "${SITE_URL:-}" ]; then
+            echo "::error::Missing required repository secret SITE_URL (deployed Forelume base URL, e.g. https://forelume.vercel.app). Add it in Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+          case "$SITE_URL" in
+            https://*) ;;
+            *) echo "::error::SITE_URL must start with https://"; exit 1 ;;
+          esac
+          out=$(curl -fsS --max-time 15 "${SITE_URL%/}/api/health")
           echo "$out"
           echo "$out" | grep -q '"status":"fresh"'

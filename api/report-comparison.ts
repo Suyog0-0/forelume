@@ -2,11 +2,22 @@ import { cached } from "../lib/cache.ts";
 import { fetchDhmAirportTemperature, type DhmTemperatureObservation } from "../lib/sources/dhm.ts";
 import { fetchMetar } from "../lib/sources/awc.ts";
 import { getLatestAirportTemperature } from "../lib/queries.ts";
-import type { ApiHandler } from "./http";
+import { logApiFailure } from "../lib/diagnostics.ts";
+import { guardApiRequest, isTruthyQueryFlag } from "../lib/security.ts";
+import type { ApiHandler } from "./http.ts";
 
 const MAX_AGE_MINUTES = 120;
 const PAIR_WINDOW_MINUTES = 60;
 const minutesSince = (timestamp: string): number => Math.max(0, Math.round((Date.now() - new Date(timestamp).getTime()) / 60_000));
+
+function parseFiniteTemp(raw: unknown): number | null {
+  if (typeof raw === "number") return Number.isFinite(raw) ? raw : null;
+  if (typeof raw === "string" && raw.trim() !== "") {
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
+}
 
 async function fetchLiveAwcTemperature(): Promise<{ value_c: number; report_time: string } | null> {
   const result = await fetchMetar("VNKT", 2, { timeoutMs: 6_000, maxAttempts: 1 });
@@ -14,10 +25,10 @@ async function fetchLiveAwcTemperature(): Promise<{ value_c: number; report_time
 
   const reports = result.payload.flatMap((report) => {
     if (report.icaoId !== "VNKT" || typeof report.reportTime !== "string" || typeof report.rawOb !== "string") return [];
-    if (!/^(?:METAR|SPECI)\s+VNKT\s/.test(report.rawOb.trim())) return [];
+    if (!/^(?:(?:METAR|SPECI)\s+(?:COR\s+)?)?VNKT\s/.test(report.rawOb.trim())) return [];
     const reportTime = new Date(report.reportTime);
-    const value = typeof report.temp === "number" ? report.temp : typeof report.temp === "string" ? Number(report.temp) : NaN;
-    if (Number.isNaN(reportTime.getTime()) || !Number.isFinite(value) || value < -90 || value > 60) return [];
+    const value = parseFiniteTemp(report.temp);
+    if (Number.isNaN(reportTime.getTime()) || value === null || value < -90 || value > 60) return [];
     return [{ value_c: value, report_time: reportTime.toISOString() }];
   });
 
@@ -79,36 +90,46 @@ function buildComparisonResponse(snapshot: RawComparisonSnapshot) {
 }
 
 const handler: ApiHandler = async (request, response) => {
-  const forceRefresh = Boolean(request.query.fresh);
-  const { value: snapshot } = await cached<RawComparisonSnapshot>(
-    "report-comparison:VNKT",
-    async () => {
-      const [dhmResult, liveAwcResult, storedAwcResult] = await Promise.allSettled([
-        fetchDhmAirportTemperature(),
-        fetchLiveAwcTemperature(),
-        getLatestAirportTemperature("VNKT"),
-      ]);
+  if (await guardApiRequest(request, response, { rateLimit: { bucket: "report-comparison", limit: 30, windowMs: 60_000 } })) {
+    return response;
+  }
+  const startedAt = Date.now();
+  const forceRefresh = isTruthyQueryFlag(request.query.fresh);
+  try {
+    const { value: snapshot } = await cached<RawComparisonSnapshot>(
+      "report-comparison:VNKT",
+      async () => {
+        const [dhmResult, liveAwcResult, storedAwcResult] = await Promise.allSettled([
+          fetchDhmAirportTemperature(),
+          fetchLiveAwcTemperature(),
+          getLatestAirportTemperature("VNKT"),
+        ]);
 
-      if (dhmResult.status === "rejected") console.error("DHM report comparison source failed", dhmResult.reason);
-      if (liveAwcResult.status === "rejected") console.error("AWC live report comparison source failed", liveAwcResult.reason);
-      if (storedAwcResult.status === "rejected") console.error("AWC stored report comparison query failed", storedAwcResult.reason);
+        if (dhmResult.status === "rejected") logApiFailure("report-comparison-dhm", dhmResult.reason, startedAt, { station: "VNKT" });
+        if (liveAwcResult.status === "rejected") logApiFailure("report-comparison-awc-live", liveAwcResult.reason, startedAt, { station: "VNKT" });
+        if (storedAwcResult.status === "rejected") logApiFailure("report-comparison-awc-db", storedAwcResult.reason, startedAt, { station: "VNKT" });
 
-      const dhmObservation = dhmResult.status === "fulfilled" ? dhmResult.value : null;
-      const liveAwcObservation = liveAwcResult.status === "fulfilled" ? liveAwcResult.value : null;
-      const storedAwcObservation = storedAwcResult.status === "fulfilled" ? storedAwcResult.value : null;
-      return {
-        dhmObservation,
-        dhmFailed: dhmResult.status === "rejected",
-        awcObservation: liveAwcObservation ?? storedAwcObservation,
-        awcUnavailable: liveAwcResult.status === "rejected" && storedAwcResult.status === "rejected",
-        checkedAt: new Date().toISOString(),
-      };
-    },
-    { freshMs: 120_000, staleMs: 600_000, forceRefresh, allowStaleOnError: true },
-  );
+        const dhmObservation = dhmResult.status === "fulfilled" ? dhmResult.value : null;
+        const liveAwcObservation = liveAwcResult.status === "fulfilled" ? liveAwcResult.value : null;
+        const storedAwcObservation = storedAwcResult.status === "fulfilled" ? storedAwcResult.value : null;
+        return {
+          dhmObservation,
+          dhmFailed: dhmResult.status === "rejected",
+          awcObservation: liveAwcObservation ?? storedAwcObservation,
+          awcUnavailable: liveAwcResult.status === "rejected" && storedAwcResult.status === "rejected",
+          checkedAt: new Date().toISOString(),
+        };
+      },
+      { freshMs: 120_000, staleMs: 600_000, forceRefresh, refreshCooldownMs: 15_000, allowStaleOnError: true },
+    );
 
-  response.setHeader("Cache-Control", forceRefresh ? "no-store" : "public, max-age=60, s-maxage=300, stale-while-revalidate=600");
-  return response.status(200).json(buildComparisonResponse(snapshot));
+    response.setHeader("Cache-Control", forceRefresh ? "no-store" : "public, max-age=60, s-maxage=300, stale-while-revalidate=600");
+    return response.status(200).json(buildComparisonResponse(snapshot));
+  } catch (error) {
+    logApiFailure("report-comparison", error, startedAt, { station: "VNKT" });
+    response.setHeader("Cache-Control", "no-store");
+    return response.status(503).json({ error: "Report comparison is temporarily unavailable" });
+  }
 };
 
 export default handler;

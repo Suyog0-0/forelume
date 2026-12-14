@@ -12,7 +12,8 @@ function loadPersistedReport(): StationReportResponse | null {
     const raw = window.localStorage.getItem(LAST_REPORT_STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as StationReportResponse;
-    if (!parsed || !parsed.observation || typeof parsed.observation.report_time !== "string") return null;
+    if (!parsed || !parsed.observation || typeof parsed.observation.report_time !== "string" || Number.isNaN(Date.parse(parsed.observation.report_time))) return null;
+    if (parsed.observation.temp_c !== null && (typeof parsed.observation.temp_c !== "number" || !Number.isFinite(parsed.observation.temp_c))) return null;
     return parsed;
   } catch {
     return null;

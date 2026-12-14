@@ -1,7 +1,8 @@
 import { runMetar, runForecast } from "../lib/pipeline.ts";
-import { getPool } from "../lib/db.ts";
+import { closePool } from "../lib/db.ts";
 
-const mode = process.argv[2] || "metar";
+const rawMode = process.argv[2]?.trim();
+const mode = rawMode || "metar";
 const hours = Number(process.argv[3] || 3);
 if (mode !== "metar" && mode !== "forecast") throw new Error("Usage: npm run ingest -- [metar [hours]|forecast]");
 if (mode === "metar" && (!Number.isInteger(hours) || hours < 1 || hours > 168)) throw new Error("METAR hours must be an integer from 1 to 168");
@@ -10,5 +11,5 @@ try {
   console.log(summary);
   if (summary.status === "failed") process.exitCode = 1;
 } finally {
-  await getPool("writer").end();
+  await closePool("writer");
 }

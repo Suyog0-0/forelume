@@ -1,14 +1,18 @@
 import { logApiFailure } from "../lib/diagnostics.ts";
 import { getCanonicalStationSnapshot, normalizeLiveMetar } from "../lib/station-live.ts";
-import type { ApiHandler } from "./http";
+import { guardApiRequest, isTruthyQueryFlag } from "../lib/security.ts";
+import type { ApiHandler } from "./http.ts";
 
 export { normalizeLiveMetar };
 
 const STATION_ICAO = "VNKT";
 
 const handler: ApiHandler = async (request, response) => {
+  if (await guardApiRequest(request, response, { rateLimit: { bucket: "station-report", limit: 60, windowMs: 60_000 } })) {
+    return response;
+  }
   const started = Date.now();
-  const forceRefresh = Boolean(request.query.refresh);
+  const forceRefresh = isTruthyQueryFlag(request.query.refresh);
   const attemptedAt = new Date().toISOString();
   try {
     const { snapshot, age_minutes, cacheState, recoveredFromRuntime } = await getCanonicalStationSnapshot(STATION_ICAO, { forceRefresh });

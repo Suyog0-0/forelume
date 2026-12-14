@@ -1,5 +1,7 @@
 const DHM_AVIATION_SOCKET_URL = "wss://hydrology.gov.np/gss/socket.io/?EIO=4&transport=websocket";
 const DHM_SOCKET_TIMEOUT_MS = 5_000;
+const MAX_DHM_MESSAGE_CHARS = 512 * 1024;
+const MAX_DHM_PING_CHARS = 64;
 
 export interface DhmTemperatureObservation {
   station: string;
@@ -73,6 +75,10 @@ export async function fetchDhmAirportTemperature(): Promise<DhmTemperatureObserv
     socket.addEventListener("message", (event: MessageEvent<string>) => {
       if (typeof event.data !== "string") return;
       const packet = event.data;
+      if (packet.length > MAX_DHM_MESSAGE_CHARS) {
+        finish(new Error("DHM live aviation feed message exceeded size limit"));
+        return;
+      }
 
       if (packet.startsWith("0")) {
         try {
@@ -86,7 +92,8 @@ export async function fetchDhmAirportTemperature(): Promise<DhmTemperatureObserv
       }
 
       if (packet.startsWith("2")) {
-        socket.send(`3${packet.slice(1)}`);
+        const pongPayload = packet.slice(1, 1 + MAX_DHM_PING_CHARS);
+        socket.send(`3${pongPayload}`);
         return;
       }
 

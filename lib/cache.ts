@@ -9,6 +9,7 @@ export interface CacheOptions {
   freshMs: number;
   staleMs?: number;
   forceRefresh?: boolean;
+  refreshCooldownMs?: number;
   allowStaleOnError?: boolean;
 }
 
@@ -50,9 +51,11 @@ export async function cached<T>(key: string, loader: () => Promise<T>, options: 
   const now = Date.now();
   const staleMs = options.staleMs ?? options.freshMs;
   const existing = store.get(key) as CacheEntry<T> | undefined;
+  const cooldownMs = options.refreshCooldownMs ?? 0;
+  const withinRefreshCooldown = Boolean(existing && cooldownMs > 0 && now - existing.storedAt < cooldownMs);
 
-  if (!options.forceRefresh && existing) {
-    if (now < existing.freshUntil) {
+  if ((!options.forceRefresh || withinRefreshCooldown) && existing) {
+    if (now < existing.freshUntil || withinRefreshCooldown) {
       return { value: existing.value, cacheState: "hit" };
     }
     if (now < existing.staleUntil) {

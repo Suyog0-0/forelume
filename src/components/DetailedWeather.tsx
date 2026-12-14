@@ -25,7 +25,8 @@ function loadPersistedLatest(): LatestResponse | null {
     const raw = window.localStorage.getItem(LAST_LATEST_STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as LatestResponse;
-    if (!parsed?.observation || typeof parsed.observation.report_time !== "string") return null;
+    if (!parsed?.observation || typeof parsed.observation.report_time !== "string" || Number.isNaN(Date.parse(parsed.observation.report_time))) return null;
+    if (parsed.observation.temp_c !== null && (typeof parsed.observation.temp_c !== "number" || !Number.isFinite(parsed.observation.temp_c))) return null;
     return parsed;
   } catch {
     return null;
@@ -437,7 +438,7 @@ export default function DetailedWeather({ onStatusChange }: { onStatusChange?: (
       </div>
 
       <footer className="footer">
-        <p>Observations from <a href="https://aviationweather.gov/" target="_blank" rel="noreferrer">NOAA Aviation Weather Center</a> and <a href="https://dhm.gov.np/mfd/" target="_blank" rel="noreferrer">DHM Nepal</a>. Forecasts from <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a> (CC BY 4.0).</p>
+        <p>Observations from <a href="https://aviationweather.gov/" target="_blank" rel="noopener noreferrer">NOAA Aviation Weather Center</a> and <a href="https://dhm.gov.np/mfd/" target="_blank" rel="noopener noreferrer">DHM Nepal</a>. Forecasts from <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a> (CC BY 4.0).</p>
       </footer>
     </div>
   );

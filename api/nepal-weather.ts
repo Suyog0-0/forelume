@@ -1,9 +1,10 @@
 import { stations as configuredStations } from "../config/index.ts";
-import type { ApiHandler } from "./http";
+import type { ApiHandler } from "./http.ts";
 import { cached } from "../lib/cache.ts";
 import { fetchNepalWeather } from "../lib/sources/nepal-weather.ts";
 import { logApiFailure } from "../lib/diagnostics.ts";
 import { getCanonicalStationSnapshot } from "../lib/station-live.ts";
+import { guardApiRequest, isTruthyQueryFlag, singleQueryString } from "../lib/security.ts";
 
 const STATION_ICAO = "VNKT";
 const stationConfig = configuredStations.find((station) => station.icao === STATION_ICAO);
@@ -12,9 +13,17 @@ if (!stationConfig) throw new Error(`Missing configured weather station ${STATIO
 const stationLocation = { icao: stationConfig.icao, name: stationConfig.name, lat: stationConfig.lat, lon: stationConfig.lon, elev_m: stationConfig.elev_m };
 
 const handler: ApiHandler = async (request, response) => {
+  if (await guardApiRequest(request, response, { rateLimit: { bucket: "nepal-weather", limit: 60, windowMs: 60_000 } })) {
+    return response;
+  }
   const started = Date.now();
-  const includeReport = request.query.include_report !== "0" && request.query.include_report !== "false";
-  const forceRefresh = Boolean(request.query.fresh);
+  const includeParam = singleQueryString(request.query.include_report);
+  if (!includeParam.valid || (includeParam.value !== undefined && !["0", "1", "true", "false"].includes(includeParam.value.toLowerCase()))) {
+    response.setHeader("Cache-Control", "no-store");
+    return response.status(400).json({ error: "Invalid include_report parameter" });
+  }
+  const includeReport = includeParam.value !== "0" && includeParam.value?.toLowerCase() !== "false";
+  const forceRefresh = isTruthyQueryFlag(request.query.fresh);
   const attemptedAt = new Date().toISOString();
 
   const forecastPromise = cached(
@@ -23,7 +32,7 @@ const handler: ApiHandler = async (request, response) => {
       const forecast = await fetchNepalWeather(stationConfig.lat, stationConfig.lon);
       return { forecast, retrievedAt: new Date().toISOString() };
     },
-    { freshMs: 120_000, staleMs: 900_000, forceRefresh, allowStaleOnError: true },
+    { freshMs: 120_000, staleMs: 900_000, forceRefresh, refreshCooldownMs: 15_000, allowStaleOnError: true },
   );
 
   const stationCheck = includeReport

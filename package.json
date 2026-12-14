@@ -21,6 +21,7 @@
     "check": "node --experimental-strip-types scripts/check-sources.ts",
     "test": "node --experimental-strip-types --test",
     "typecheck": "tsc --noEmit",
+    "security:check": "node --experimental-strip-types scripts/security-check.ts",
     "build:lambda": "esbuild lambda/ingest.ts --bundle --platform=node --target=node20 --format=cjs --external:@aws-sdk/* --external:pg-native --outfile=dist-lambda/index.js",
     "memory:create": "node --experimental-strip-types scripts/memory/create-memory.ts",
     "memory:list": "node --experimental-strip-types scripts/memory/list-memory.ts",

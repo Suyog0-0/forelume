@@ -179,7 +179,7 @@ function parseForecastFile(wrapper: ForecastWrapper): { rows: ForecastRow[]; pro
   return { rows, problems };
 }
 
-function checkObservation(row: ObservationRow, now: number, problems: Problem[]): ObservationRow | null {
+export function checkObservation(row: ObservationRow, now: number, problems: Problem[]): ObservationRow | null {
   if (new Date(row.report_time).getTime() > now + FUTURE_TOLERANCE_MS) {
     problems.push({ rule: "future_timestamp", detail: row.report_time });
     return null;
@@ -197,9 +197,24 @@ function checkObservation(row: ObservationRow, now: number, problems: Problem[])
     problems.push({ rule: "dewpoint_above_temp", detail: `${row.report_time} dew ${out.dewpoint_c} temp ${out.temp_c}` });
     out.dewpoint_c = null;
   }
+  if (out.wind_dir_deg !== null && (out.wind_dir_deg < 0 || out.wind_dir_deg > 360)) {
+    problems.push({ rule: "wind_dir_out_of_range", detail: `${row.report_time} ${out.wind_dir_deg}` });
+    out.wind_dir_deg = null;
+  }
   if (out.wind_speed_kt !== null && (out.wind_speed_kt < 0 || out.wind_speed_kt > 200)) {
     problems.push({ rule: "wind_out_of_range", detail: `${row.report_time} ${out.wind_speed_kt}` });
     out.wind_speed_kt = null;
+  }
+  if (out.visibility_m !== null && out.visibility_m < 0) {
+    problems.push({ rule: "visibility_out_of_range", detail: `${row.report_time} ${out.visibility_m}` });
+    out.visibility_m = null;
+  } else if (out.visibility_m !== null && out.visibility_m > 10_000) {
+    out.visibility_m = 10_000;
+    out.visibility_capped = true;
+  }
+  if (out.pressure_hpa !== null && (out.pressure_hpa < 850 || out.pressure_hpa > 1100)) {
+    problems.push({ rule: "pressure_out_of_range", detail: `${row.report_time} ${out.pressure_hpa}` });
+    out.pressure_hpa = null;
   }
   return out;
 }
@@ -364,7 +379,7 @@ export async function processWrapper(input: unknown, rawRef: string | null): Pro
     );
     await client.query("COMMIT");
   } catch (error: unknown) {
-    await client.query("ROLLBACK");
+    await client.query("ROLLBACK").catch(() => undefined);
     throw error;
   } finally {
     client.release();

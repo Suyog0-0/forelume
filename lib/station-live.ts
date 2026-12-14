@@ -138,32 +138,36 @@ export async function getCanonicalStationSnapshot(
   icao = "VNKT",
   { forceRefresh = false }: { forceRefresh?: boolean } = {},
 ): Promise<{ snapshot: StationSnapshot; age_minutes: number | null; cacheState: "hit" | "stale" | "miss"; recoveredFromRuntime: boolean }> {
+  const cleanIcao = icao.trim().toUpperCase();
+  if (!/^[A-Z]{4}$/.test(cleanIcao)) {
+    throw new Error("Invalid station ICAO code");
+  }
   const started = Date.now();
-  const cfg = configuredStations.find((s) => s.icao === icao);
+  const cfg = configuredStations.find((s) => s.icao === cleanIcao);
   const fallbackStation = cfg
     ? { icao: cfg.icao, name: cfg.name, lat: cfg.lat, lon: cfg.lon, elev_m: cfg.elev_m }
-    : { icao, name: icao, lat: 0, lon: 0, elev_m: 0 };
+    : { icao: cleanIcao, name: cleanIcao, lat: 0, lon: 0, elev_m: 0 };
 
   try {
     const { value: snapshot, cacheState } = await cached<StationSnapshot>(
-      `canonical-station:${icao}:24h`,
+      `canonical-station:${cleanIcao}:24h`,
       async () => {
         const [liveResult, dbResult, dbHistoryResult] = await Promise.allSettled([
-          fetchMetar(icao, 24, { timeoutMs: 4_500, maxAttempts: 2 }),
-          queryDbLatest(icao),
-          queryDbHistory(icao, 24),
+          fetchMetar(cleanIcao, 24, { timeoutMs: 4_500, maxAttempts: 2 }),
+          queryDbLatest(cleanIcao),
+          queryDbHistory(cleanIcao, 24),
         ]);
 
         let liveObsList: Observation[] = [];
         if (liveResult.status === "fulfilled" && liveResult.value.ok) {
           const deduped = new Map<string, Observation>();
           for (const item of liveResult.value.payload) {
-            const parsed = normalizeLiveMetar(item, icao);
+            const parsed = normalizeLiveMetar(item, cleanIcao);
             if (parsed) deduped.set(parsed.report_time, parsed);
           }
           liveObsList = [...deduped.values()].sort((a, b) => a.report_time.localeCompare(b.report_time));
           if (!liveObsList.length) {
-            logApiFailure("station-report-awc-empty", new Error(`AWC returned 0 parseable ${icao} reports`), started, { station: icao });
+            logApiFailure("station-report-awc-empty", new Error(`AWC returned 0 parseable ${cleanIcao} reports`), started, { station: cleanIcao });
           }
         } else {
           const err =
@@ -172,7 +176,7 @@ export async function getCanonicalStationSnapshot(
               : !liveResult.value.ok
                 ? new Error(`AWC request failed (${liveResult.value.status}): ${liveResult.value.error}`)
                 : new Error(`AWC returned unexpected payload (${liveResult.value.status})`);
-          logApiFailure("station-report-awc", err, started, { station: icao });
+          logApiFailure("station-report-awc", err, started, { station: cleanIcao });
         }
 
         const liveLatest = liveObsList.at(-1) ?? null;
@@ -218,9 +222,9 @@ export async function getCanonicalStationSnapshot(
           return next;
         }
 
-        throw new Error(`Both live AWC feed and database archive failed to yield a ${icao} observation`);
+        throw new Error(`Both live AWC feed and database archive failed to yield a ${cleanIcao} observation`);
       },
-      { freshMs: 45_000, staleMs: 1_800_000, forceRefresh, allowStaleOnError: true },
+      { freshMs: 45_000, staleMs: 1_800_000, forceRefresh, refreshCooldownMs: 15_000, allowStaleOnError: true },
     );
 
     return {
@@ -230,7 +234,7 @@ export async function getCanonicalStationSnapshot(
       recoveredFromRuntime: false,
     };
   } catch (error) {
-    if (lastValidSnapshot?.observation && lastValidSnapshot.station.icao === icao) {
+    if (lastValidSnapshot?.observation && lastValidSnapshot.station.icao === cleanIcao) {
       return {
         snapshot: lastValidSnapshot,
         age_minutes: minutesSince(lastValidSnapshot.observation.report_time),

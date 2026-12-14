@@ -8,29 +8,38 @@ import { median, positiveMinutesBetween, temperatureMetrics, updateIntervals } f
 
 const COLUMNS: Record<Variable, string> = { temp: "temp_c", dew: "dewpoint_c", wind: "wind_speed_kt" };
 const STATION_CACHE_OPTIONS = { freshMs: 3_600_000, staleMs: 86_400_000, allowStaleOnError: true };
+const VALID_MODES = new Set(["history", "forecast", "locations"]);
+
+function columnFor(variable: Variable): string {
+  if (!Object.hasOwn(COLUMNS, variable)) throw new Error("Invalid weather variable");
+  return COLUMNS[variable];
+}
 
 export async function getWeatherAnalysis(input: { mode: "history" | "forecast" | "locations"; variable: Variable; icaos: string[]; from: string; to: string; lead: number }) {
-  const column = COLUMNS[input.variable];
+  if (!VALID_MODES.has(input.mode)) throw new Error("Invalid analysis mode");
+  const column = columnFor(input.variable);
+  const icaos = [...new Set(input.icaos.map((code) => code.trim().toUpperCase()).filter((code) => /^[A-Z]{4}$/.test(code)))].slice(0, 5);
+  const lead = Number.isInteger(input.lead) ? Math.min(72, Math.max(1, input.lead)) : 6;
   const start = new Date(input.from); const end = new Date(input.to);
-  if (input.icaos.length === 0 || Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end <= start || end.getTime() - start.getTime() > 366 * 86400000) return { mode: input.mode, variable: input.variable, stations: [], series: [], message: "Choose a valid period of up to one year." };
+  if (icaos.length === 0 || Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end <= start || end.getTime() - start.getTime() > 366 * 86400000) return { mode: input.mode, variable: input.variable, stations: [], series: [], message: "Choose a valid period of up to one year." };
   const startIso = start.toISOString();
   const endIso = end.toISOString();
-  const cacheKey = `analysis:${input.mode}:${input.variable}:${input.lead}:${input.icaos.join(",")}:${startIso}:${endIso}`;
+  const cacheKey = `analysis:${input.mode}:${input.variable}:${lead}:${icaos.join(",")}:${startIso}:${endIso}`;
   const { value } = await cached(cacheKey, async () => {
     const pool = getPool("reader");
-    const stationsPromise = pool.query<Station & QueryResultRow>("SELECT station_id, icao, name, lat, lon, elev_m FROM station WHERE icao = ANY($1::text[]) ORDER BY array_position($1::text[], icao)", [input.icaos]);
+    const stationsPromise = pool.query<Station & QueryResultRow>("SELECT station_id, icao, name, lat, lon, elev_m FROM station WHERE icao = ANY($1::text[]) ORDER BY array_position($1::text[], icao)", [icaos]);
     if (input.mode === "forecast") {
       const [stations, result] = await Promise.all([
         stationsPromise,
-        pool.query(`SELECT DISTINCT ON (s.icao, m.code, f.valid_utc) s.icao, s.name, m.code AS model_code, m.label AS model_label, f.as_of_utc AS issued_at, f.valid_utc AS t, f.lead_hours, f.${column} AS forecast, o.actual, o.actual_t FROM forecast f JOIN station s ON s.station_id=f.station_id JOIN model m ON m.model_id=f.model_id LEFT JOIN LATERAL (SELECT obs.report_time AS actual_t, obs.${column} AS actual FROM observation obs WHERE obs.station_id=f.station_id AND obs.${column} IS NOT NULL AND obs.report_time BETWEEN f.valid_utc - interval '30 minutes' AND f.valid_utc + interval '30 minutes' ORDER BY abs(extract(epoch FROM (obs.report_time - f.valid_utc))), obs.report_time DESC LIMIT 1) o ON true WHERE s.icao=ANY($1::text[]) AND f.valid_utc >= $2 AND f.valid_utc <= $3 AND f.lead_hours BETWEEN $4::int - 1 AND $4::int + 1 ORDER BY s.icao, m.code, f.valid_utc, abs(f.lead_hours - $4::int), f.as_of_utc DESC`, [input.icaos, startIso, endIso, input.lead]),
+        pool.query(`SELECT DISTINCT ON (s.icao, m.code, f.valid_utc) s.icao, s.name, m.code AS model_code, m.label AS model_label, f.as_of_utc AS issued_at, f.valid_utc AS t, f.lead_hours, f.${column} AS forecast, o.actual, o.actual_t FROM forecast f JOIN station s ON s.station_id=f.station_id JOIN model m ON m.model_id=f.model_id LEFT JOIN LATERAL (SELECT obs.report_time AS actual_t, obs.${column} AS actual FROM observation obs WHERE obs.station_id=f.station_id AND obs.${column} IS NOT NULL AND obs.report_time BETWEEN f.valid_utc - interval '30 minutes' AND f.valid_utc + interval '30 minutes' ORDER BY abs(extract(epoch FROM (obs.report_time - f.valid_utc))), obs.report_time DESC LIMIT 1) o ON true WHERE s.icao=ANY($1::text[]) AND f.valid_utc >= $2 AND f.valid_utc <= $3 AND f.lead_hours BETWEEN $4::int - 1 AND $4::int + 1 ORDER BY s.icao, m.code, f.valid_utc, abs(f.lead_hours - $4::int), f.as_of_utc DESC`, [icaos, startIso, endIso, lead]),
       ]);
       const rows = new Map<string, Record<string, unknown>>();
       for (const row of result.rows as Array<Record<string, unknown>>) { const key = `${row.icao}:${row.model_code}:${new Date(row.t as string).toISOString()}`; if (!rows.has(key)) rows.set(key, row); }
       return { mode: input.mode, variable: input.variable, stations: stations.rows, series: [...rows.values()], message: "Forecast snapshots use the selected lead (±1 hour). A station report is paired only when it is within 30 minutes of the forecast valid time; unpaired values remain separate." };
     }
     const seriesPromise = input.mode === "history"
-      ? pool.query(`SELECT s.icao, s.name, o.report_time AS t, o.${column} AS value, 'Selected period' AS series FROM observation o JOIN station s ON s.station_id=o.station_id WHERE s.icao=ANY($1::text[]) AND o.report_time >= $2 AND o.report_time <= $3 UNION ALL SELECT s.icao, s.name, o.report_time + interval '1 year' AS t, o.${column} AS value, 'Previous year' AS series FROM observation o JOIN station s ON s.station_id=o.station_id WHERE s.icao=ANY($1::text[]) AND o.report_time >= $2::timestamptz - interval '1 year' AND o.report_time <= $3::timestamptz - interval '1 year' ORDER BY t`, [input.icaos, startIso, endIso])
-      : pool.query(`SELECT s.icao, s.name, o.report_time AS t, o.${column} AS value, s.icao AS series FROM observation o JOIN station s ON s.station_id=o.station_id WHERE s.icao=ANY($1::text[]) AND o.report_time >= $2 AND o.report_time <= $3 ORDER BY s.icao, o.report_time`, [input.icaos, startIso, endIso]);
+      ? pool.query(`SELECT s.icao, s.name, o.report_time AS t, o.${column} AS value, 'Selected period' AS series FROM observation o JOIN station s ON s.station_id=o.station_id WHERE s.icao=ANY($1::text[]) AND o.report_time >= $2 AND o.report_time <= $3 UNION ALL SELECT s.icao, s.name, o.report_time + interval '1 year' AS t, o.${column} AS value, 'Previous year' AS series FROM observation o JOIN station s ON s.station_id=o.station_id WHERE s.icao=ANY($1::text[]) AND o.report_time >= $2::timestamptz - interval '1 year' AND o.report_time <= $3::timestamptz - interval '1 year' ORDER BY t`, [icaos, startIso, endIso])
+      : pool.query(`SELECT s.icao, s.name, o.report_time AS t, o.${column} AS value, s.icao AS series FROM observation o JOIN station s ON s.station_id=o.station_id WHERE s.icao=ANY($1::text[]) AND o.report_time >= $2 AND o.report_time <= $3 ORDER BY s.icao, o.report_time`, [icaos, startIso, endIso]);
     const [stations, result] = await Promise.all([stationsPromise, seriesPromise]);
     return { mode: input.mode, variable: input.variable, stations: stations.rows, series: result.rows, message: input.mode === "history" ? "Observed METAR records for the selected period are overlaid with the same dates one year earlier. Coverage depends on retained station records; this is not a climate archive." : "Location comparison includes only stations with observations stored in Forelume." };
   }, { freshMs: 60_000, staleMs: 300_000, allowStaleOnError: true });
@@ -40,31 +49,35 @@ export async function getWeatherAnalysis(input: { mode: "history" | "forecast" |
 const minutesSince = (timestamp: Date | string): number => Math.max(0, Math.round((Date.now() - new Date(timestamp).getTime()) / 60_000));
 
 export async function findStation(icao: string): Promise<Station | null> {
-  const { value } = await cached(`station:${icao}`, async () => {
-    const result = await getPool("reader").query<Station & QueryResultRow>("SELECT station_id, icao, name, lat, lon, elev_m FROM station WHERE icao = $1", [icao]);
+  const cleanIcao = icao.trim().toUpperCase();
+  if (!/^[A-Z]{4}$/.test(cleanIcao)) return null;
+  const { value } = await cached(`station:${cleanIcao}`, async () => {
+    const result = await getPool("reader").query<Station & QueryResultRow>("SELECT station_id, icao, name, lat, lon, elev_m FROM station WHERE icao = $1", [cleanIcao]);
     return result.rows[0] ?? null;
   }, STATION_CACHE_OPTIONS);
   return value;
 }
 
 export async function getLatest(icao: string, { forceRefresh = false }: { forceRefresh?: boolean } = {}): Promise<LatestResponse | null> {
+  const cleanIcao = icao.trim().toUpperCase();
+  if (!/^[A-Z]{4}$/.test(cleanIcao)) return null;
+  const station = await findStation(cleanIcao).catch(() =>
+    cleanIcao === "VNKT"
+      ? { station_id: 1, icao: "VNKT", name: "Kathmandu/Tribhuvan Intl", lat: 27.6981, lon: 85.3592, elev_m: 1338 }
+      : null,
+  );
+  if (!station) return null;
   const pool = getPool("reader");
-  const [station, canonicalResult, forecasts] = await Promise.all([
-    findStation(icao).catch(() =>
-      icao === "VNKT"
-        ? { station_id: 1, icao: "VNKT", name: "Kathmandu/Tribhuvan Intl", lat: 27.6981, lon: 85.3592, elev_m: 1338 }
-        : null,
-    ),
-    getCanonicalStationSnapshot(icao, { forceRefresh }).catch(() => null),
+  const [canonicalResult, forecasts] = await Promise.all([
+    getCanonicalStationSnapshot(cleanIcao, { forceRefresh }).catch(() => null),
     pool.query<ForecastPoint & QueryResultRow>(
       `SELECT DISTINCT ON (m.code, f.valid_utc) m.code, m.label, f.valid_utc, f.temp_c, f.as_of_utc
        FROM forecast f JOIN station s ON s.station_id = f.station_id JOIN model m ON m.model_id = f.model_id
        WHERE s.icao = $1 AND f.valid_utc > now() AND f.valid_utc <= now() + interval '6 hours'
        ORDER BY m.code, f.valid_utc, f.as_of_utc DESC`,
-      [icao],
+      [cleanIcao],
     ).catch(() => ({ rows: [] as Array<ForecastPoint & QueryResultRow> })),
   ]);
-  if (!station) return null;
   const observation = canonicalResult?.snapshot.observation ?? null;
   return {
     station,
@@ -138,13 +151,15 @@ export async function getLatestAirportTemperature(icao: string): Promise<{ value
 interface PointRow extends QueryResultRow { t: Date | string; value: number | null }
 interface ModelPointRow extends PointRow { code: string; label: string }
 export async function getCompare(icao: string, variable: Variable, lead: number, hours: number): Promise<CompareResponse | null> {
-  const { value } = await cached(`compare:${icao}:${variable}:${lead}:${hours}`, async () => {
-    const column = COLUMNS[variable];
+  const column = columnFor(variable);
+  const cleanIcao = icao.trim().toUpperCase();
+  if (!/^[A-Z]{4}$/.test(cleanIcao)) return null;
+  const { value } = await cached(`compare:${cleanIcao}:${variable}:${lead}:${hours}`, async () => {
     const pool = getPool("reader");
     const [station, observed, forecasts] = await Promise.all([
-      findStation(icao),
-      pool.query<PointRow>(`SELECT o.report_time AS t, o.${column} AS value FROM observation o JOIN station s ON s.station_id = o.station_id WHERE s.icao = $1 AND o.report_time >= now() - make_interval(hours => $2::int) AND o.report_time <= now() ORDER BY o.report_time`, [icao, hours]),
-      pool.query<ModelPointRow>(`SELECT DISTINCT ON (m.code, f.valid_utc) m.code, m.label, f.valid_utc AS t, f.${column} AS value FROM forecast f JOIN station s ON s.station_id = f.station_id JOIN model m ON m.model_id = f.model_id WHERE s.icao = $1 AND f.valid_utc >= now() - make_interval(hours => $2::int) AND f.valid_utc <= now() AND f.lead_hours BETWEEN $3::int - 2 AND $3::int + 2 ORDER BY m.code, f.valid_utc, abs(f.lead_hours - $3::int), f.as_of_utc DESC`, [icao, hours, lead]),
+      findStation(cleanIcao),
+      pool.query<PointRow>(`SELECT o.report_time AS t, o.${column} AS value FROM observation o JOIN station s ON s.station_id = o.station_id WHERE s.icao = $1 AND o.report_time >= now() - make_interval(hours => $2::int) AND o.report_time <= now() ORDER BY o.report_time`, [cleanIcao, hours]),
+      pool.query<ModelPointRow>(`SELECT DISTINCT ON (m.code, f.valid_utc) m.code, m.label, f.valid_utc AS t, f.${column} AS value FROM forecast f JOIN station s ON s.station_id = f.station_id JOIN model m ON m.model_id = f.model_id WHERE s.icao = $1 AND f.valid_utc >= now() - make_interval(hours => $2::int) AND f.valid_utc <= now() AND f.lead_hours BETWEEN $3::int - 2 AND $3::int + 2 ORDER BY m.code, f.valid_utc, abs(f.lead_hours - $3::int), f.as_of_utc DESC`, [cleanIcao, hours, lead]),
     ]);
     if (!station) return null;
     const byModel = new Map<string, ForecastSeries>();
@@ -155,6 +170,7 @@ export async function getCompare(icao: string, variable: Variable, lead: number,
 }
 
 export async function getScoreboard(variable: Variable): Promise<{ variable: Variable; rows: ScoreRow[] }> {
+  columnFor(variable);
   const { value } = await cached(`scoreboard:${variable}`, async () => {
     const result = await getPool("reader").query<ScoreRow & QueryResultRow>(`SELECT model_code, model_label, lead_bucket, ${variable}_n AS n, ${variable}_mae AS mae, ${variable}_bias AS bias, ${variable}_mae_persistence AS mae_persistence FROM v_scoreboard ORDER BY lead_bucket, model_code`);
     return { variable, rows: result.rows };
@@ -386,8 +402,7 @@ export async function getHealth(): Promise<HealthResponse> {
     const age = result.rows[0]?.t ? minutesSince(result.rows[0].t) : null;
     return { api: { status: "available", latency_ms: Date.now() - startedAt }, database: { status: "connected", latency_ms: Date.now() - startedAt }, status: age !== null && age <= 120 ? "fresh" : "stale", obs_age_minutes: age };
   } catch (error) {
-    const value = error as { code?: string; cause?: { code?: string } };
     logApiFailure("health-database-probe", error, startedAt);
-    return { api: { status: "available", latency_ms: Date.now() - startedAt }, database: { status: "unavailable", latency_ms: Date.now() - startedAt, code: value.code ?? value.cause?.code ?? null }, status: "unavailable", obs_age_minutes: null };
+    return { api: { status: "available", latency_ms: Date.now() - startedAt }, database: { status: "unavailable", latency_ms: Date.now() - startedAt }, status: "unavailable", obs_age_minutes: null };
   }
 }
