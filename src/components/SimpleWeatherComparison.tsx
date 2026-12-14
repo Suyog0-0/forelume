@@ -6,7 +6,7 @@ import { formatTempPrecise } from "../weatherTruth";
 import { formatNpt, formatNptDetailed } from "../time";
 import { weatherCondition } from "../weather";
 import AgreementMetric from "./ui/AgreementMetric";
-import { MetricIcon } from "./icons/AppIcon";
+import { MetricIcon, StatusIcon } from "./icons/AppIcon";
 import WeatherIcon from "./icons/WeatherIcon";
 import Notice from "./ui/Notice";
 import Panel from "./ui/Panel";
@@ -49,8 +49,9 @@ function ComparisonTooltip({ active, payload, nowMs }: { active?: boolean; paylo
   const point = payload[0]?.payload;
   if (!point) return null;
   const obsAge = point.observed_iso ? Math.max(0, Math.round((nowMs - Date.parse(point.observed_iso)) / 60_000)) : null;
-  const hasBoth = point.observed_c !== null && point.forecast_c !== null;
-  const diff = hasBoth ? Number((point.forecast_c - point.observed_c).toFixed(1)) : null;
+  const observed = point.observed_c;
+  const forecast = point.forecast_c;
+  const diff = observed !== null && forecast !== null ? Number((forecast - observed).toFixed(1)) : null;
 
   return (
     <div className="chart-tooltip sw-comp-tooltip">

@@ -2,11 +2,13 @@ import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from "react
 import { getCachedResponse, getLatest, getNepalWeather, getOps, getScoreboard, getStations, getStationReport, isAbortError } from "../api";
 import type { AnalysisStation, LatestResponse, NepalWeatherResponse, OpsResponse, ScoreboardResponse, StationReportResponse } from "../contracts";
 import { modelName } from "../displayNames";
+import { useTheme } from "../theme";
 import { buildSimpleComparison, formatRelativeMinutes } from "../simpleComparison";
 import { formatTempWhole, pickNewestObservation } from "../weatherTruth";
 import LiveCard from "./LiveCard";
 import LiveComparisonAnalytics from "./LiveComparisonAnalytics";
 import WeatherWorkspace from "./WeatherWorkspace";
+import ThemeToggle from "./ThemeToggle";
 import { NavigationIcon, type AppIconName } from "./icons/AppIcon";
 import Panel from "./ui/Panel";
 import Skeleton from "./ui/Skeleton";
@@ -92,6 +94,7 @@ function SectionChapter({
 }
 
 export default function DetailedWeather({ onStatusChange }: { onStatusChange?: (status: DetailedStatus) => void }) {
+  const [theme, toggleTheme] = useTheme();
   const [latest, setLatest] = useState<LatestResponse | null>(
     () => getCachedResponse<LatestResponse>("latest:VNKT")?.data ?? loadPersistedLatest(),
   );
@@ -297,6 +300,9 @@ export default function DetailedWeather({ onStatusChange }: { onStatusChange?: (
     }
   };
 
+  const apiStatus = error ? "unavailable" : "connected";
+  const apiStatusLabel = error ? "Station API issue" : "Station API live";
+
   return (
     <div id="detailed">
       {error && <div className="banner" role="alert">{error}</div>}
@@ -309,7 +315,7 @@ export default function DetailedWeather({ onStatusChange }: { onStatusChange?: (
         <div className="page-actions">
           <ThemeToggle theme={theme} onToggle={toggleTheme} />
           <span
-            className={`connection${apiStatus === "unavailable" || apiStatus === "degraded" ? " is-down" : ""}`}
+            className={`connection${apiStatus === "unavailable" ? " is-down" : ""}`}
             role="status"
             title={apiStatusLabel}
           >

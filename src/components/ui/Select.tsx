@@ -1,7 +1,7 @@
 import type { SelectHTMLAttributes } from "react";
 import { MetricIcon } from "../icons/AppIcon";
 
-export interface SelectProps extends Omit<SelectHTMLAttributes<HTMLSelectElement>, "className"> {
+export interface SelectProps extends SelectHTMLAttributes<HTMLSelectElement> {
   label: string;
 }
 
