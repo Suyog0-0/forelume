@@ -1,0 +1,55 @@
+# Forelume agent instructions
+
+These instructions apply to any AI coding agent working in this repository. `CLAUDE.md` (root) is the entry point; this file defines binding behaviour. If instructions conflict, precedence is: this file > `CLAUDE.md` > `.ai/rules.md` > generic advice.
+
+## Identity and authority
+
+- Forelume is a forecast-verification study for VNKT (Kathmandu Tribhuvan International Airport), not a forecasting service. Scope: one airport, three upstream models, a short collection period. Never make seasonal or regional claims from the data.
+- `architecture.md` (root) and `steps.md` are the architecture and roadmap authorities. Do not introduce a competing architecture without documenting the reason and updating them.
+
+## Session protocol
+
+1. Run `git status --short` first. Preserve all pre-existing uncommitted work; never overwrite or discard it.
+2. Load only the context needed for the task via `npm run context:load -- <task>` (see CLAUDE.md for the task map). Do not re-read the entire repository each session.
+3. Work on a roadmap step only when its required local access or credentials actually exist.
+4. At session end: run the relevant checks, distinguish passes/failures/blocked, and create one accurate memory record (`npm run memory:create` → complete → `npm run memory:validate` → `npm run context:index`).
+
+## Coding rules (binding)
+
+- Strict TypeScript ES modules. Node.js >= 22.6 for native type stripping and the DHM WebSocket. Vercel API handlers must remain compatible with Vercel's TypeScript discovery — no separate API build step.
+- No `any`, `@ts-ignore`, `@ts-expect-error`, or non-null assertions to suppress genuine errors. Handle nullable weather values explicitly; missing measurements are never zero.
+- Keep core ingest logic in `lib/`; `lambda/` and `scripts/` wrappers stay thin.
+- Database: use `getPool("writer" | "reader" | "admin")` for its boundary; whitelist SQL identifiers; always bind values; clamp request parameters before queries.
+- Preserve raw-first semantics: when `RAW_STORE` is enabled, save the raw wrapper before parsing; replay must remain safe to repeat.
+- Preserve point-in-time forecast semantics: `valid_utc > as_of_utc`; never score with later information.
+- Never fabricate weather observations, forecast values, timestamps, model accuracy, or deployment results. Report only what was actually run and observed.
+- Security: validate external input, parameterize SQL, keep secrets in git-ignored env files or provider secret stores. Never print secret values in logs, scripts, or documentation.
+- Add focused database-free tests for reusable logic when practical. Do not delete or weaken tests to make them pass.
+
+## Dependencies and commands
+
+- Do not add dependencies without a clear, stated reason; prefer existing ones.
+- `npm run dev` starts Vite and the API together — never also run `npm run api` concurrently.
+- Local launch commands load `.env` then `.env.neon` (the latter overrides matching keys). Do not copy environment values into tracked files.
+- Run `npm run typecheck`, `npm test`, and `npm run build` after application changes (smallest relevant subset is fine; report actual results).
+
+## Documentation maintenance
+
+- Durable architecture changes: update the matching `.ai/architecture/*.md` in the same change, plus `docs/decisions.md` for decisions worth preserving.
+- Update `.ai/ai-context.md` "Verified implementation state" only with confirmed, dated facts; stale entries must be corrected or removed when discovered.
+- Run `npm run context:validate` after editing context documents.
+- `.ai/memory/` records are immutable once completed; create new records rather than editing old ones. All memory timestamps are UTC.
+
+## Git safety
+
+- Never commit or push without explicit user authorization in the current task.
+- Only stage files belonging to the current task; review `git status` after staging.
+- Never force-push, rewrite history, or delete untracked files you did not create.
+- Commit messages: concise imperative subject, factual body. No AI co-author trailers unless the repository owner's standing instructions require them.
+- If a push fails, report the exact error instead of attempting risky workarounds.
+
+## Token efficiency
+
+- Use `npm run context:load -- <task>` instead of re-reading directories.
+- Prefer targeted search (`rg`, `grep`) over dumping large files.
+- Do not restate architecture back to the user; reference the relevant `.ai/architecture/*.md` path instead.

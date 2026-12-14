@@ -2,15 +2,16 @@
 
 FORELUME ("Forecasts, illuminated by reality") verifies weather-model forecasts against observed VNKT METAR reports. This file is the tool-independent starting point for any AI assistant or contributor.
 
+> Claude Code agents: start with [CLAUDE.md](CLAUDE.md). Binding agent behaviour is in [.ai-instructions](.ai-instructions).
+
 ## Read before changing code
 
 1. Read [architecture.md](architecture.md) and [steps.md](steps.md): they are the architectural and roadmap authorities.
 2. Read [`.ai/ai-context.md`](.ai/ai-context.md) for verified current state and conventions.
-3. Read [`.ai/spec.md`](.ai/spec.md) for the concise functional and technical specification.
-4. Read [`.ai/instructions/development.md`](.ai/instructions/development.md) and the newest timestamped files in [`.ai/memory/`](.ai/memory/).
-5. Inspect `git status --short`, then the affected code and tests. Do not overwrite uncommitted work.
+3. Load only the context your task needs: `npm run context:load -- frontend|api|database|pipeline|weather|testing|deployment|full`, or read the matching file in [`.ai/architecture/`](.ai/architecture/), [`.ai/domain/`](.ai/domain/), [`.ai/rules.md`](.ai/rules.md), [`.ai/troubleshooting.md`](.ai/troubleshooting.md).
+4. Inspect `git status --short`, then the affected code and tests. Do not overwrite uncommitted work.
 
-The older root-level `ai-context.md` and `spec.md` remain compatibility summaries; the canonical AI-maintained copies are now under `.ai/`.
+The root-level `ai-context.md` and `spec.md` are legacy compatibility copies superseded by `.ai/ai-context.md` and [`.ai/spec.md`](.ai/spec.md); do not rely on them.
 
 ## Context and memory system
 

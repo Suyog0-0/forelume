@@ -1,40 +1,39 @@
-# FORELUME Current Context
+# Forelume current context
 
-## Product and architecture
+## Product
 
-FORELUME evaluates configured numerical weather-model forecasts against observed weather at Kathmandu's Tribhuvan International Airport (VNKT). It is a forecast-verification study, not a forecasting service.
+Forelume evaluates configured numerical weather-model forecasts against observed weather at Kathmandu's Tribhuvan International Airport (VNKT). A forecast-verification study, not a forecasting service. Scope: one airport, three upstream models, short collection period — no seasonal or regional claims.
 
-The detailed architectural authority is [../architecture.md](../architecture.md); the status-aware build roadmap is [../steps.md](../steps.md). Do not introduce a competing architecture without documenting the reason and updating those documents.
+Authorities: [../architecture.md](../architecture.md) (architecture), [../steps.md](../steps.md) (roadmap), [../docs/implementation-progress.md](../docs/implementation-progress.md) (verified progress table). Do not introduce competing architecture without updating those documents.
 
-The implemented design is a raw-first TypeScript ingestion core used by a Lambda wrapper and local scripts; PostgreSQL stores point-in-time forecast snapshots, observations, runs, and data-quality issues. React/Vite supplies the dashboard and Vercel-compatible API handlers serve read-only queries. Storage and schedules are UTC; the UI renders `Asia/Kathmandu` time.
+## Knowledge base
 
-## Verified implementation state — 2026-12-06
+- Architecture: [architecture/frontend.md](architecture/frontend.md) (React/Vite app), [architecture/backend.md](architecture/backend.md) (API, pipeline, DB, deployment).
+- Domain rules: [domain/weather.md](domain/weather.md).
+- Binding rules: [rules.md](rules.md). Pitfalls: [troubleshooting.md](troubleshooting.md). Decision index: [decisions.md](decisions.md).
+- Task loading: `npm run context:load -- frontend|api|database|pipeline|weather|testing|deployment|full`.
 
-- The full application, API, data-access, ingestion, scripts, configuration, and test source tree has been migrated to strict TypeScript and committed on `main`. `tsconfig.json` includes tests, disables JavaScript, and omits an explicit Node type-library pin so Vercel's isolated function transpiler builds handlers.
-- `npm run typecheck` and `npm test` pass (10 tests). `npm run build` and `npm run build:lambda` pass; Vite retains a non-fatal large-client-chunk warning. `npm audit` reports zero vulnerabilities after updating esbuild to 0.28.2.
-- The last verified Vercel Production deployment was commit `3fc21c0` and was READY. The preceding build fix removed the `TS2688` diagnostics. The public `forelume.vercel.app` page and five API routes were verified then. The current DHM/NOAA comparison and table changes are local and have not been deployed.
-- Neon queries pass for latest, compare, scoreboard, ops, and health. The database sample is stale (about 25 hours old) and contains no scored pairs, so the scoreboard is correctly empty.
-- The `/api/report-comparison` route reads Kathmandu Airport's `METAR_CODED` report from DHM's public MFD aviation WebSocket feed and fetches the current VNKT METAR from NOAA AWC, falling back to the latest stored database report if the live AWC request fails. It calculates signed and absolute gaps only when both reports are no older than two hours and timestamps are within 60 minutes. Both measurements are airport METAR reports; the difference does not determine which source is wrong. The responsive report table shows source, station/product, temperature, Kathmandu-local report time, freshness, and an explicit unavailable/not-aligned result.
-- On 6 Dec 2026, the DHM source adapter returned live Kathmandu Airport temperatures from the MFD aviation report. The stored NOAA report was stale, so the route now fetches the live AWC report before using stored data. The latest local endpoint verification returned both sources current (DHM 13 °C, AWC 14 °C), reports 30 minutes apart, and a signed gap of −1.0 °C (absolute gap 1.0 °C). Strict typecheck, production build, all six local API routes, and `git diff --check` passed; browser automation was unavailable.
-- The local `.env` database URL points to `127.0.0.1:5433`, where PostgreSQL is not running. `npm run dev` and `npm run api` load `.env` followed by `.env.neon` when present; the latter overrides matching file values, while shell environment variables take precedence over both. The supplied Neon URL is therefore used locally by default. Remove or rename `.env.neon` to use the local database instead.
-- `npm run dev` starts Vite and the API together. Do not run `npm run api` at the same time; it is for starting the API by itself.
-- During protected deployment verification, `vercel curl` created one project “Protection Bypass for Automation” secret. Deployment protection remains enabled; remove that generated bypass in Vercel Project Settings → Deployment Protection. No secret value was written to the repository or printed.
-- A git-ignored `.env.neon` now exists locally with the supplied Neon direct and pooled connection configuration. It includes the aliases consumed by the application (`DATABASE_URL`, `DATABASE_URL_DIRECT`, and `DATABASE_URL_READONLY`) plus `RAW_STORE=db` and the AWC endpoint. Credentials are intentionally not recorded in this context or any tracked file.
-- Neon migrations and seed are verified against the configured database: both schema migrations applied and 1 station plus 3 models were seeded. Initial ingestion is also verified: 336 METAR records and 216 forecast records were inserted. AWS, monitoring, and proof/recovery drills remain unverified until their account-specific operations are run. The local Neon file is not a deployment result.
+## Verified implementation state — 2026-12-15
 
-See [../docs/implementation-progress.md](../docs/implementation-progress.md) for the roadmap table. It must be updated only with observed results.
+- Strict TypeScript throughout (src, api, lib, scripts, tests). `npm run typecheck` passes with 0 errors; `npm test` passes (47 database-free tests); `npm run build` and `npm run build:lambda` pass; `npm run security:check` passes (72 files). Vite retains a non-fatal large-client-chunk warning (Recharts).
+- Full UI/UX redesign of both pages landed: design-token system (`src/styles/tokens.css`, `src/styles/ui.css`), shared comparison design between Simple and Detailed pages, consistent source colors (orange `--obs-color` = airport observation, blue `--fc-color` = Open-Meteo forecast).
+- React production error #62 (string passed to `style` prop) root-caused to a shared component and fixed; `StatusBadge` now passes `CSSProperties` objects. See [troubleshooting.md](troubleshooting.md).
+- The `/api/report-comparison` route reads DHM's live MFD `METAR_CODED` report and fetches live NOAA AWC VNKT METAR (stored DB report as fallback), computing signed/absolute gaps only when both reports are ≤2 h old and ≤60 min apart.
+- Neon migrations 001–003 and seed verified (1 station, 3 models); initial ingestion inserted 336 METAR and 216 forecast records. Sample staleness and empty scoreboard are data-availability facts, not defects.
+- Local run behaviour: `npm run dev` starts Vite and the API together (do not also run `npm run api`); env loading is `.env` then `.env.neon` (overrides matching keys), then shell env.
+- Not yet verified (require account access): AWS Lambda/EventBridge/S3 collection, CloudWatch alarms, proof/recovery drills, current-commit Vercel deployment.
 
 ## Code conventions
 
-- Strict TypeScript ES modules; retain thin wrappers in `lambda/` and `scripts/`, with shared ingest logic in `lib/`.
-- Node.js 22.6 or later is required by the native TypeScript scripts and the global WebSocket used for DHM's live aviation feed; Vercel's project runtime must meet this minimum.
-- Use the database pool for its boundary: writer for ingestion, reader for the API, admin for migration/recovery tooling.
-- Whitelist SQL identifiers and bind values. Keep request parameters clamped before queries.
-- Save raw source wrappers before parsing whenever `RAW_STORE` is enabled; raw replay must remain safe to repeat.
-- Add focused database-free tests for reusable logic when practical. Do not claim a provider or cloud verification that was not run.
+- Strict TypeScript ES modules; thin wrappers in `lambda/` and `scripts/`, shared logic in `lib/`.
+- Node.js ≥ 22.6 (native type stripping + DHM WebSocket). Vercel runtime must meet this minimum.
+- Database pools by boundary: writer = ingestion, reader = API, admin = migration/recovery.
+- Whitelist SQL identifiers, bind values, clamp request parameters before queries.
+- Raw source wrappers saved before parsing whenever `RAW_STORE` is enabled; replay stays safe to repeat.
+- Focused database-free tests for reusable logic when practical. Never claim an un-run verification.
 
 ## Current priorities
 
-1. Refresh observations and forecasts so health becomes fresh and the scoreboard can accumulate scored pairs.
-2. Provision and verify AWS Lambda/EventBridge/S3 and monitoring with supplied authorized accounts.
-3. Complete the database proof evidence and data-supported findings only after data has accumulated.
+1. Refresh observations/forecasts so health is fresh and the scoreboard accumulates scored pairs.
+2. Provision and verify AWS Lambda/EventBridge/S3 and monitoring with authorized accounts.
+3. Complete database proof evidence and data-supported findings only after data accumulates.
