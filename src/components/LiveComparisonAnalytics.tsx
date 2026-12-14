@@ -25,26 +25,31 @@ function LiveChartTooltip({ active, payload }: { active?: boolean; payload?: Arr
   const p = payload[0]?.payload;
   if (!p) return null;
   return (
-    <div className="chart-tooltip">
+    <div className="chart-tooltip sw-comp-tooltip">
       <p className="chart-tooltip-title">
-        {formatNpt(p.iso)} NPT <span>· {p.is_future ? "Forecast hour" : "Observation window"}</span>
+        {formatNpt(p.iso)} NPT <span>· {p.is_future ? "Forecast hour" : "Observed window"}</span>
       </p>
       {p.observed_c !== null && (
         <div className="chart-tooltip-row">
-          <span><i style={{ background: "var(--obs-color)" }} aria-hidden="true" />Kathmandu Airport (VNKT)</span>
+          <span className="chart-tooltip-obs-dot" aria-hidden="true" />
+          <span>Kathmandu Airport (VNKT)</span>
           <strong>{p.observed_c.toFixed(1)} °C</strong>
         </div>
       )}
       {p.forecast_c !== null && (
         <div className="chart-tooltip-row">
-          <span><i style={{ background: "var(--fc-color)" }} aria-hidden="true" />Open-Meteo forecast</span>
+          <span className="chart-tooltip-fc-dot" aria-hidden="true" />
+          <span>Open-Meteo forecast</span>
           <strong>{p.forecast_c.toFixed(1)} °C</strong>
         </div>
       )}
       {p.observed_c !== null && p.forecast_c !== null && (
-        <p className="forecast-tooltip-meta">
-          Difference: {(p.forecast_c - p.observed_c) > 0 ? "+" : ""}{(p.forecast_c - p.observed_c).toFixed(1)} °C (forecast − airport)
-        </p>
+        <div className="chart-tooltip-diff">
+          <span>Difference</span>
+          <strong className={`${p.forecast_c > p.observed_c ? "is-warm" : p.forecast_c < p.observed_c ? "is-cool" : ""}`}>
+            {(p.forecast_c - p.observed_c) > 0 ? "+" : ""}{(p.forecast_c - p.observed_c).toFixed(1)} °C (forecast − airport)
+          </strong>
+        </div>
       )}
     </div>
   );

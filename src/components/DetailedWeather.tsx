@@ -306,6 +306,17 @@ export default function DetailedWeather({ onStatusChange }: { onStatusChange?: (
           <h1>Detailed weather</h1>
           <p>Kathmandu airport observations, live comparisons, historical trends, model accuracy, and data reliability.</p>
         </div>
+        <div className="page-actions">
+          <ThemeToggle theme={theme} onToggle={toggleTheme} />
+          <span
+            className={`connection${apiStatus === "unavailable" || apiStatus === "degraded" ? " is-down" : ""}`}
+            role="status"
+            title={apiStatusLabel}
+          >
+            <i aria-hidden="true" />
+            <span className="connection-text">{apiStatusLabel}</span>
+          </span>
+        </div>
       </div>
 
       <nav className="detail-nav" aria-label="Detailed weather sections">
@@ -352,7 +363,7 @@ export default function DetailedWeather({ onStatusChange }: { onStatusChange?: (
             </div>
             <div className="what-matters-item">
               <span className="what-matters-label">Forecast vs actual</span>
-              <strong className={`what-matters-value ${whatMatters.diffTone}`.trim()}>{whatMatters.diffValue}</strong>
+              <strong className={`${whatMatters.diffTone} what-matters-value`}>{whatMatters.diffValue}</strong>
               <span className="what-matters-note">{whatMatters.diffNote}</span>
             </div>
             <div className="what-matters-item">
@@ -362,10 +373,14 @@ export default function DetailedWeather({ onStatusChange }: { onStatusChange?: (
             </div>
             <div className="what-matters-item">
               <span className="what-matters-label">Archive coverage</span>
-              <strong className={`what-matters-value ${whatMatters.opsTone}`.trim()}>{whatMatters.opsValue}</strong>
+              <strong className={`${whatMatters.opsTone} what-matters-value`}>{whatMatters.opsValue}</strong>
               <span className="what-matters-note">{whatMatters.opsNote}</span>
             </div>
           </div>
+          <p className="muted-text">
+            {" "}
+            <strong>Observations:</strong> {whatMatters.obsNote} · <strong>Difference:</strong> {whatMatters.diffNote}
+          </p>
         </section>
 
         <SectionChapter

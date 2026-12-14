@@ -94,7 +94,7 @@ export default function Scoreboard({ active: enabled = true }: { active?: boolea
         <>
           <div className="panel-pad" style={{ paddingBottom: 0 }}>
             <div className="section-guide" style={{ marginBottom: 0 }}>
-              <span><strong>What this shows</strong> Average forecast error (MAE) across matched airport timestamps.</span>
+              <span><strong>What this shows</strong> Average forecast error (MAE) across matched airport timestamps. Lower error means the model's forecasts were closer to actual airport observations.</span>
               <span><strong>Focus on</strong> Lower MAE beating the grey persistence bar, backed by sufficient sample counts.</span>
             </div>
           </div>
@@ -113,6 +113,11 @@ export default function Scoreboard({ active: enabled = true }: { active?: boolea
               {maxSamples > 0 && maxSamples < 5 && (
                 <span className="meta-sample-pill">Early sample (n={maxSamples}) · directional</span>
               )}
+            </div>
+          )}
+          {maxSamples >= 5 && (
+            <div className="sb-method-note">
+              <strong>Method:</strong> MAE = mean absolute error (lower is better). Persistence = repeating the most recent airport observation in the 2 hours prior to forecast snapshot time. Sample count = number of matched forecast-observation pairs within the selected lead time and variable.
             </div>
           )}
 

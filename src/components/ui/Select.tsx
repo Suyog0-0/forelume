@@ -1,9 +1,8 @@
 import type { SelectHTMLAttributes } from "react";
 import { MetricIcon } from "../icons/AppIcon";
 
-interface SelectProps extends Omit<SelectHTMLAttributes<HTMLSelectElement>, "className"> {
+export interface SelectProps extends Omit<SelectHTMLAttributes<HTMLSelectElement>, "className"> {
   label: string;
-  className?: string;
 }
 
 /**
@@ -15,7 +14,7 @@ export default function Select({ label, className = "", children, ...props }: Se
     <label className={`filter-field ${className}`.trim()}>
       <span>{label}</span>
       <span className="select-wrap">
-        <select className="ui-select" {...props}>
+        <select {...props}>
           {children}
         </select>
         <MetricIcon name="chevron-down" size={14} className="select-arrow" />

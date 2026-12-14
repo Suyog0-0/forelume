@@ -6,7 +6,7 @@ import { formatTempPrecise } from "../weatherTruth";
 import { formatNpt, formatNptDetailed } from "../time";
 import { weatherCondition } from "../weather";
 import AgreementMetric from "./ui/AgreementMetric";
-import { MetricIcon, StatusIcon } from "./icons/AppIcon";
+import { MetricIcon } from "./icons/AppIcon";
 import WeatherIcon from "./icons/WeatherIcon";
 import Notice from "./ui/Notice";
 import Panel from "./ui/Panel";
@@ -50,7 +50,7 @@ function ComparisonTooltip({ active, payload, nowMs }: { active?: boolean; paylo
   if (!point) return null;
   const obsAge = point.observed_iso ? Math.max(0, Math.round((nowMs - Date.parse(point.observed_iso)) / 60_000)) : null;
   const hasBoth = point.observed_c !== null && point.forecast_c !== null;
-  const diff = hasBoth ? Number((point.forecast_c! - point.observed_c!).toFixed(1)) : null;
+  const diff = hasBoth ? Number((point.forecast_c - point.observed_c).toFixed(1)) : null;
 
   return (
     <div className="chart-tooltip sw-comp-tooltip">
@@ -59,20 +59,22 @@ function ComparisonTooltip({ active, payload, nowMs }: { active?: boolean; paylo
       </p>
       {point.observed_c !== null && (
         <div className="chart-tooltip-row">
-          <span><i style={{ background: "var(--obs-color)" }} aria-hidden="true" />Kathmandu Airport</span>
+          <span className="chart-tooltip-obs-dot" aria-hidden="true" />
+          <span>Kathmandu Airport</span>
           <strong>{point.observed_c.toFixed(1)} °C</strong>
         </div>
       )}
       {point.forecast_c !== null && (
         <div className="chart-tooltip-row">
-          <span><i style={{ background: "var(--fc-color)" }} aria-hidden="true" />Open-Meteo</span>
+          <span className="chart-tooltip-fc-dot" aria-hidden="true" />
+          <span>Open-Meteo forecast</span>
           <strong>{point.forecast_c.toFixed(1)} °C</strong>
         </div>
       )}
       {diff !== null && (
         <div className="chart-tooltip-diff">
           <span>Difference</span>
-          <strong className={diff > 0.05 ? "is-warm" : diff < -0.05 ? "is-cool" : ""}>
+          <strong className={`${diff > 0.05 ? "is-warm" : diff < -0.05 ? "is-cool" : ""}`}>
             {Math.abs(diff) < 0.1 ? "0.0 °C (Matched)" : `${Math.abs(diff).toFixed(1)} °C (${diff > 0 ? "warmer" : "cooler"})`}
           </strong>
         </div>
@@ -130,11 +132,11 @@ export default function SimpleWeatherComparison({
       return (
         <g key={`obs-latest-${payload.iso}`}>
           <circle cx={cx} cy={cy} r={8.5} fill="var(--obs-color)" fillOpacity={0.2} />
-          <circle cx={cx} cy={cy} r={4.8} fill="var(--obs-color)" stroke="var(--surface)" strokeWidth={2.2} />
+          <circle cx={cx} cy={cy} r={4.8} fill="var(--surface)" stroke="var(--surface)" strokeWidth={2.2} />
         </g>
       );
-    }
-    return <circle key={`obs-dot-${payload.iso}`} cx={cx} cy={cy} r={2.6} fill="var(--obs-color)" stroke="var(--surface)" strokeWidth={1.1} />;
+  }
+  return <circle key={`obs-dot-${payload.iso}`} cx={cx} cy={cy} r={2.6} fill="var(--obs-color)" stroke="var(--surface)" strokeWidth={1.1} />;
   };
 
   const obsAvailable = Boolean(latestObs && latestObs.temp_c !== null);
@@ -174,13 +176,8 @@ export default function SimpleWeatherComparison({
       actions={
         <div className="report-actions">
           {latestObs && (
-            <StatusBadge
-              tone={obsTemporarilyUnavailable ? "warn" : latestObs.freshness.tone}
-              title={`Observed ${formatNptDetailed(latestObs.report_time)} NPT`}
-            >
-              {obsTemporarilyUnavailable
-                ? "Last reading retained"
-                : `Airport: ${formatRelativeMinutes(latestObs.age_minutes, "Just reported")}`}
+            <StatusBadge tone={obsTemporarilyUnavailable ? "warn" : latestObs.freshness.tone} title={`Observed ${formatNptDetailed(latestObs.report_time)} NPT`}>
+              {obsTemporarilyUnavailable ? "Last reading retained" : `Airport: ${formatRelativeMinutes(latestObs.age_minutes, "Just reported")}`}
             </StatusBadge>
           )}
           <RefreshControl
@@ -193,15 +190,7 @@ export default function SimpleWeatherComparison({
         </div>
       }
     >
-      {reportRefreshError && (
-        <div className="notice-gap">
-          <Notice tone="warn" title={obsAvailable ? "Latest refresh unavailable — prior reading shown" : "Airport report unavailable"}>
-            {reportRefreshError}
-          </Notice>
-        </div>
-      )}
-
-      {/* Calm, Serene Source Comparison */}
+      {/* Source Comparison Cards */}
       <div className="sw-calm-compare">
         <div className="sw-calm-grid">
           <button
@@ -219,9 +208,7 @@ export default function SimpleWeatherComparison({
               {displayedObsTemp !== null ? formatTempPrecise(displayedObsTemp) : reportRefreshing ? "…" : "Unavailable"}
             </strong>
             <span className="sw-source-btn-sub">
-              {obsAvailable
-                ? `Actual observation · ${formatRelativeMinutes(latestObs!.age_minutes, "Just now")}`
-                : "No recent station reading"}
+              {obsAvailable ? `Actual observation · ${formatRelativeMinutes(latestObs!.age_minutes, "Just now")}` : "No recent station reading"}
             </span>
           </button>
 
@@ -267,7 +254,6 @@ export default function SimpleWeatherComparison({
           </button>
         </div>
 
-        {/* Quiet Single-Line Secondary Metadata Row */}
         <div className="sw-calm-foot">
           <span className="sw-calm-meta-line">
             {consistency.within_2c_pct !== null
@@ -284,91 +270,91 @@ export default function SimpleWeatherComparison({
             <MetricIcon name="chevron-down" size={13} className={expanded ? "is-rotated" : undefined} />
           </button>
         </div>
+      </div>
 
-        {/* Progressive Disclosure Drawer: Revealed on Click / Tap */}
-        {expanded !== null && (
-          <div className="sw-source-drawer" role="region" aria-label="Source timestamp and freshness details">
-            <div className="sw-drawer-grid">
-              {(expanded === "obs" || expanded === "all") && (
-                <div className="sw-drawer-block">
-                  <div className="sw-drawer-title">
-                    <span className="sw-source-pill-dot is-obs" aria-hidden="true" />
-                    <strong>Kathmandu Airport (VNKT)</strong>
-                    <StatusBadge tone={latestObs?.freshness.tone ?? "neutral"}>
-                      {latestObs?.freshness.label ?? "Unavailable"}
-                    </StatusBadge>
-                  </div>
-                  <dl className="sw-drawer-dl">
-                    <div>
-                      <dt>Observation time</dt>
-                      <dd>{latestObs ? `${formatNptDetailed(latestObs.report_time)} NPT` : "Unavailable"}</dd>
-                    </div>
-                    <div>
-                      <dt>Classification</dt>
-                      <dd>{latestObs?.source === "awc-live" ? "Direct METAR report" : "Archive station report"}</dd>
-                    </div>
-                    <div>
-                      <dt>Retrieved by Forelume</dt>
-                      <dd>{latestObs?.retrieved_at ? `${formatNptDetailed(latestObs.retrieved_at)} NPT` : "Unavailable"}</dd>
-                    </div>
-                    <div>
-                      <dt>Timezone</dt>
-                      <dd>Asia/Kathmandu (NPT)</dd>
-                    </div>
-                  </dl>
+      {/* Expanded source details drawer */}
+      {expanded !== null && (
+        <div className="sw-source-drawer" role="region" aria-label="Source timestamp and freshness details">
+          <div className="sw-drawer-grid">
+            {(expanded === "obs" || expanded === "all") && (
+              <div className="sw-drawer-block">
+                <div className="sw-drawer-title">
+                  <span className="sw-source-pill-dot is-obs" aria-hidden="true" />
+                  <strong>Kathmandu Airport (VNKT)</strong>
+                  <StatusBadge tone={latestObs?.freshness.tone ?? "neutral"}>
+                    {latestObs?.freshness.label ?? "Unavailable"}
+                  </StatusBadge>
                 </div>
-              )}
-
-              {(expanded === "fc" || expanded === "all") && (
-                <div className="sw-drawer-block">
-                  <div className="sw-drawer-title">
-                    <span className="sw-source-pill-dot is-fc" aria-hidden="true" />
-                    <strong>Open-Meteo Forecast</strong>
-                    <StatusBadge tone={fcStale ? "warn" : "accent"}>{fcStale ? "Delayed" : "Available"}</StatusBadge>
+                <dl className="sw-drawer-dl">
+                  <div>
+                    <dt>Observation time</dt>
+                    <dd>{latestObs ? `${formatNptDetailed(latestObs.report_time)} NPT` : "Unavailable"}</dd>
                   </div>
-                  <dl className="sw-drawer-dl">
-                    <div>
-                      <dt>Forecast valid time</dt>
-                      <dd>
-                        {currentDiff
-                          ? `${formatNptDetailed(currentDiff.forecast_time)} NPT`
-                          : forecastInfo.valid_time
+                  <div>
+                    <dt>Classification</dt>
+                    <dd>{latestObs?.source === "awc-live" ? "Direct METAR report" : "Archive station report"}</dd>
+                  </div>
+                  <div>
+                    <dt>Retrieved by Forelume</dt>
+                    <dd>{latestObs?.retrieved_at ? `${formatNptDetailed(latestObs.retrieved_at)} NPT` : "Unavailable"}</dd>
+                  </div>
+                  <div>
+                    <dt>Timezone</dt>
+                    <dd>Asia/Kathmandu (NPT)</dd>
+                  </div>
+                </dl>
+              </div>
+            )}
+
+            {(expanded === "fc" || expanded === "all") && (
+              <div className="sw-drawer-block">
+                <div className="sw-drawer-title">
+                  <span className="sw-source-pill-dot is-fc" aria-hidden="true" />
+                  <strong>Open-Meteo Forecast</strong>
+                  <StatusBadge tone={fcStale ? "warn" : "accent"}>fcStale ? "Delayed" : "Available"</StatusBadge>
+                </div>
+                <dl className="sw-drawer-dl">
+                  <div>
+                    <dt>Forecast valid time</dt>
+                    <dd>
+                      {currentDiff
+                        ? `${formatNptDetailed(currentDiff.forecast_time)} NPT`
+                        : forecastInfo.valid_time
                             ? `${formatNptDetailed(forecastInfo.valid_time)} NPT`
                             : "Unavailable"}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>Classification</dt>
-                      <dd>Hourly weather model blend</dd>
-                    </div>
-                    <div>
-                      <dt>Retrieved by Forelume</dt>
-                      <dd>{formatNptDetailed(forecastInfo.retrieved_at)} NPT</dd>
-                    </div>
-                    <div>
-                      <dt>Model update clock</dt>
-                      <dd>Omitted by blended feed</dd>
-                    </div>
-                  </dl>
-                </div>
-              )}
-            </div>
-
-            <div className="sw-drawer-bottom">
-              <div className="sw-drawer-note">
-                <StatusIcon name="info" size={14} />
-                <span>{timeGapLabel ?? "Forecast valid time and station observation time are tracked separately."}</span>
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Classification</dt>
+                    <dd>Hourly weather model blend</dd>
+                  </div>
+                  <div>
+                    <dt>Retrieved by Forelume</dt>
+                    <dd>{formatNptDetailed(forecastInfo.retrieved_at)} NPT</dd>
+                  </div>
+                  <div>
+                    <dt>Model update clock</dt>
+                    <dd>Omitted by blended feed</dd>
+                  </div>
+                </dl>
               </div>
-              <AgreementMetric
-                within2cPct={consistency.within_2c_pct}
-                typicalDiffC={consistency.mean_abs_diff_c}
-                matchedCount={consistency.matched_count}
-                compact
-              />
-            </div>
+            )}
           </div>
-        )}
-      </div>
+
+          <div className="sw-drawer-bottom">
+            <div className="sw-drawer-note">
+              <StatusIcon name="info" size={14} />
+              <span>{timeGapLabel ?? "Forecast valid time and station observation time are tracked separately."}</span>
+            </div>
+            <AgreementMetric
+              within2cPct={consistency.within_2c_pct}
+              typicalDiffC={consistency.mean_abs_diff_c}
+              matchedCount={consistency.matched_count}
+              compact
+            />
+          </div>
+        </div>
+      )}
 
       {obsStale && latestObs && (
         <p className="sw-stale-callout">
@@ -377,7 +363,7 @@ export default function SimpleWeatherComparison({
         </p>
       )}
 
-      {/* Hourly Forecast & Source Overlay Chart */}
+      {/* Hourly Forecast & Comparison Chart */}
       <div className="sw-comp-chart-head">
         <div className="simple-chart-controls" role="group" aria-label="Chart metric">
           {HUB_METRICS.map((item) => (
@@ -406,6 +392,17 @@ export default function SimpleWeatherComparison({
             >
               <span className="sw-legend-dot is-fc" aria-hidden="true" />
               Open-Meteo forecast
+            </button>
+          </div>
+        )}
+
+        {metric !== "temperature_comparison" && (
+          <div className="sw-comp-legend" role="group" aria-label="Toggle series visibility">
+            <button type="button" className="sw-legend-pill" aria-pressed="true" onClick={() => {}}>
+              <span className="sw-legend-dot is-obs" aria-hidden="true" /> Airport observation
+            </button>
+            <button type="button" className="sw-legend-pill" aria-pressed="true" onClick={() => {}}>
+              <span className="sw-legend-dot is-fc" aria-hidden="true" /> Open-Meteo forecast
             </button>
           </div>
         )}
@@ -519,7 +516,7 @@ export default function SimpleWeatherComparison({
                   allowEscapeViewBox={{ x: false, y: false }}
                   wrapperStyle={{ zIndex: 12, maxWidth: "calc(100vw - 40px)", pointerEvents: "none" }}
                   labelFormatter={(v) => `${formatNpt(String(v))} NPT`}
-                  formatter={(value) => [value === null ? "Unavailable" : `${Number(value).toFixed(1)} ${activeMetric.unit}`, activeMetric.label]}
+                  formatter={(value) => [value === null ? "Unavailable" : `${Number(value).toFixed(1)} ${activeMetric.label}`, activeMetric.label]}
                 />
                 {metric === "precipitation" ? (
                   <Area
@@ -563,7 +560,7 @@ export default function SimpleWeatherComparison({
                 <article className={`simple-hour${idx === 0 ? " is-now" : ""}`} key={time}>
                   <time dateTime={time}>{hourCardLabel(time, idx)}</time>
                   <span className="wx-mini-badge" data-wx-tone={condition.tone}>
-                    <WeatherIcon className="hour-icon" condition={condition.icon} size={18} label={condition.label} />
+                    <WeatherIcon condition={condition.icon} size={18} label={condition.label} />
                   </span>
                   <strong>{tempLabel(weather.forecast.hourly.temperature_2m?.[index])}</strong>
                   <span className="hour-condition" data-wx-tone={condition.tone}>{condition.label}</span>

@@ -34,6 +34,7 @@ interface WeatherIconProps extends SVGProps<SVGSVGElement> {
 /**
  * Custom Forelume weather condition artwork system.
  * Uniform 24x24 optical frame, 1.7 stroke weight, distinct visual silhouettes per condition intensity.
+ * Source colors: orange (obs) = #d97706, blue (fc) = #3788d8
  */
 export default function WeatherIcon({
   condition,
@@ -84,8 +85,8 @@ export default function WeatherIcon({
     case "partly-cloudy":
       artwork = (
         <g>
-          <circle cx="15.8" cy="7.6" r="2.8" stroke="#D97736" fill="#D97736" fillOpacity="0.2" strokeWidth="1.6" />
-          <path d="M15.8 2.6v1.1M20.8 7.6h-1.1M19.3 4.1l-.8.8M19.3 11.1l-.8-.8M12.3 4.1l.8.8" stroke="#D97736" strokeWidth="1.5" strokeLinecap="round" />
+          <circle cx="15.8" cy="7.6" r="2.8" stroke="#d97706" fill="#d97706" fillOpacity="0.2" strokeWidth="1.6" />
+          <path d="M15.8 2.6v1.1M20.8 7.6h-1.1M19.3 4.1l-.8.8M19.3 11.1l-.8-.8M12.3 4.1l.8.8" stroke="#d97706" strokeWidth="1.5" strokeLinecap="round" />
           <path d="M6.2 18.4h10.2a3.7 3.7 0 0 0 .3-7.4 5.3 5.3 0 0 0-10.2 1.3 3.1 3.1 0 0 0-.3 6.1Z" fill="currentColor" fillOpacity="0.11" {...s} />
         </g>
       );
@@ -172,7 +173,7 @@ export default function WeatherIcon({
     case "light-rain-showers":
       artwork = (
         <g>
-          <path d="M16.2 4.2a3.3 3.3 0 0 1 3.2 4M17.8 2.6v.8M20.8 5.6h-.8" stroke="#D97736" strokeWidth="1.5" strokeLinecap="round" />
+          <path d="M16.2 4.2a3.3 3.3 0 0 1 3.2 4M17.8 2.6v.8M20.8 5.6h-.8" stroke="#d97706" strokeWidth="1.5" strokeLinecap="round" />
           <path d="M6.4 16.4h10a3.6 3.6 0 0 0 .3-7.2 5.2 5.2 0 0 0-10 1.25 3 3 0 0 0-.3 5.95Z" fill="currentColor" fillOpacity="0.1" {...s} />
           <path d="m9.4 18.8-1.1 2.4M14.4 18.8l-1.1 2.4" {...s} />
         </g>
@@ -182,7 +183,7 @@ export default function WeatherIcon({
     case "rain-showers":
       artwork = (
         <g>
-          <path d="M16.2 4a3.4 3.4 0 0 1 3.3 4.1M17.8 2.3v.9M21.1 5.6h-.9" stroke="#D97736" strokeWidth="1.55" strokeLinecap="round" />
+          <path d="M16.2 4a3.4 3.4 0 0 1 3.3 4.1M17.8 2.3v.9M21.1 5.6h-.9" stroke="#d97706" strokeWidth="1.55" strokeLinecap="round" />
           <path d="M6.2 16.4h10.2a3.6 3.6 0 0 0 .3-7.2 5.2 5.2 0 0 0-10 1.25 3 3 0 0 0-.5 5.95Z" fill="currentColor" fillOpacity="0.13" {...s} />
           <path d="m8.2 18.6-1 2.8M11.9 18.9l-1 2.8M15.6 18.6l-1 2.8" {...s} />
         </g>
@@ -192,7 +193,7 @@ export default function WeatherIcon({
     case "heavy-rain-showers":
       artwork = (
         <g>
-          <path d="M16.2 4a3.2 3.2 0 0 1 3.1 3.8" stroke="#D97736" strokeWidth="1.5" strokeLinecap="round" />
+          <path d="M16.2 4a3.2 3.2 0 0 1 3.1 3.8" stroke="#d97706" strokeWidth="1.5" strokeLinecap="round" />
           <path d="M6 15.8h10.6a3.7 3.7 0 0 0 .3-7.4 5.4 5.4 0 0 0-10.4 1.3 3.1 3.1 0 0 0-.5 6.1Z" fill="currentColor" fillOpacity="0.18" {...s} />
           <path d="m7.2 18.2-1.1 3.3M10.4 18.5l-1.1 3.3M13.6 18.2l-1.1 3.3M16.8 18.5l-1.1 3.3" {...s} strokeWidth="1.85" />
         </g>
