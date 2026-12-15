@@ -5,8 +5,7 @@ import { useNepalWeather } from "../useNepalWeather";
 import { weatherCondition, weatherSummary } from "../weather";
 import { formatRelativeMinutes, nptDateKey, parseNptIso } from "../simpleComparison";
 import { resolveCanonicalHeroReading } from "../weatherTruth";
-import Icon from "./ui/Icon";
-import { MetricIcon } from "./icons/AppIcon";
+import { MetricIcon, StatusIcon } from "./icons/AppIcon";
 import WeatherIcon from "./icons/WeatherIcon";
 import Notice from "./ui/Notice";
 import Skeleton from "./ui/Skeleton";
@@ -58,8 +57,19 @@ function stationFreshness(ageMinutes: number | null, hasTimestamp: boolean) {
 function HeroWeather({ weather, loading, todayIndex, now }: { weather: NepalWeatherResponse | null; loading: boolean; todayIndex: number; now: number }) {
   if (loading && !weather) {
     return (
-      <section className="sw-hero sw-hero-loading" aria-label="Current weather">
-        <Skeleton height={148} label="Loading current temperature" />
+      <section className="sw-hero section animate-slide-up" aria-label="Current weather">
+        <div className="container">
+          <div className="hero-skeleton">
+            <Skeleton className="skeleton-text-lg" />
+            <Skeleton className="skeleton-text" style={{ width: "60%", marginTop: "var(--space-3)" }} />
+            <div className="hero-metrics-skeleton" style={{ marginTop: "var(--space-8)" }}>
+              <Skeleton className="skeleton-text" style={{ width: "120px" }} />
+              <Skeleton className="skeleton-text" style={{ width: "120px" }} />
+              <Skeleton className="skeleton-text" style={{ width: "120px" }} />
+              <Skeleton className="skeleton-text" style={{ width: "120px" }} />
+            </div>
+          </div>
+        </div>
       </section>
     );
   }
@@ -92,92 +102,125 @@ function HeroWeather({ weather, loading, todayIndex, now }: { weather: NepalWeat
   ];
 
   return (
-    <section className="sw-hero" aria-label="Current weather">
-      <div className="sw-hero-top">
-        <div className="sw-location-pill">
-          <Icon name="map-pin" size={14} />
-          <span>Kathmandu, Nepal</span>
-        </div>
-        <div className="sw-hero-source-badges">
-          <StatusBadge tone={heroReading.freshness.tone}>{heroReading.sourceBadgeLabel}</StatusBadge>
-          {modelTime && (
-            <span className="sw-updated">
-              <Icon name="clock" size={13} />
-              {formatNpt(new Date(parseNptIso(modelTime)).toISOString())} NPT
+    <section className="sw-hero section animate-slide-up" aria-label="Current weather">
+      <div className="container">
+        <div className="hero-header">
+          <div className="location-pill">
+            <span className="icon icon-sm" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path>
+                <circle cx="12" cy="10" r="3"></circle>
+              </svg>
             </span>
-          )}
-        </div>
-      </div>
-
-      <div className="sw-hero-grid">
-        <div className="sw-hero-primary">
-          <div className="sw-temp-row">
-            <strong className="sw-temp">{heroReading.tempWhole === null ? "—" : heroReading.tempWhole}<span>°C</span></strong>
-            <div className="sw-condition-badge">
-              <span className="wx-icon-badge" data-wx-tone={condition.tone}>
-                <WeatherIcon className="sw-hero-icon" condition={condition.icon} size={32} label={condition.label} animate />
+            <span>Kathmandu, Nepal</span>
+          </div>
+          <div className="hero-badges">
+            <StatusBadge tone={heroReading.freshness.tone}>{heroReading.sourceBadgeLabel}</StatusBadge>
+            {modelTime && (
+              <span className="meta-badge">
+                <svg className="icon icon-xs" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><path d="M12 6v6l4 2"></path></svg>
+                {formatNpt(new Date(parseNptIso(modelTime)).toISOString())} NPT
               </span>
-              <div>
-                <p className="sw-condition-label">
-                  <span className="wx-chip" data-wx-tone={condition.tone}>{condition.label}</span>
-                  {heroReading.sourceKind === "airport" && heroReading.modelEstimateWhole !== null && (
-                    <span className="meta-sample-pill">Model est: {heroReading.modelEstimateWhole}°C</span>
-                  )}
-                </p>
-                <p className="sw-summary">{summary}</p>
-              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="hero-main animate-slide-up stagger-1">
+          <div className="hero-temperature">
+            <span className="temp-value">
+              {heroReading.tempWhole === null ? "—" : heroReading.tempWhole}
+              <span className="temp-unit">°C</span>
+            </span>
+          </div>
+
+          <div className="hero-condition">
+            <div className="wx-icon-badge lg" data-wx-tone={condition.tone}>
+              <WeatherIcon className="hero-weather-icon" condition={condition.icon} size={64} label={condition.label} animate />
+            </div>
+            <div className="condition-info">
+              <p className="condition-label">
+                <span className="wx-chip" data-wx-tone={condition.tone}>{condition.label}</span>
+                {heroReading.sourceKind === "airport" && heroReading.modelEstimateWhole !== null && (
+                  <span className="meta-pill">Model est: {heroReading.modelEstimateWhole}°C</span>
+                )}
+              </p>
+              <p className="condition-summary">{summary}</p>
             </div>
           </div>
         </div>
 
-        <dl className="sw-visual-metrics">
-          <div className="sw-vm-item">
-            <dt><Icon name="thermometer" size={13} />Feels · High / Low</dt>
-            <dd>
-              {n(current.apparent_temperature) !== null ? `${Math.round(n(current.apparent_temperature)!)}°C` : "—"}
-              <span className="sw-vm-sub"> · {tempLabel(daily.temperature_2m_max?.[todayIndex])} / {tempLabel(daily.temperature_2m_min?.[todayIndex])}</span>
-            </dd>
+        <div className="hero-metrics animate-slide-up stagger-2">
+          <div className="metric">
+            <span className="metric-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" className="icon icon-sm"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z" /></svg>
+            </span>
+            <div className="metric-content">
+              <span className="metric-value">{n(current.apparent_temperature) !== null ? `${Math.round(n(current.apparent_temperature)!)}°C` : "—"}</span>
+              <span className="metric-label">Feels like</span>
+            </div>
           </div>
-          {windSpeed !== null && (
-            <div className="sw-vm-item">
-              <dt>
-                <MetricIcon name="wind-vane" size={13} className="sw-wind-arrow" style={{ transform: `rotate(${(windDir ?? 0) + 180}deg)` }} />
-                Wind
-              </dt>
-              <dd>{windSummary(windSpeed, windDir)}</dd>
-            </div>
-          )}
-          {humidity !== null && (
-            <div className="sw-vm-item">
-              <dt><Icon name="droplet" size={13} />Humidity</dt>
-              <dd>{Math.round(humidity)}%</dd>
-              <span className="sw-meter" aria-hidden="true"><i style={{ width: `${Math.min(100, Math.max(0, humidity))}%` }} /></span>
-            </div>
-          )}
-          {rainChance !== null && (
-            <div className="sw-vm-item">
-              <dt><Icon name="cloud-rain" size={13} />Rain chance</dt>
-              <dd>{Math.round(rainChance)}%</dd>
-              <span className="sw-meter is-rain" aria-hidden="true"><i style={{ width: `${Math.min(100, Math.max(0, rainChance))}%` }} /></span>
-            </div>
-          )}
-        </dl>
-      </div>
 
-      {!!extraFacts.length && (
-        <details className="sw-more-details">
-          <summary>More conditions</summary>
-          <dl className="sw-details-strip">
-            {extraFacts.map((item) => (
-              <div key={item.label}>
-                <dt><Icon name={item.icon} size={13} />{item.label}</dt>
-                <dd>{item.value}</dd>
+          {windSpeed !== null && (
+            <div className="metric">
+              <span className="metric-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" className="icon icon-sm"><path d="M9.59 4.59A2 2 0 1 1 11 8H2m10.59 11.41A2 2 0 1 0 14 16H2" /></svg>
+              </span>
+              <div className="metric-content">
+                <span className="metric-value">{windSummary(windSpeed, windDir)}</span>
+                <span className="metric-label">Wind</span>
               </div>
-            ))}
-          </dl>
-        </details>
-      )}
-    </section>
+            </div>
+          )}
+
+          {humidity !== null && (
+            <div className="metric">
+              <span className="metric-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" className="icon icon-sm"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z" /></svg>
+              </span>
+              <div className="metric-content">
+                <span className="metric-value">{Math.round(humidity)}%</span>
+                <span className="metric-label">Humidity</span>
+              </div>
+              <div className="meter" aria-hidden="true" style={{ width: `${Math.min(100, Math.max(0, humidity))}%` }} />
+            </div>
+          )}
+
+          {rainChance !== null && (
+            <div className="metric">
+              <span className="metric-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" className="icon icon-sm"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z" /></svg>
+              </span>
+              <div className="metric-content">
+                <span className="metric-value">{Math.round(rainChance)}%</span>
+                <span className="metric-label">Rain chance</span>
+              </div>
+              <div className="meter is-rain" aria-hidden="true" style={{ width: `${Math.min(100, Math.max(0, rainChance))}%` }} />
+            </div>
+          )}
+        </div>
+
+        {extraFacts.length > 0 && (
+          <details className="details-expand animate-slide-up stagger-3">
+            <summary>More conditions</summary>
+            <dl className="details-strip">
+              {extraFacts.map((item) => (
+                <div key={item.label}>
+                  <dt>
+                    <span className="icon icon-sm" aria-hidden="true">
+                      {item.icon === "cloud" && <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 10h-1.26A8 8 0 1 0 12 22h8a2 2 0 0 0 0-4Z" /></svg>}
+                      {item.icon === "gauge" && <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="10" /><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83" /></svg>}
+                      {item.icon === "eye" && <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2.062 12.348a1 1 0 0 0 0 1.304l6 6a1 1 0 0 0 1.414 0l6-6a1 1 0 0 0 1.414 0l6-6a1 1 0 0 0-1.414-1.414l-4.243 4.243-6-6a1 1 0 0 0-1.414-1.414l4.243 4.243Z" /></svg>}
+                    </span>
+                    {item.label}
+                  </dt>
+                  <dd>{item.value}</dd>
+                </div>
+              ))}
+            </dl>
+          </details>
+        )}
+      </div>
+      </section>
   );
 }
 
@@ -227,7 +270,7 @@ export default function SimpleWeather({ active = false, onStatusChange }: { acti
         <div className="simple-state-gap">
           <Notice tone="warn" title="Weather data unavailable">
             {state.weatherError}{" "}
-            <button type="button" className="inline-action" onClick={() => void state.reloadWeather()} disabled={state.loading}>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => void state.reloadWeather()} disabled={state.loading}>
               {state.loading ? "Loading…" : "Try again"}
             </button>
           </Notice>
@@ -249,7 +292,7 @@ export default function SimpleWeather({ active = false, onStatusChange }: { acti
       {(weather && current) ? <HeroWeather weather={weather} loading={state.loading} todayIndex={todayDailyIndex} now={now} /> : state.loading ? <HeroWeather weather={null} loading todayIndex={0} now={now} /> : null}
 
       {!weather && state.loading && (
-        <Panel className="sw-comparison-panel" title="Hourly forecast & source comparison" description="Loading airport observations and upcoming forecast hours.">
+        <Panel className="sw-comparison-panel" title="Hourly forecast &amp; source comparison" description="Loading airport observations and upcoming forecast hours.">
           <Skeleton height={340} label="Loading comparison and hourly forecast" />
         </Panel>
       )}
@@ -259,7 +302,7 @@ export default function SimpleWeather({ active = false, onStatusChange }: { acti
           {/* Combined Source Comparison + Hourly Forecast right at the top */}
           <Suspense
             fallback={
-              <Panel className="sw-comparison-panel" title="Hourly forecast & source comparison" description="Live Kathmandu Airport observations alongside upcoming forecast hours.">
+              <Panel className="sw-comparison-panel" title="Hourly forecast &amp; source comparison" description="Live Kathmandu Airport observations alongside upcoming forecast hours.">
                 <Skeleton height={340} label="Loading comparison and hourly forecast" />
               </Panel>
             }
@@ -274,11 +317,7 @@ export default function SimpleWeather({ active = false, onStatusChange }: { acti
           </Suspense>
 
           {/* Compact 7-Day Outlook */}
-          <Panel
-            className="simple-daily-panel"
-            title="Upcoming days"
-            description={dailyEntries.length ? `${dailyEntries.length}-day outlook · Nepal time` : "Daily forecast unavailable"}
-          >
+          <Panel className="simple-daily-panel" title="Upcoming days" description={dailyEntries.length ? `${dailyEntries.length}-day outlook · Nepal time` : "Daily forecast unavailable"}>
             {dailyEntries.length ? (
               <ul className="sw-daily-list" aria-label="Upcoming daily forecast">
                 {dailyEntries.map(({ date, index }, displayIndex) => {
@@ -298,7 +337,7 @@ export default function SimpleWeather({ active = false, onStatusChange }: { acti
                         <span>{condition.label}</span>
                       </span>
                       <span className="sw-day-rain">
-                        {chance !== null ? <><Icon name="droplet" size={12} />{Math.round(chance)}%</> : "—"}
+                        {chance !== null ? <><svg className="icon icon-xs" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z" /></svg>{Math.round(chance)}%</> : "—"}
                       </span>
                       <div className="sw-day-temps" aria-label={`Low ${tempLabel(lowVal)}, high ${tempLabel(highVal)}`}>
                         <span className="sw-temp-low">{tempLabel(lowVal)}</span>
@@ -317,17 +356,14 @@ export default function SimpleWeather({ active = false, onStatusChange }: { acti
           </Panel>
 
           {/* Progressive Disclosure for Full Station & Source Details */}
-          <details
-            className="simple-source-panel simple-expand"
-            onToggle={(e) => { if ((e.currentTarget as HTMLDetailsElement).open) state.ensureStationReport(); }}
-          >
+          <details className="details-expand">
             <summary>Station report &amp; source details</summary>
             <div className="sw-disclosure-body">
               {reportObs ? (
                 <div className="station-report">
                   <div className="station-report-top">
                     <div className="station-report-identity">
-                      <span className="station-report-icon"><Icon name="compass" size={16} /></span>
+                      <span className="station-report-icon"><svg className="icon icon-md" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="10"></circle><polygon points="15.5 8.5 13.5 13.5 8.5 15.5 10.5 10.5 15.5 8.5"></polygon></svg></span>
                       <div>
                         <h3>Kathmandu Airport Station (VNKT)</h3>
                         <p>Observed {formatRelativeMinutes(reportAgeMinutes, "just now")} ({formatNptDetailed(reportObs.report_time)} NPT)</p>
