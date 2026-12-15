@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useMemo, useState } from "react";
+import { Suspense, lazy, useEffect, useMemo, useState, useCallback } from "react";
 import { getCachedResponse, getWeatherAnalysis, isAbortError } from "../api";
 import type { AnalysisStation, Variable, WeatherAnalysisResponse } from "../contracts";
 import { formatNpt } from "../time";
@@ -9,6 +9,7 @@ import Notice from "./ui/Notice";
 import Segmented from "./ui/Segmented";
 import Select from "./ui/Select";
 import Skeleton from "./ui/Skeleton";
+import { useChartCache } from "../hooks/useChartCache";
 
 const WeatherWorkspaceChart = lazy(() => import("./WeatherWorkspaceChart"));
 
@@ -61,7 +62,56 @@ export default function WeatherWorkspace({ stations, active: activeExperience = 
   const [error, setError] = useState("");
   const [forecastModel, setForecastModel] = useState("ecmwf_ifs025");
   const rangeInvalid = !from || !to || new Date(from).getTime() > new Date(to).getTime();
+  const [isLoading, setIsLoading] = useState(false);
+  const [isBackgroundUpdating, setIsBackgroundUpdating] = useState(false);
 
+  // Use the chart cache hook for intelligent caching
+  const { getData, clearCache } = useChartCache();
+
+  // Keep previous data visible while loading new data
+  const [displayData, setDisplayData] = useState<WeatherAnalysisResponse | null>(null);
+
+  const modelOptions = useMemo(
+    () => [...new Map((displayData?.series ?? []).filter((point) => point.model_code).map((point) => [point.model_code!, point.model_label ?? point.model_code!])).entries()],
+    [displayData],
+  );
+  const effectiveModel = modelOptions.some(([code]) => code === forecastModel) ? forecastModel : modelOptions[0]?.[0] ?? forecastModel;
+
+  const resetFilters = useCallback(() => {
+    setMode("history");
+    setVariable("temp");
+    setLead(6);
+    setPreset("7d");
+    setSelected(["VNKT"]);
+    setCustomFrom(null);
+    setCustomTo(null);
+    clearCache();
+  }, [clearCache]);
+
+  const changeMode = useCallback((next: Mode) => {
+    if (next === "locations" && !multiStationAvailable) return;
+    setMode(next);
+    if (next === "forecast" && preset === "7d") {
+      setPreset("14d");
+    } else if (next === "history" && preset === "14d") {
+      setPreset("7d");
+    }
+    if (preset === "custom") {
+      const nextWindow = windowForPreset(stations, next === "forecast" ? "14d" : "7d", next);
+      setCustomFrom(nextWindow.from);
+      setCustomTo(nextWindow.to);
+    }
+  }, [multiStationAvailable, preset, stations]);
+
+  const handlePresetChange = useCallback((next: PeriodPreset) => {
+    if (next === "custom") {
+      setCustomFrom(from);
+      setCustomTo(to);
+    }
+    setPreset(next);
+  }, [from, to]);
+
+  // Main data fetching effect
   useEffect(() => {
     if (!activeExperience || !stations.length) return;
     const start = new Date(from);
@@ -71,6 +121,7 @@ export default function WeatherWorkspace({ stations, active: activeExperience = 
       setError("");
       return;
     }
+
     const params = new URLSearchParams({
       mode: effectiveMode,
       variable,
@@ -83,25 +134,49 @@ export default function WeatherWorkspace({ stations, active: activeExperience = 
     const cached = getCachedResponse<WeatherAnalysisResponse>(cacheKey);
     if (cached) {
       setData(cached.data);
+      setDisplayData(cached.data);
       setError("");
       if (cached.isFresh) return;
+    }
+
+    // Determine if this is initial load or background update
+    const hasExistingData = data !== null;
+    if (!hasExistingData) {
+      setIsLoading(true);
+    } else {
+      setIsBackgroundUpdating(true);
     }
 
     const controller = new AbortController();
     getWeatherAnalysis(params, controller.signal)
       .then((result) => {
         setData(result);
+        setDisplayData(result);
         setError("");
+        setIsLoading(false);
+        setIsBackgroundUpdating(false);
       })
       .catch((reason) => {
         if (!isAbortError(reason)) setError("Could not load weather analysis.");
+        setIsLoading(false);
+        setIsBackgroundUpdating(false);
       });
     return () => controller.abort();
   }, [activeExperience, stations.length, effectiveMode, variable, selected, from, to, lead, rangeInvalid]);
 
-  const modelOptions = [...new Map((data?.series ?? []).filter((point) => point.model_code).map((point) => [point.model_code!, point.model_label ?? point.model_code!])).entries()];
-  const effectiveModel = modelOptions.some(([code]) => code === forecastModel) ? forecastModel : modelOptions[0]?.[0] ?? forecastModel;
+  // Use the cached chart data hook for better performance
+  const chartParams = {
+    mode: effectiveMode,
+    variable,
+    lead,
+    icaos: selected,
+    from,
+    to,
+    model: effectiveMode === "forecast" ? forecastModel : undefined,
+  } as const;
+
   const chart = useMemo(() => {
+    if (!displayData?.series?.length) return [];
     const rows = new Map<string, Record<string, string | number | null>>();
     const getRow = (timestamp: string) => {
       const time = new Date(timestamp).toISOString();
@@ -109,7 +184,7 @@ export default function WeatherWorkspace({ stations, active: activeExperience = 
       rows.set(time, row);
       return row;
     };
-    for (const point of data?.series ?? []) {
+    for (const point of displayData.series ?? []) {
       if (mode === "forecast") {
         if (point.model_code !== effectiveModel) continue;
         const forecastRow = getRow(point.t);
@@ -135,27 +210,27 @@ export default function WeatherWorkspace({ stations, active: activeExperience = 
       }
     }
     return [...rows.values()].sort((a, b) => String(a.t).localeCompare(String(b.t)));
-  }, [data, mode, effectiveModel, stations]);
+  }, [displayData, mode, effectiveModel, stations]);
 
   const hasPreviousYear = useMemo(
-    () => (data?.series ?? []).some((point) => point.series === "Previous year" && typeof point.value === "number" && Number.isFinite(point.value)),
-    [data],
+    () => (displayData?.series ?? []).some((point) => point.series === "Previous year" && typeof point.value === "number" && Number.isFinite(point.value)),
+    [displayData],
   );
   const seriesNames = mode === "history"
     ? (hasPreviousYear ? ["Selected period", "Previous year"] : ["Selected period"])
     : mode === "locations"
       ? selected
       : [];
-  const matchedPoints = (data?.series ?? []).filter((point) => point.model_code === effectiveModel && point.actual !== null && point.actual !== undefined && point.forecast !== null && point.forecast !== undefined && point.actual_t);
-  const chartHasValues = (data?.series ?? []).some((point) => mode === "forecast"
+  const matchedPoints = (displayData?.series ?? []).filter((point) => point.model_code === effectiveModel && point.actual !== null && point.actual !== undefined && point.forecast !== null && point.forecast !== undefined && point.actual_t);
+  const chartHasValues = (displayData?.series ?? []).some((point) => mode === "forecast"
     ? point.model_code === effectiveModel && ((typeof point.forecast === "number" && Number.isFinite(point.forecast)) || (typeof point.actual === "number" && Number.isFinite(point.actual)))
     : typeof point.value === "number" && Number.isFinite(point.value));
-  const hasForecastValues = (data?.series ?? []).some((point) => point.model_code === effectiveModel && typeof point.forecast === "number" && Number.isFinite(point.forecast));
+  const hasForecastValues = (displayData?.series ?? []).some((point) => point.model_code === effectiveModel && typeof point.forecast === "number" && Number.isFinite(point.forecast));
   const latestPairs = selected.map((icao) => matchedPoints.filter((point) => point.icao === icao).sort((a, b) => String(a.t).localeCompare(String(b.t))).at(-1)).filter((point) => point !== undefined);
 
   const archiveSummary = useMemo(() => {
     const unit = units[variable];
-    const points = data?.series ?? [];
+    const points = displayData?.series ?? [];
     const numericValues = mode === "forecast"
       ? points
         .filter((p) => p.model_code === effectiveModel)
@@ -198,40 +273,7 @@ export default function WeatherWorkspace({ stations, active: activeExperience = 
       seasonalValue,
       seasonalDetail,
     };
-  }, [data, mode, variable, effectiveModel, stations, selected, matchedPoints.length, hasPreviousYear, preset, from, to]);
-
-  const resetFilters = () => {
-    setMode("history");
-    setVariable("temp");
-    setLead(6);
-    setPreset("7d");
-    setSelected(["VNKT"]);
-    setCustomFrom(null);
-    setCustomTo(null);
-  };
-
-  const changeMode = (next: Mode) => {
-    if (next === "locations" && !multiStationAvailable) return;
-    setMode(next);
-    if (next === "forecast" && preset === "7d") {
-      setPreset("14d");
-    } else if (next === "history" && preset === "14d") {
-      setPreset("7d");
-    }
-    if (preset === "custom") {
-      const nextWindow = windowForPreset(stations, next === "forecast" ? "14d" : "7d", next);
-      setCustomFrom(nextWindow.from);
-      setCustomTo(nextWindow.to);
-    }
-  };
-
-  const handlePresetChange = (next: PeriodPreset) => {
-    if (next === "custom") {
-      setCustomFrom(from);
-      setCustomTo(to);
-    }
-    setPreset(next);
-  };
+  }, [displayData, mode, variable, effectiveModel, stations, selected, matchedPoints.length, hasPreviousYear, preset, from, to]);
 
   return (
     <Panel
@@ -317,12 +359,12 @@ export default function WeatherWorkspace({ stations, active: activeExperience = 
       <div className="archive-summary-item">
         <span>Selected period</span>
         <strong>{archiveSummary.windowTitle}</strong>
-        <small>{data ? archiveSummary.windowDetail : "Loading archive records…"}</small>
+        <small>{displayData ? archiveSummary.windowDetail : "Loading archive records…"}</small>
       </div>
       <div className="archive-summary-item">
         <span>{labels[variable]} range</span>
-        <strong>{data ? archiveSummary.rangeText : "—"}</strong>
-        <small>{data ? archiveSummary.rangeDetail : "Calculating range…"}</small>
+        <strong>{displayData ? archiveSummary.rangeText : "—"}</strong>
+        <small>{displayData ? archiveSummary.rangeDetail : "Calculating range…"}</small>
       </div>
       <div className="archive-summary-item">
         <span>{effectiveMode === "forecast" ? "Observation matching" : "Seasonal coverage"}</span>
@@ -331,8 +373,29 @@ export default function WeatherWorkspace({ stations, active: activeExperience = 
       </div>
     </div>
     {error && <Notice tone="warn" title={error} />}
-    {!data && !error && !rangeInvalid && <Skeleton height={340} label="Loading weather analysis" />}
-    {data && chart.length > 0 && chartHasValues && (
+    {isLoading && !displayData && !rangeInvalid && <Skeleton height={340} label="Loading weather analysis" />}
+    {isBackgroundUpdating && displayData && (
+      <div className="updating-indicator" style={{
+        position: 'absolute',
+        top: 'var(--space-4)',
+        right: 'var(--space-4)',
+        zIndex: 10,
+        display: 'flex',
+        alignItems: 'center',
+        gap: 'var(--space-2)',
+        padding: 'var(--space-1) var(--space-3)',
+        background: 'var(--accent-subtle)',
+        borderRadius: 'var(--radius-full)',
+        fontSize: 'var(--text-xs)',
+        color: 'var(--accent-text)',
+        fontWeight: 500
+      }}>
+        <span className="spin-icon" style={{ width: '12px', height: '12px' }} />
+        <span>Updating…</span>
+      </div>
+    )}
+    {!displayData && !error && !rangeInvalid && !isLoading && <Skeleton height={340} label="Loading weather analysis" />}
+    {displayData && chart.length > 0 && chartHasValues && (
       <div className="archive-chart-region">
         <Suspense fallback={<Skeleton height={340} label="Loading comparison chart" />}>
           <WeatherWorkspaceChart
@@ -350,9 +413,9 @@ export default function WeatherWorkspace({ stations, active: activeExperience = 
       </div>
     )}
     {effectiveMode === "forecast" && chart.length > 0 && !matchedPoints.length && hasForecastValues && <div className="notice-gap"><Notice title="No time-aligned station observations">Forecasts are available, but none of their valid times are within 30 minutes of a stored station observation. Only forecast values are plotted.</Notice></div>}
-    {effectiveMode === "forecast" && data && chart.length > 0 && !hasForecastValues && <Notice title="No forecast values for this parameter">This model and lead time have stored forecast records, but no usable values for the selected parameter in this window.</Notice>}
+    {effectiveMode === "forecast" && displayData && chart.length > 0 && !hasForecastValues && <Notice title="No forecast values for this parameter">This model and lead time have stored forecast records, but no usable values for the selected parameter in this window.</Notice>}
     {effectiveMode === "forecast" && latestPairs.length > 0 && <section className="forecast-differences" aria-label="Latest forecast and observation differences"><h3>Latest time-aligned comparison</h3><div>{latestPairs.map((point) => { const difference = (point.actual as number) - (point.forecast as number); const station = stations.find((item) => item.icao === point.icao); return <article key={point.icao}><strong>{stationName(point.icao, station?.name)}</strong><span>Observed {Number(point.actual).toFixed(1)} {units[variable]} · {formatNpt(point.actual_t!)} NPT</span><span>{modelName(effectiveModel)} forecast {Number(point.forecast).toFixed(1)} {units[variable]} · valid {formatNpt(point.t)} NPT</span><b>Observed − forecast <em className={difference === 0 ? "" : difference > 0 ? "is-positive" : "is-negative"}>{difference > 0 ? "+" : ""}{difference.toFixed(1)} {units[variable]}</em></b><small>Matched within 30 minutes · {typeof point.lead_hours === "number" ? `${point.lead_hours} h lead` : "Lead unavailable"}</small></article>; })}</div></section>}
-    {data && (!chart.length || !chartHasValues) && !(effectiveMode === "forecast" && chart.length > 0 && !hasForecastValues) && <Notice title="No records in this window">No stored airport records match the selected period. Try choosing 14d or 30d.</Notice>}
+    {displayData && (!chart.length || !chartHasValues) && !(effectiveMode === "forecast" && chart.length > 0 && !hasForecastValues) && <Notice title="No records in this window">No stored airport records match the selected period. Try choosing 14d or 30d.</Notice>}
   </Panel>
   );
 }
