@@ -1,5 +1,7 @@
 # AWS sandbox check
 
+> **Not used.** Forelume does not deploy to AWS: GitHub Actions runs ingestion and the health check, Neon stores the data, and Vercel hosts the app (see `architecture.md`). This checklist is kept only as a record of the original plan.
+
 Fill this from the actual school/lab sandbox before deployment. Do not mark rows complete from repository code alone.
 
 | Check | Result / notes |

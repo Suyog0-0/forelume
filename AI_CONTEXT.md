@@ -26,5 +26,5 @@ The root-level `ai-context.md` and `spec.md` are legacy compatibility copies sup
 - Preserve the TypeScript ES-module, PostgreSQL, React, and Vite architecture already in the repository. Type-check with `npm run typecheck` and run TS scripts with the configured Node type-stripping commands.
 - Keep raw-first ingestion, point-in-time forecast semantics, idempotency, and reader/writer separation intact.
 - Validate external input and use parameterized SQL. Keep secrets in ignored environment files or provider secret stores.
-- Run the smallest relevant tests and builds; report only observed results. Clearly separate local code verification from database, AWS, Neon, Vercel, and GitHub configuration.
+- Run the smallest relevant tests and builds; report only observed results. Clearly separate local code verification from database, Neon, Vercel, and GitHub configuration.
 - Record durable decisions and meaningful progress in the `.ai/` system rather than ephemeral chat logs.

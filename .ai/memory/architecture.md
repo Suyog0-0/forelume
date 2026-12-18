@@ -2,7 +2,7 @@
 
 ## Raw-first ingestion
 
-Save the complete source wrapper before parsing. This permits replay after parser/database failures and makes the raw payload the source of truth. Use S3 for deployed ingestion and PostgreSQL `raw_payload` as the fallback.
+Save the complete source wrapper before parsing. This permits replay after parser/database failures and makes the raw payload the source of truth. Deployed ingestion stores it in the PostgreSQL `raw_payload` table in Neon (`RAW_STORE=db`).
 
 ## Point-in-time scoring
 
@@ -10,7 +10,7 @@ Every forecast keeps `as_of_utc` and `valid_utc`; PostgreSQL enforces `valid_utc
 
 ## Thin wrappers, portable core
 
-Lambda, CLI, and GitHub Actions call shared `lib/` functions. AWS sandbox failure should require changing the wrapper/schedule, not rewriting data logic.
+The CLI, run by GitHub Actions, calls shared `lib/` functions. Changing the scheduler should require changing only the wrapper/schedule, not rewriting data logic.
 
 ## Read/write separation
 

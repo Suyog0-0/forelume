@@ -21,7 +21,7 @@ Authorities: [../architecture.md](../architecture.md) (architecture), [../steps.
 - The `/api/report-comparison` route reads DHM's live MFD `METAR_CODED` report and fetches live NOAA AWC VNKT METAR (stored DB report as fallback), computing signed/absolute gaps only when both reports are ≤2 h old and ≤60 min apart.
 - Neon migrations 001–003 and seed verified (1 station, 3 models); initial ingestion inserted 336 METAR and 216 forecast records. Sample staleness and empty scoreboard are data-availability facts, not defects.
 - Local run behaviour: `npm run dev` starts Vite and the API together (do not also run `npm run api`); env loading is `.env` then `.env.neon` (overrides matching keys), then shell env.
-- Not yet verified (require account access): AWS Lambda/EventBridge/S3 collection, CloudWatch alarms, proof/recovery drills, current-commit Vercel deployment.
+- Not yet verified (require account access): reliable scheduled GitHub Actions collection, proof/recovery drills, current-commit Vercel deployment.
 
 ## Code conventions
 
@@ -35,5 +35,5 @@ Authorities: [../architecture.md](../architecture.md) (architecture), [../steps.
 ## Current priorities
 
 1. Refresh observations/forecasts so health is fresh and the scoreboard accumulates scored pairs.
-2. Provision and verify AWS Lambda/EventBridge/S3 and monitoring with authorized accounts.
+2. Verify scheduled GitHub Actions ingestion and the health check keep data fresh in Neon.
 3. Complete database proof evidence and data-supported findings only after data accumulates.

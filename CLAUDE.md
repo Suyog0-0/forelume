@@ -8,7 +8,7 @@ Forelume ("Forecasts, illuminated by reality") verifies numerical weather-model 
 - Preserve the architecture: raw-first ingestion, point-in-time forecasts (`valid_utc > as_of_utc`), idempotent upserts, reader/writer/admin pool separation.
 - Use `getPool("writer" | "reader" | "admin")` for its intended boundary only. Whitelist SQL identifiers; bind values as parameters.
 - Storage and scheduling are UTC; the UI renders `Asia/Kathmandu` (NPT). Never fabricate weather data, timestamps, or scores.
-- Do not claim database, AWS, Neon, Vercel, or alarm verification without running the account-specific operation.
+- Do not claim database, Neon, Vercel, GitHub Actions, or alarm verification without running the account-specific operation.
 - Never commit or push without explicit user authorization. Never put secrets in tracked files.
 
 ## Before touching code

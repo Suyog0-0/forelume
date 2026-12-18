@@ -15,25 +15,23 @@ The aim is deliberately practical: not to create another forecast, but to answer
 - Validates source quirks, range limits, timestamps, and duplicate records before an idempotent PostgreSQL upsert.
 - Keeps both **as-of** time (when a model was fetched) and **valid** time (when it predicts), preventing hindsight in scores.
 - Scores temperature, dew point, and wind speed against airport observations and a persistence baseline.
-- Provides a React dashboard, read-only API, pipeline-health panel, Lambda entry point, GitHub Actions fallback, and recovery/demo utilities.
+- Provides a React dashboard, read-only API, pipeline-health panel, GitHub Actions ingestion and health check, and recovery/demo utilities.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    EB1["EventBridge<br/>METAR every 30 min"] --> FN["mvr-ingest Lambda<br/>no VPC"]
-    EB2["EventBridge<br/>forecasts every 3 h"] --> FN
+    GH1["GitHub Actions ingest<br/>METAR :10/:40, forecasts every 3 h"] --> FN["scripts/run-ingest.ts"]
     FN -->|fetch| AWC["NOAA Aviation Weather<br/>METAR API"]
     FN -->|fetch one model at a time| OM["Open-Meteo forecast API"]
-    FN -->|raw wrapper first| S3[("S3 raw bucket")]
+    FN -->|raw wrapper first| RAW[("raw_payload table<br/>in Neon")]
     FN -->|validate + idempotent upsert| DB[("Neon PostgreSQL")]
     UI["React dashboard<br/>on Vercel"] --> API["Vercel API functions<br/>read-only"]
     API --> DB
-    GH["GitHub Actions<br/>fallback ingest + health check"] -.-> FN
-    GH -.-> DB
+    GH2["GitHub Actions<br/>hourly health check"] -.-> API
 ```
 
-Each platform dependency has a small, documented fallback: EventBridge/Lambda can be replaced by a GitHub Actions job, and S3 raw storage can be replaced by PostgreSQL’s `raw_payload` table (`RAW_STORE=db`). The data model and operational rules are in [architecture.md](architecture.md); status against the implementation roadmap is in [docs/implementation-progress.md](docs/implementation-progress.md).
+Deployment uses three services: GitHub Actions schedules and runs ingestion and the health check, Neon PostgreSQL stores the data and the raw payloads (`RAW_STORE=db`), and Vercel hosts the dashboard and API. The repository still contains an unused Lambda wrapper (`lambda/`) and an S3 raw-store mode; neither is part of the deployment. The data model and operational rules are in [architecture.md](architecture.md); status against the implementation roadmap is in [docs/implementation-progress.md](docs/implementation-progress.md).
 
 ### Data flow
 
@@ -60,11 +58,11 @@ sequenceDiagram
 |---|---|---|
 | Dashboard | React, Vite, Recharts | Shows the latest METAR, chart, scoreboard, and operations panel in Nepal time. |
 | API | Vercel serverless functions / local Express adapter | Serves read-only dashboard endpoints from PostgreSQL. |
-| Ingest | Node.js ES modules, AWS Lambda wrapper | Fetches, validates, stores raw data, and loads database rows. |
-| Scheduling | AWS EventBridge | Runs METAR ingestion at `:10` and `:40` UTC, and forecasts every three hours. |
-| Raw source of truth | Amazon S3 or PostgreSQL | Preserves each pre-parse JSON wrapper for replay. |
+| Ingest | Node.js ES modules (`scripts/run-ingest.ts`) | Fetches, validates, stores raw data, and loads database rows. |
+| Scheduling | GitHub Actions (`ingest.yml`) | Runs METAR ingestion at `:10` and `:40` UTC with a 24-hour lookback, and forecasts every three hours. GitHub starts scheduled runs on a best-effort basis. |
+| Raw source of truth | PostgreSQL `raw_payload` table | Preserves each pre-parse JSON wrapper for replay. |
 | Database | PostgreSQL (Neon in deployment) | Enforces constraints, stores lineage, and calculates forecast errors. |
-| Resilience | GitHub Actions | Optional ingest fallback and hourly health check outside AWS. |
+| Monitoring | GitHub Actions (`health.yml`) | Hourly check that `/api/health` reports fresh data. |
 
 ## Repository layout
 
@@ -74,12 +72,12 @@ config/                 Station and model configuration
 db/migrations/          Versioned PostgreSQL schema and scoring view
 db/demo/                Point-in-time, constraint, and tuning exercises
 docs/                   Architecture support, decisions, dictionary, progress
-lambda/                 Thin AWS Lambda entry point
+lambda/                 Lambda entry point (not used by the deployment)
 lib/                    Database, ingestion, raw-store, source, and query logic
 scripts/                Migrations, seed, ingest, replay, checksum, local API
 src/                    React dashboard
 test/                   Fast, database-free unit tests
-.github/workflows/      Fallback ingestion and external health check
+.github/workflows/      Scheduled ingestion, health check, and security checks
 ```
 
 ## Data model and scoring
@@ -103,10 +101,10 @@ Temperature, dew point, and wind speed are scored. Wind direction, visibility, a
 
 ### Prerequisites
 
-- Node.js 22.6+ for local TypeScript stripping (Node 22 LTS is the intended baseline; the bundled Lambda output targets Node 20)
+- Node.js 22.6+ for local TypeScript stripping (Node 22 LTS is the intended baseline)
 - npm and Git
 - Docker Desktop and PostgreSQL client tools for the local database path
-- A Neon project for hosted data, and AWS/Vercel/GitHub accounts for deployment
+- A Neon project for hosted data, and Vercel and GitHub accounts for deployment
 
 ### Install
 
@@ -168,8 +166,8 @@ npm run api
 | `DATABASE_URL_DIRECT` | Yes for migration/recovery tools | Direct PostgreSQL URL; local development can reuse `DATABASE_URL`. |
 | `DATABASE_URL_READONLY` | Recommended in deployment | Optional least-privilege URL used by API readers. |
 | `API_PORT` | No | Local Express API port; defaults to `5000` and is set to `5001` locally to avoid macOS AirPlay port conflicts. |
-| `RAW_STORE` | Yes | `s3`, `db`, or `none`; use `db` locally and `s3` on Lambda. |
-| `RAW_BUCKET` | When `RAW_STORE=s3` | Private S3 bucket for raw wrapper JSON. |
+| `RAW_STORE` | Yes | `db` (used locally and by GitHub Actions) or `none`. The code also accepts `s3`, which the deployment does not use. |
+| `RAW_BUCKET` | Only when `RAW_STORE=s3` | Not used by the deployment. |
 | `AWC_BASE` | No | Configurable NOAA AWC API base; defaults to `https://aviationweather.gov/api/data`. |
 
 Never commit `.env`, `.env.neon`, database URLs, AWS credentials, or a `roles.sql` file with real passwords.
@@ -191,12 +189,9 @@ Invalid `variable`, `lead`, and `hours` parameters safely fall back to defaults 
 ## Deployment outline
 
 1. Create a Neon database and apply migrations/seed using its direct and pooled connection URLs.
-2. Create a private encrypted S3 bucket and an IAM Lambda role limited to `s3:PutObject` beneath `raw/*`, plus CloudWatch logs.
-3. Build the TypeScript Lambda source with `npm run build:lambda`. Zip **the generated `index.js` file**, not its folder. In PowerShell from `dist-lambda/`: `tar -a -c -f ../lambda.zip index.js`.
-4. Configure Lambda `mvr-ingest` with Node.js, 256 MB, a 2-minute timeout, no VPC, and `DATABASE_URL`, `RAW_STORE=s3`, `RAW_BUCKET`, and `AWC_BASE`. Its handler is `index.handler`.
-5. Create UTC EventBridge schedules: `10,40 * * * ? *` for `{"mode":"metar"}` and `15 0/3 * * ? *` for `{"mode":"forecast"}`.
-6. Import the repository into Vercel as a Vite project. Add `DATABASE_URL_READONLY` (or `DATABASE_URL` until least-privilege roles are created) and deploy.
-7. Add GitHub secrets `DATABASE_URL` for the optional fallback workflow and `SITE_URL` for the hourly health check. Keep fallback schedules disabled while AWS scheduling is healthy.
+2. Import the repository into Vercel as a Vite project. Add `DATABASE_URL_READONLY` (or `DATABASE_URL` until least-privilege roles are created) and deploy.
+3. Add the GitHub repository secrets (Settings → Secrets and variables → Actions): `DATABASE_URL` (Neon writer URL) for `ingest.yml`, and `SITE_URL` (the deployed `https://` base URL) for `health.yml`. The workflows stop with an error naming any missing secret.
+4. Keep both workflows enabled. `ingest.yml` runs METAR ingestion at `:10` and `:40` UTC with a 24-hour lookback and forecasts at `:17` every three hours; `health.yml` runs hourly. Both can also be started manually (Actions → workflow → Run workflow). GitHub starts scheduled runs on a best-effort basis and may delay or skip them; the 24-hour METAR lookback recovers missed reports on the next run.
 
 The dashboard and Vercel API use one origin, so no CORS configuration or public database access is required.
 
@@ -215,7 +210,7 @@ Run evidence exercises against your own database and record actual commands, tim
 
 ## Implementation status
 
-The code foundation, dashboard, Lambda bundle, workflows, database schema, recovery tools, and project documentation are in the repository. Automated tests, production dashboard build, Lambda bundle build, and live source verification have passed in this workspace. Rollup uses its WebAssembly replacement locally because Windows Application Control blocks its native binary. The current external-account work—local database migration/ingest, Neon, AWS, Vercel, alarms, and real evidence capture—is tracked precisely in [docs/implementation-progress.md](docs/implementation-progress.md).
+The code foundation, dashboard, workflows, database schema, recovery tools, and project documentation are in the repository. Automated tests, production dashboard build, and live source verification have passed in this workspace. Rollup uses its WebAssembly replacement locally because Windows Application Control blocks its native binary. The current external-account work—local database migration/ingest, Neon, Vercel, GitHub Actions, alarms, and real evidence capture—is tracked precisely in [docs/implementation-progress.md](docs/implementation-progress.md).
 
 ## Attribution and limits
 

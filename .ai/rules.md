@@ -30,7 +30,7 @@ Binding rules for code and architecture. Hierarchy: `.ai-instructions` > `CLAUDE
 
 ## Verification honesty
 
-- Do not claim database, AWS, Neon, Vercel, alarm, or recovery success without running the account-specific operation.
+- Do not claim database, Neon, Vercel, GitHub Actions, alarm, or recovery success without running the account-specific operation.
 - Never fabricate weather data, timestamps, scores, or deployment results.
 - After application changes run `npm run typecheck`, `npm test`, and `npm run build` (smallest relevant subset is fine; report actual results).
 

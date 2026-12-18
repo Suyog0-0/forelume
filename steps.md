@@ -4,12 +4,11 @@ This is the repository’s status-aware execution guide. It follows the supplied
 
 ## Part 0 — Local tools, accounts, and project setup
 
-1. Install Node.js 22.6+ (Node 22 LTS is the intended baseline for local TypeScript type stripping), Git, Docker Desktop, a PostgreSQL viewer, and `pg_dump`/`pg_restore`. The bundled Lambda output targets Node 20.
-2. Create GitHub, Neon, Vercel, and AWS sandbox access. Confirm current plan limits and whether the work is permitted by upstream free-use terms.
+1. Install Node.js 22.6+ (Node 22 LTS is the intended baseline for local TypeScript type stripping), Git, Docker Desktop, a PostgreSQL viewer, and `pg_dump`/`pg_restore`.
+2. Create GitHub, Neon, and Vercel access. Confirm current plan limits and whether the work is permitted by upstream free-use terms.
 3. Run `npm ci`, copy `.env.example` to `.env`, and start the local PostgreSQL container from the README.
-4. Record AWS sandbox results in `docs/sandbox-check.md` before relying on EventBridge or Lambda.
 
-**Done when:** `npm run dev` loads locally and the sandbox table contains actual results.
+**Done when:** `npm run dev` loads locally.
 
 ## Part 1 — Database and migrations
 
@@ -28,15 +27,15 @@ This is the repository’s status-aware execution guide. It follows the supplied
 
 **Done when:** source checks pass, the duplicate METAR run is safe, and DQ results are understood.
 
-## Part 3 — AWS deployment and collection
+## Part 3 — GitHub Actions collection
 
 1. Validate one ingest against Neon from the laptop.
-2. Create a private, encrypted raw S3 bucket and a minimal Lambda role.
-3. Build `lambda/ingest.ts` with `npm run build:lambda`, upload `lambda.zip`, use `index.handler`, set the documented environment variables, memory, timeout, and no VPC.
-4. Run the `check`, seven-day METAR, forecast, and repeat-METAR Lambda test events.
-5. Configure both EventBridge schedules. Only enable scheduled GitHub fallback if AWS scheduling or Lambda cannot run.
+2. Add the `DATABASE_URL` repository secret (Neon writer URL) under Settings → Secrets and variables → Actions.
+3. Run `ingest.yml` manually in `metar` and then `forecast` mode, and check each run's summary (`status: 'ok'`, `rejected: 0`).
+4. Run a seven-day backfill once (`metar 168`) from the laptop against Neon.
+5. Keep the `ingest.yml` schedules enabled: METAR at `:10` and `:40` UTC with a 24-hour lookback, forecasts at `:17` every three hours. GitHub runs schedules on a best-effort basis, so check `/api/ops` for gaps.
 
-**Done when:** Neon receives an automated `ingest_run` every 30 minutes and backfill exists.
+**Done when:** scheduled `ingest_run` rows keep arriving in Neon and backfill exists.
 
 ## Part 4 — API and dashboard
 
@@ -65,9 +64,8 @@ This is the repository’s status-aware execution guide. It follows the supplied
 
 ## Part 7 — Monitoring
 
-1. Create and confirm SNS email notifications.
-2. Configure Lambda error and invocation-freshness CloudWatch alarms; test and restore a deliberately wrong raw-bucket setting.
-3. Set `SITE_URL` in GitHub, run the external health check, and retain its result.
+1. Confirm GitHub Actions failure notifications reach you (they go to the user who last changed each workflow's schedule, and to whoever starts a manual run).
+2. Set `SITE_URL` in GitHub, run the external health check, and retain its result.
 
 **Done when:** one alert test and one healthy external check have completed.
 
@@ -75,7 +73,7 @@ This is the repository’s status-aware execution guide. It follows the supplied
 
 1. Write only data-supported findings with sample sizes in `docs/findings.md`.
 2. Rehearse the eight-minute demo, warm Neon before it, and retain a video plan B.
-3. If the project ends: disable schedules, delete Lambda/S3/alarms/logs, disable workflows, then remove hosted data/services only after the demo is no longer needed.
+3. If the project ends: disable the GitHub Actions workflows, then remove hosted data/services only after the demo is no longer needed.
 
 **Done when:** the demo has been rehearsed twice and evidence/findings accurately match the data.
 

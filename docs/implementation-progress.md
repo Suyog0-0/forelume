@@ -2,6 +2,8 @@
 
 Last updated: 6 Dec 2026 (Asia/Kathmandu)
 
+> **Note (18 Dec 2026):** this is a dated record. AWS (Lambda, EventBridge, S3) was later dropped from the plan; GitHub Actions is now the ingestion scheduler and its schedules are enabled. See `architecture.md` for the current deployment.
+
 This record distinguishes committed code from account-specific actions. It does not mark a deployment or database exercise complete unless it was actually run.
 
 | Roadmap part | Code/documentation state | Verified | Remaining manual work |

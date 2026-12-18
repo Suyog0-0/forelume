@@ -7,7 +7,7 @@ Provide a small, auditable dashboard that answers how accurately configured weat
 ## Functional requirements
 
 1. Collect VNKT METAR observations every 30 minutes and forecast snapshots every three hours.
-2. Preserve raw payloads before parsing, with S3 primary storage and PostgreSQL fallback.
+2. Preserve raw payloads before parsing, in the PostgreSQL `raw_payload` table.
 3. Normalize known source quirks and log rejects/data-quality issues without corrupting valid data.
 4. Idempotently load observations and forecasts with run lineage and new/updated/unchanged counts.
 5. Persist both forecast as-of and valid timestamps, and reject forecasts about the past.
@@ -33,7 +33,7 @@ Provide a small, auditable dashboard that answers how accurately configured weat
 
 ## Main risks
 
-1. AWS sandbox or network restrictions can block Lambda/provider/Neon access; GitHub Actions and database raw storage are fallbacks.
+1. GitHub Actions starts scheduled runs on a best-effort basis and can delay or skip them; the 24-hour METAR lookback and manual `metar 168` backfill recover missed reports.
 2. Provider model IDs or terms can change; `npm run check` is required before collection/deployment.
 3. A single airport and short dataset can yield small samples; the interface must show sample sizes and documentation must avoid general claims.
 

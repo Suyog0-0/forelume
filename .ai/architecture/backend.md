@@ -37,13 +37,13 @@ Shared plumbing: `api/http.ts` (CORS, JSON, param clamping) and `lib/http.ts`. R
 
 ## Ingestion runners
 
-- `lambda/ingest.ts` — Lambda wrapper (build: `npm run build:lambda`), modes `metar` (default 3-h overlapping window; `hours: 168` backfill), `forecast` (4-day response, retain ≤72 h ahead), `check`.
-- Schedules: EventBridge `cron(10,40 * * * ? *)` METAR, `cron(15 0/3 * * ? *)` forecasts.
-- GitHub Actions: `.github/workflows/ingest.yml` runs the same core (METAR at `:10`/`:40` with a 12-hour lookback, because scheduled runs can start hours late; forecasts every 3 h); `health.yml` calls `/api/health` hourly.
+- GitHub Actions is the only scheduler. `.github/workflows/ingest.yml` runs `scripts/run-ingest.ts` with `RAW_STORE=db`: METAR at `:10`/`:40` UTC with a 24-hour lookback (scheduled runs can start hours late or be skipped), forecasts at `:17` every 3 h; manual runs take a `metar`/`forecast` input. `health.yml` calls `/api/health` hourly. Secrets: `DATABASE_URL`, `SITE_URL`.
+- `scripts/run-ingest.ts` modes: `metar [hours]` (default 3, max 168 for a seven-day backfill), `forecast` (4-day response, retain ≤72 h ahead).
+- `lambda/ingest.ts` and the S3 raw-store mode are unused code; no AWS resources are deployed.
 
 ## Deployment (Vercel)
 
 - `vercel.json` — framework `vite`, build `npm run build`, output `dist/`; security headers incl. strict CSP for `/` and stricter CSP for `/api/*`.
 - API functions are transpiled by Vercel's isolated TypeScript pipeline — no Node type-library pin in `tsconfig.json` (do not add one; see troubleshooting).
 - Runtime: Node.js >= 22.6 required (type stripping + global WebSocket for DHM).
-- Environment (names only; values in provider config, never in repo): `DATABASE_URL`, `DATABASE_URL_POOLED`, `DATABASE_URL_DIRECT`, `DATABASE_URL_READONLY`, `API_PORT`, `RAW_STORE`, `RAW_BUCKET`, `AWC_BASE`, `ALLOWED_ORIGINS`, `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`, `SITE_URL` (GitHub health check). See `.env.example`.
+- Environment (names only; values in provider config, never in repo): `DATABASE_URL`, `DATABASE_URL_POOLED`, `DATABASE_URL_DIRECT`, `DATABASE_URL_READONLY`, `API_PORT`, `RAW_STORE` (`db` in deployment), `AWC_BASE`, `ALLOWED_ORIGINS`, `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`, `SITE_URL` (GitHub health check). See `.env.example`.

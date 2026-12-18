@@ -6,11 +6,11 @@ A forecast is only meaningful relative to what was known when it was obtained. F
 
 ## One ingest core, thin wrappers
 
-Source fetching, parsing, validation, raw persistence, and loading belong in `lib/`. Lambda, CLI, and GitHub Actions are small entry points. This minimizes moving parts for the AWS sandbox and preserves a working fallback if one platform becomes unavailable.
+Source fetching, parsing, validation, raw persistence, and loading belong in `lib/`. The CLI (`scripts/run-ingest.ts`), run by GitHub Actions, is a small entry point. This keeps scheduling separate from data logic, so changing the scheduler does not change the pipeline. (An unused Lambda wrapper also exists in `lambda/`.)
 
 ## Raw data is saved before parsing
 
-Raw responses are the recovery source. Saving a wrapper before parsing means a source response can be replayed after logic or database failures. S3 is the primary deployment store; the PostgreSQL fallback is useful for local work and constrained environments.
+Raw responses are the recovery source. Saving a wrapper before parsing means a source response can be replayed after logic or database failures. The deployment stores wrappers in the PostgreSQL `raw_payload` table in Neon (`RAW_STORE=db`); the code's S3 mode is not used.
 
 ## Score against persistence, not only other models
 

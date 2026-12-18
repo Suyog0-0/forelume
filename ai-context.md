@@ -10,7 +10,7 @@ FORELUME verifies weather forecasts at Kathmandu’s VNKT airport. It stores off
 - PostgreSQL via `pg`; Neon is the intended hosted database.
 - React, Vite, and Recharts for the dashboard.
 - Express only as the local adapter for Vercel-compatible API handlers.
-- AWS Lambda/EventBridge/S3 for the primary ingest path; GitHub Actions as fallback and external monitor.
+- GitHub Actions for scheduled and manual ingestion (`ingest.yml`) and the hourly health check (`health.yml`); Neon PostgreSQL for data and raw payloads; Vercel for the dashboard and API. No AWS resources are deployed; `lambda/` is unused code.
 
 ## Architecture
 
@@ -22,7 +22,7 @@ All storage/scheduling timestamps are UTC. The UI formats timestamps in `Asia/Ka
 
 - Environment configuration: `.env.example` is safe to commit; `.env*` is ignored except the example file.
 - Local dev/API configuration: both commands load `.env`, then `.env.neon` when present. `.env.neon` overrides matching file values; shell environment variables override both. `npm run dev` starts Vite and the API together; use `npm run api` by itself only when starting the API separately.
-- Raw storage modes: `s3`, `db`, or `none`; database is the local/fallback mode.
+- Raw storage modes: `db` (deployment and local), `none`, and an unused `s3` mode.
 - Natural keys: observations use `(station_id, report_time)`; forecasts use `(station_id, model_id, as_of_utc, valid_utc)`.
 - API parameters: validate using `lib/params.ts`; never interpolate untrusted fields into SQL.
 - Dashboard: components fetch their own bounded read endpoints; `App` refreshes current observation and ops data each minute.

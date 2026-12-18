@@ -28,36 +28,35 @@ FORELUME repeatedly captures what three numerical weather models predicted and w
 flowchart LR
   METAR["NOAA Aviation Weather<br/>METAR API"] --> IN["Ingest core<br/>plain Node functions"]
   OM["Open-Meteo<br/>one model per call"] --> IN
-  SCH1["EventBridge<br/>:10 and :40 UTC"] --> L["mvr-ingest Lambda"]
-  SCH2["EventBridge<br/>every 3 hours"] --> L
-  L --> IN
-  IN --> RAW["S3 raw JSON<br/>or raw_payload table"]
+  SCH["GitHub Actions ingest.yml<br/>METAR :10/:40, forecasts :17 every 3 h"] --> CLI["scripts/run-ingest.ts"]
+  CLI --> IN
+  IN --> RAW["raw_payload table<br/>in Neon"]
   IN --> PG[("PostgreSQL / Neon")]
   WEB["React dashboard"] --> VF["Vercel read-only API"]
   VF --> PG
   VF --> DHM["DHM live aviation METAR feed"]
   VF --> AWC["AWC live METAR API"]
-  GH["GitHub Actions\nfallback + health check"] -.-> IN
-  GH -.-> PG
+  GH["GitHub Actions health.yml<br/>hourly"] -.-> VF
 ```
 
-The ingest core is intentionally portable. Lambda, a command-line script, and GitHub Actions call the same functions; moving off an AWS sandbox is a wrapper change rather than a pipeline rewrite.
+Deployment uses GitHub Actions for scheduled and manual ingestion and the health check, Neon PostgreSQL for the data and raw payloads, and Vercel for the dashboard and read-only API. The ingest core in `lib/` is plain Node functions, so `scripts/run-ingest.ts` (the entry point GitHub Actions uses) is a thin caller. The repository also contains an unused Lambda wrapper (`lambda/ingest.ts`) and an S3 raw-store mode; neither is deployed.
 
 ## Schedules and modes
 
 | Scheduler | Expression | Event | Purpose |
 |---|---|---|---|
-| EventBridge `mvr-metar` | `cron(10,40 * * * ? *)` | `{"mode":"metar"}` | Captures reports after the expected `:00` and `:30` publication times. |
-| EventBridge `mvr-forecast` | `cron(15 0/3 * * ? *)` | `{"mode":"forecast"}` | Captures each configured model every three hours. |
-| GitHub Actions `ingest.yml` | `10,40 * * * *` | `metar 12` | METAR ingest with a 12-hour lookback, because GitHub can start scheduled runs hours late or skip them. |
-| GitHub Actions `ingest.yml` | `17 */3 * * *` | `forecast` | Forecast ingest; the lookback argument does not apply. |
+| GitHub Actions `ingest.yml` | `10,40 * * * *` | `metar 24` | Captures reports after the expected `:00` and `:30` publication times, with a 24-hour lookback. |
+| GitHub Actions `ingest.yml` | `17 */3 * * *` | `forecast` | Captures each configured model every three hours; the lookback argument does not apply. |
+| GitHub Actions `health.yml` | `23 * * * *` | — | Calls `/api/health` and fails unless it reports `fresh`. |
 
-`mvr-ingest` runs with 256 MB, a two-minute timeout, and **no VPC** so it can reach public data sources and Neon. It supports:
+GitHub starts scheduled runs on a best-effort basis: runs can start late or be skipped under load. The 24-hour METAR lookback lets the next run recover reports missed during a gap of up to a day. Both workflows can also be started manually; `ingest.yml` takes a `metar` or `forecast` mode input.
 
-- `metar` (default): fetch a deliberately overlapping window: three hours by default, 12 hours from the GitHub Actions workflow. Reports already stored are counted as unchanged, not duplicated.
+`scripts/run-ingest.ts` modes:
+
+- `metar [hours]` (default 3 hours; the workflow passes 24): fetch a deliberately overlapping window. Reports already stored are counted as unchanged, not duplicated.
 - `forecast`: fetch a four-day response per model and retain only future values up to 72 hours ahead.
-- `check`: test upstream sources only; no raw save or database write.
-- `metar` with `hours: 168`: one-time seven-day backfill.
+- `metar 168`: one-time seven-day backfill, the most the AWC API window allows.
+- Upstream checks without any write: `npm run check`.
 
 ## Source handling
 
@@ -101,7 +100,7 @@ raw/metar/{yyyy}/{mm}/{dd}/{HH}/{run_id}.json
 raw/forecast/{yyyy}/{mm}/{dd}/{HH}/{run_id}.json
 ```
 
-Set `RAW_STORE=s3` in AWS, `db` for a PostgreSQL fallback, or `none` only when a raw replay guarantee is not required. The raw source is saved before parsing or database processing. If the database is unavailable with S3 storage, data remains available for later replay.
+The deployment uses `RAW_STORE=db`, which saves each wrapper to the `raw_payload` table in Neon; `none` is only for cases where a raw replay guarantee is not required. The raw source is saved before parsing or database processing. Each run stores its own wrapper (the key includes the run ID), so overlapping METAR windows store repeated raw reports even though normalized observations are not duplicated.
 
 ## Validation and idempotency
 
@@ -113,7 +112,7 @@ Set `RAW_STORE=s3` in AWS, `db` for a PostgreSQL fallback, or `none` only when a
 | Dew point more than 1°C over temperature | Null dew point and log. |
 | Forecast valid time not after as-of or beyond 72h | Skip and count; do not create a quality issue. |
 | Bad payload or one failed model/source | Log; run becomes `partial`. |
-| Every fetch failed | Record `failed`; Lambda throws for alarm visibility. |
+| Every fetch failed | Record `failed`; the CLI exits non-zero so the GitHub Actions run fails. |
 | Duplicate row in one file | Keep the final record. |
 
 Database `CHECK` constraints repeat numerical range rules and enforce `valid_utc > as_of_utc`. Natural-key upserts make source reprocessing safe. Observation records update only when raw METAR text changes, which permits a METAR correction but otherwise reports an unchanged count. A unique DQ index prevents an exact raw-wrapper replay from duplicating quality logs without giving the writer role `DELETE` permission.
@@ -159,18 +158,18 @@ The API is read-only and uses `DATABASE_URL_READONLY` when available. Query para
 - A transient network failure gets three attempts with incremental backoff.
 - A later overlapping METAR run can fill a source gap.
 - The Ops API exposes data age, run status, rejects, completeness, and row counts.
-- CloudWatch should alarm on Lambda errors and two hours without an invocation.
-- The GitHub Actions health check calls `/api/health` hourly, providing a monitor outside the AWS sandbox.
+- A failed ingest run fails its GitHub Actions job, and GitHub notifies the user who last changed the workflow's schedule.
+- The GitHub Actions health check calls `/api/health` hourly and fails when the latest airport report is more than 120 minutes old.
 - `scripts/replay.ts` reloads saved raw wrappers; `scripts/checksum.ts` compares before/after counts and checksums.
 - The database proof exercises use a local scratch table for `EXPLAIN ANALYZE`, separate writer/reader roles, and a tested `pg_dump`/`pg_restore` recovery drill.
 
 ## Security boundary
 
-The Lambda role should have CloudWatch log permissions and only `s3:PutObject` under its own raw bucket prefix. Credentials belong in Lambda, Vercel, or GitHub secret settings—never the repository or logs. After the proof layer is applied, ingest uses an INSERT/UPDATE-only writer role and the deployed dashboard uses an API role with SELECT only.
+Credentials belong in Vercel environment variables or GitHub Actions repository secrets, never in the repository or logs. After the proof layer is applied, ingest uses an INSERT/UPDATE-only writer role and the deployed dashboard uses an API role with SELECT only.
 
 ## Known limits and external decisions
 
 - Provider terms, model IDs, free-plan limits, and service availability must be checked at the time of deployment.
-- The AWS sandbox might prevent outbound Lambda access or delete resources between sessions; test `{"mode":"check"}` immediately after deploy.
-- Vercel Hobby cron is not the scheduler; EventBridge is primary and GitHub Actions is fallback.
+- GitHub Actions is the scheduler. Its scheduled runs are best-effort and can be delayed or skipped; gaps longer than the 24-hour lookback need a manual `metar 168` backfill within seven days.
+- Vercel Hobby cron is not the scheduler.
 - A short, single-airport dataset must display sample sizes and avoid seasonal/general claims.

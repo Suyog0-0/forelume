@@ -5,7 +5,7 @@ This is a concise companion to the authoritative [architecture](../architecture.
 ## Required behavior
 
 1. Capture VNKT METAR observations every 30 minutes and forecast snapshots for the configured models every three hours.
-2. Save raw source responses before parsing; use S3 in deployment and PostgreSQL raw storage as the local/fallback option.
+2. Save raw source responses before parsing; use the PostgreSQL `raw_payload` table (in Neon for deployment).
 3. Validate known source quirks and ranges, preserve run lineage, and make raw-wrapper replay idempotent.
 4. Store forecast `as_of_utc` and `valid_utc`, reject invalid forecast times, and score only against exact observed valid times.
 5. Show temperature, dew point, and wind accuracy by lead time with MAE, bias, persistence baseline, and sample sizes.
