@@ -5,6 +5,7 @@ import { useNepalWeather } from "../useNepalWeather";
 import { weatherCondition, weatherSummary } from "../weather";
 import { formatRelativeMinutes, nptDateKey, parseNptIso } from "../simpleComparison";
 import { resolveCanonicalHeroReading } from "../weatherTruth";
+import { isNight } from "../solar";
 import Icon from "./ui/Icon";
 import { MetricIcon } from "./icons/AppIcon";
 import WeatherIcon from "./icons/WeatherIcon";
@@ -115,7 +116,7 @@ function HeroWeather({ weather, loading, todayIndex, now }: { weather: NepalWeat
             <strong className="sw-temp">{heroReading.tempWhole === null ? "—" : heroReading.tempWhole}<span>°C</span></strong>
             <div className="sw-condition-badge">
               <span className="wx-icon-badge" data-wx-tone={condition.tone}>
-                <WeatherIcon className="sw-hero-icon" condition={condition.icon} size={32} label={condition.label} animate />
+                <WeatherIcon className="sw-hero-icon" condition={condition.icon} size={32} label={condition.label} night={isNight(new Date(now), weather.location.latitude, weather.location.longitude)} />
               </span>
               <div>
                 <p className="sw-condition-label">

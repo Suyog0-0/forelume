@@ -55,7 +55,7 @@ function ModelSource({ model, response }: { model: SourceModelSummary; response:
     </div>
     {chartSeries.length ? <>
       <div className="source-chart-title"><h4>Forecast versus station observations</h4><span>{response.lead_hours}-hour issue lead · paired within ±{response.tolerance_minutes} min</span></div>
-      <div className="source-chart-wrap"><ResponsiveContainer width="100%" height="100%"><LineChart data={chartSeries} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
+      <div className="source-chart-wrap" role="img" aria-label="Line chart of forecast versus station observations"><ResponsiveContainer width="100%" height="100%"><LineChart accessibilityLayer={false} data={chartSeries} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
         <CartesianGrid stroke="var(--chart-grid)" vertical={false} />
         <XAxis dataKey="valid_utc" tickFormatter={formatNpt} minTickGap={48} tick={{ fill: "var(--chart-axis)", fontSize: 11 }} />
         <YAxis width={45} unit="°C" domain={["auto", "auto"]} tick={{ fill: "var(--chart-axis)", fontSize: 11 }} />
@@ -69,7 +69,7 @@ function ModelSource({ model, response }: { model: SourceModelSummary; response:
     </> : <Notice title="No matched forecast and observation pairs">This period and lead time do not contain forecast values paired with a nearby station report. Older snapshots without a stored model initialization time are not included in verification.</Notice>}
     {updates.length > 0 && <div className="source-update-chart">
       <div className="source-chart-title"><h4>Model data availability intervals</h4><span>{cadence}</span></div>
-      <div className="source-chart-wrap compact"><ResponsiveContainer width="100%" height="100%"><BarChart data={updates} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
+      <div className="source-chart-wrap compact" role="img" aria-label="Bar chart of model data availability intervals"><ResponsiveContainer width="100%" height="100%"><BarChart accessibilityLayer={false} data={updates} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
         <CartesianGrid stroke="var(--chart-grid)" vertical={false} /><XAxis dataKey="time" minTickGap={36} tick={{ fill: "var(--chart-axis)", fontSize: 11 }} /><YAxis width={45} unit=" min" tick={{ fill: "var(--chart-axis)", fontSize: 11 }} /><Tooltip labelFormatter={(_, payload) => payload?.[0]?.payload?.title ?? "Availability interval"} formatter={(value) => [`${Number(value).toFixed(0)} min`, "Observed interval"]} />
         {model.expected_interval_seconds && <ReferenceLine y={model.expected_interval_seconds / 60} stroke="var(--series-obs)" strokeDasharray="4 4" label={{ value: "Typical", fill: "var(--chart-axis)", fontSize: 10, position: "insideTopRight" }} />}
         <Bar dataKey="interval_minutes" name="Availability interval" fill="var(--series-2)" radius={[3, 3, 0, 0]} isAnimationActive={false} />

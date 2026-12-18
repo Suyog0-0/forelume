@@ -271,9 +271,9 @@ export default function LiveComparisonAnalytics({ latestArchive }: LiveCompariso
 
           {/* Primary Concise Chart */}
           {chartView === "trend" ? (
-            <div className="chart-wrap">
+            <div className="chart-wrap" role="img" aria-label="Line chart of airport observed temperature against the Open-Meteo forecast over the last 24 hours, Nepal time">
               <ResponsiveContainer width="100%" height="100%">
-                <ComposedChart data={combined.series} margin={{ left: -4, right: 12, top: 8, bottom: 0 }}>
+                <ComposedChart data={combined.series} margin={{ left: -4, right: 12, top: 8, bottom: 0 }} accessibilityLayer={false}>
                   <defs>
                     <linearGradient id="dwFcArea" x1="0" y1="0" x2="0" y2="1">
                       <stop offset="0%" stopColor="var(--fc-color)" stopOpacity={0.16} />
@@ -302,9 +302,9 @@ export default function LiveComparisonAnalytics({ latestArchive }: LiveCompariso
               </ResponsiveContainer>
             </div>
           ) : diffBars.length > 0 ? (
-            <div className="chart-wrap">
+            <div className="chart-wrap" role="img" aria-label="Bar chart of the hourly difference between observed and forecast temperature">
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={diffBars} margin={{ left: -4, right: 12, top: 8, bottom: 0 }}>
+                <BarChart data={diffBars} margin={{ left: -4, right: 12, top: 8, bottom: 0 }} accessibilityLayer={false}>
                   <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" vertical={false} />
                   <XAxis dataKey="iso" tickFormatter={(v) => formatNpt(String(v))} minTickGap={68} tickMargin={8} tickLine={false} axisLine={{ stroke: "var(--chart-grid)" }} tick={{ fill: "var(--chart-axis)", fontSize: 11 }} />
                   <YAxis width={42} unit="°C" tickLine={false} axisLine={false} tick={{ fill: "var(--chart-axis)", fontSize: 11 }} />

@@ -3,6 +3,7 @@ import { Area, CartesianGrid, ComposedChart, Line, ReferenceArea, ReferenceLine,
 import type { NepalWeatherResponse } from "../contracts";
 import { buildSimpleComparison, formatRelativeMinutes, parseNptIso, type ComparisonPoint } from "../simpleComparison";
 import { formatTempPrecise } from "../weatherTruth";
+import { isNight } from "../solar";
 import { formatNpt, formatNptDetailed } from "../time";
 import { weatherCondition } from "../weather";
 import AgreementMetric from "./ui/AgreementMetric";
@@ -412,9 +413,9 @@ export default function SimpleWeatherComparison({
       {metric === "temperature_comparison" ? (
         series.length > 0 ? (
           <div className="sw-comp-chart-scroll">
-            <div className="sw-comp-chart-wrap">
+            <div className="sw-comp-chart-wrap" role="img" aria-label="Temperature chart: airport observations up to now, Open-Meteo forecast for the past and coming hours, Nepal time">
               <ResponsiveContainer width="100%" height="100%">
-                <ComposedChart data={series} margin={{ top: 18, right: 16, left: -4, bottom: 0 }}>
+                <ComposedChart data={series} margin={{ top: 18, right: 16, left: -4, bottom: 0 }} accessibilityLayer={false}>
                   <defs>
                     <linearGradient id="swForecastFill" x1="0" y1="0" x2="0" y2="1">
                       <stop offset="0%" stopColor="var(--fc-color)" stopOpacity={0.18} />
@@ -492,9 +493,9 @@ export default function SimpleWeatherComparison({
         )
       ) : (
         <div className="sw-comp-chart-scroll">
-          <div className="sw-comp-chart-wrap">
+          <div className="sw-comp-chart-wrap" role="img" aria-label="Hourly chart of the selected measurement, Nepal time">
             <ResponsiveContainer width="100%" height="100%">
-              <ComposedChart data={secondaryChartData} margin={{ top: 14, right: 16, left: -4, bottom: 0 }}>
+              <ComposedChart data={secondaryChartData} margin={{ top: 14, right: 16, left: -4, bottom: 0 }} accessibilityLayer={false}>
                 <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" vertical={false} />
                 <XAxis
                   dataKey="iso"
@@ -561,7 +562,7 @@ export default function SimpleWeatherComparison({
                 <article className={`simple-hour${idx === 0 ? " is-now" : ""}`} key={time}>
                   <time dateTime={time}>{hourCardLabel(time, idx)}</time>
                   <span className="wx-mini-badge" data-wx-tone={condition.tone}>
-                    <WeatherIcon condition={condition.icon} size={18} label={condition.label} />
+                    <WeatherIcon condition={condition.icon} size={18} label={condition.label} night={isNight(new Date(parseNptIso(time)), weather.location.latitude, weather.location.longitude)} />
                   </span>
                   <strong>{tempLabel(weather.forecast.hourly.temperature_2m?.[index])}</strong>
                   <span className="hour-condition" data-wx-tone={condition.tone}>{condition.label}</span>

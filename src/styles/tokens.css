@@ -65,22 +65,39 @@
 
   --text: #161615;
   --text-2: #57534e;
-  --text-3: #78716c;
+  --text-3: #67605a;
   --text-inverse: #ffffff;
 
-  --accent: #1D4ED8;
-  --accent-hover: #3B82F6;
-  --accent-soft: #eff6ff;
-  --accent-text: #1D4ED8;
+  /* Interface chrome: a neutral slate ink, so orange and blue stay reserved for data (Two Truths Rule). */
+  --accent: #2e3538;
+  --accent-hover: #1c2124;
+  --accent-soft: #e6e9ea;
+  --accent-text: #2e3538;
 
-  --focus: #C2410C;
+  /* Keyboard focus is ink, never a data colour. */
+  --focus: #161615;
   --focus-ring: color-mix(in srgb, var(--focus) 30%, transparent);
+
+  --danger: #b91c1c;
+  --danger-soft: #fee2e2;
+  --danger-text: #7f1d1d;
+
+  /* Charts */
+  --chart-grid: #e7e3da;
+  --chart-axis: #67605a;
+  --chart-axis-subtle: #8a837c;
+  --series-obs: #c2410c;
+  --series-1: #1d4ed8;
+  --series-2: #15803d;
+  --series-3: #a16207;
+  --series-4: #7e22ce;
+  --series-5: #be185d;
 
   /* Source colors - Aviation Weather (observation) = orange (#C2410C), Open-Meteo = blue (#1D4ED8) */
   --obs-color: #C2410C;
   --obs-color-hover: #EA580C;
   --obs-soft: #fff7ed;
-  --obs-tint: rgb(251, 146, 60) / 0.08;
+  --obs-tint: rgb(251 146 60 / 0.08);
   --obs-border: color-mix(in srgb, var(--obs-color) 35%, transparent);
   --obs-accent: var(--obs-color);
   --fc-accent: var(--fc-color);
@@ -93,14 +110,12 @@
   --fc-text: #1E3A8A;
 
   /* --- Surface variants --- */
-  --hero-surface: linear-gradient(135deg, #ffffff 0%, #fafafa 100%);
-  --hero-surface-alt: linear-gradient(155deg, #fafafa 0%, #f5f5f4 100%);
-  /* Stitch atmospheric hero band — dual radial glow (orange west, blue east) */
-  --hero-atmosphere:
-    radial-gradient(ellipse 65% 55% at 22% 28%, rgba(234, 88, 12, 0.09), transparent 70%),
-    radial-gradient(ellipse 55% 50% at 82% 20%, rgba(59, 130, 246, 0.07), transparent 65%);
-  --temp-bar-track: #f2f2f7;
-  --temp-bar-fill: linear-gradient(90deg, #3B82F6 0%, #05966d 50%, #C2410C 100%);
+  --hero-surface: var(--surface);
+  --hero-surface-alt: var(--surface-2);
+  /* Flat deck: no decorative glow; orange and blue are reserved for data. */
+  --hero-atmosphere: none;
+  --temp-bar-track: #ebe7df;
+  --temp-bar-fill: #57534e;
 
   --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.05);
   --shadow-sm: 0 2px 4px rgba(0, 0, 0, 0.05);
@@ -109,14 +124,15 @@
   --shadow-xl: 0 16px 40px rgba(0, 0, 0, 0.1);
   --shadow-hero: 0 12px 40px -8px rgba(0, 0, 0, 0.15), 0 2px 4px rgba(0, 0, 0, 0.1);
   --shadow-pop: 0 16px 40px rgba(0, 0, 0, 0.15), 0 0 0 1px rgba(255, 255, 255, 0.05);
-  --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.06), 0 4px 6px -2px rgba(0, 0, 0, 0.04);
+  /* Floating-Only Shadow Rule: in-flow panels are flat. */
+  --shadow-card: none;
   --warn-border: color-mix(in srgb, var(--warn) 22%, transparent);
-  --skeleton: #f3f4f7;
+  --skeleton: #ebe7df;
 
   --control-hover: var(--surface);
   --control-active-bg: var(--surface-2);
   --control-disabled: var(--surface);
-  --warn: #F59E0B;
+  --warn: #b45309;
   --warn-soft: #FEF3C7;
   --warn-text: #92400E;
   --ok: #15803D;
@@ -130,42 +146,43 @@
 :root[data-theme="dark"] {
   color-scheme: dark;
   --bg: #0b0f17;
-  --surface: #0b0f17;
-  --surface-2: #121722;
-  --surface-3: #181f2e;
-  --surface-elevated: #1d2534;
-  --input-bg: #181f2e;
-  --control-active: #1e2a33;
+  --surface: #10151f;
+  --surface-2: #161c28;
+  --surface-3: #1d2433;
+  --surface-elevated: #222a3a;
+  --input-bg: #1d2433;
+  --control-active: #273042;
 
-  --border: #20293b;
-  --border-subtle: #181f2e;
-  --border-strong: #6e7d92;
-  --border-focus: #6e7d92;
+  --border: #232c3e;
+  --border-subtle: #1b2230;
+  --border-strong: #7f8ea4;
+  --border-focus: #7f8ea4;
 
   --text: #f2f0eb;
-  --text-2: #9ca3af;
-  --text-3: #6e7d92;
+  --text-2: #a3aab5;
+  --text-3: #8391a6;
   --text-inverse: #0b0f17;
 
-  --accent: #93c5fd;
-  --accent-hover: #bae6fd;
-  --accent-soft: #1e3a5f;
-  --accent-text: #BAE6FD;
+  /* Interface chrome: neutral, so orange and blue stay reserved for data. */
+  --accent: #cfd6dc;
+  --accent-hover: #eef1f3;
+  --accent-soft: #222b38;
+  --accent-text: #dde3e8;
 
-  --focus: #FDBA74;
+  --focus: #f2f0eb;
   --focus-ring: color-mix(in srgb, var(--focus) 30%, transparent);
 
   --warn: #FCD34D;
-  --warn-soft: #FEF3C7;
-  --warn-text: #451A03;
+  --warn-soft: #3a2b07;
+  --warn-text: #fde68a;
 
   --danger: #FCA5A5;
-  --danger-soft: #FEE2E2;
-  --danger-text: #7F1D1D;
+  --danger-soft: #3d1414;
+  --danger-text: #fecaca;
 
   --ok: #86EFAC;
-  --ok-soft: #DCFCE7;
-  --ok-text: #052E16;
+  --ok-soft: #0f2e1b;
+  --ok-text: #bbf7d0;
 
   --series-obs: #fdba74;
   --series-1: #3b82f6;
@@ -174,8 +191,8 @@
   --series-4: #a855f7;
   --series-5: #ec4899;
 
-  --chart-grid: #181f2e;
-  --chart-axis: #6e7d92;
+  --chart-grid: #1f2736;
+  --chart-axis: #8391a6;
   --chart-axis-subtle: #6e7d92;
   --obs-color: #FDBA74;
   --obs-color-hover: #FCD34D;
@@ -192,12 +209,11 @@
   --obs-accent: var(--obs-color);
   --fc-accent: var(--fc-color);
 
-  --hero-surface: linear-gradient(135deg, #0b0f17 0%, #0b0f17 100%);
-  --hero-atmosphere:
-    radial-gradient(ellipse 65% 55% at 22% 28%, rgba(234, 88, 12, 0.16), transparent 70%),
-    radial-gradient(ellipse 55% 50% at 82% 20%, rgba(59, 130, 246, 0.14), transparent 65%);
-  --temp-bar-track: #181f2e;
-  --temp-bar-fill: linear-gradient(90deg, #3B82F6 0%, #22c55e 50%, #FCD34D 100%);
+  --hero-surface: var(--surface);
+  --hero-surface-alt: var(--surface-2);
+  --hero-atmosphere: none;
+  --temp-bar-track: #1d2433;
+  --temp-bar-fill: #a3aab5;
 
   --shadow-xs: 0 1px 3px rgba(0, 0, 0, 0.3);
   --shadow-sm: 0 4px 6px rgba(0, 0, 0, 0.2);
@@ -205,9 +221,9 @@
   --shadow-lg: 0 12px 24px rgba(0, 0, 0, 0.2);
   --shadow-xl: 0 24px 32px rgba(0, 0, 0, 0.2);
   --shadow-pop: 0 20px 40px rgba(0, 0, 0, 0.25), 0 4px 0 rgba(0, 0, 0, 0.1);
-  --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.3), 0 4px 6px -2px rgba(0, 0, 0, 0.2);
+  --shadow-card: none;
   --warn-border: color-mix(in srgb, var(--warn) 30%, transparent);
-  --skeleton: #0c141f;
+  --skeleton: #1a2130;
 
   --control-hover: var(--surface);
   --control-active-bg: var(--surface-2);

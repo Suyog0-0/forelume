@@ -39,14 +39,6 @@
 .forelume-ui-icon,
 .forelume-wx-icon { display: block; flex: 0 0 auto; }
 
-@keyframes wx-breathe {
-  0%, 100% { opacity: 1; transform: scale(1); }
-  50% { opacity: 0.88; transform: scale(1.03); }
-}
-.wx-anim-solar { animation: wx-breathe 5.5s ease-in-out infinite; transform-origin: center; }
-@media (prefers-reduced-motion: reduce) {
-  .wx-anim-solar { animation: none; }
-}
 /* Stitch underline-tab navigation */
 .topnav {
   align-items: stretch;
@@ -100,7 +92,7 @@
   background: var(--warn-soft);
   border: 1px solid color-mix(in srgb, var(--warn) 22%, transparent);
   border-radius: var(--radius-md);
-  color: var(--warn);
+  color: var(--warn-text);
   font-size: var(--text-sm);
   margin-top: var(--space-4);
   padding: var(--space-3) var(--space-4);
@@ -549,7 +541,7 @@
   align-items: flex-start;
   background: var(--warn-soft);
   border-radius: var(--radius-sm);
-  color: var(--warn);
+  color: var(--warn-text);
   display: flex;
   font-size: var(--text-xs);
   gap: 8px;
@@ -683,7 +675,7 @@
 }
 .simple-source-panel[open] > summary { margin-bottom: 14px; }
 .simple-source-heading { align-items: end; display: flex; gap: var(--space-4); justify-content: space-between; margin-bottom: 12px; }
-.simple-source-heading h2 { font-size: var(--text-base); font-weight: 600; margin-top: 3px; }
+.simple-source-heading h2 { font-size: var(--text-base); font-weight: 500; margin-top: 3px; }
 .simple-source-heading > span { color: var(--text-3); font-size: var(--text-xs); }
 .source-summary-grid { display: grid; gap: var(--space-3); grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .source-summary-grid article {
@@ -706,11 +698,11 @@
 /* Station report inside Simple Weather disclosure */
 .station-report {
   background: var(--surface-2);
-  border-left: 3px solid var(--border-strong);
+  border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   padding: var(--space-4);
 }
-.station-report.is-stale { border-left-color: var(--warn); }
+.station-report.is-stale { background: var(--warn-soft); border-color: var(--warn-border); }
 .station-report-top, .station-report-identity, .station-report-meta, .station-report-actions, .report-actions { align-items: center; display: flex; }
 .station-report-top { gap: var(--space-3); justify-content: space-between; }
 .station-report-identity { gap: var(--space-3); min-width: 0; }
@@ -756,15 +748,7 @@
 /* ==========================================================================
    DETAILED WEATHER — Aviation intelligence workspace
    ========================================================================== */
-.page-head {
-  align-items: end;
-  animation: content-enter 200ms var(--ease) both;
-  display: flex;
-  gap: var(--space-6);
-  justify-content: space-between;
-  padding: var(--space-6) 0 var(--space-4);
-}
-.page-kicker, .source-eyebrow {
+.source-eyebrow {
   color: var(--accent-text);
   display: block;
   font-size: 10px;
@@ -772,8 +756,6 @@
   letter-spacing: 0.1em;
   line-height: 1.4;
 }
-.page-head h1 { font-size: var(--text-display); font-weight: 600; letter-spacing: -0.04em; line-height: 1.08; margin-top: 4px; }
-.page-head p { color: var(--text-2); margin-top: 6px; max-width: 62ch; }
 .experience-badge {
   background: var(--accent-soft);
   border-radius: 999px;
@@ -846,7 +828,7 @@
   margin-top: 2px;
   width: 32px;
 }
-.dw-chapter-head h2 { color: var(--text); font-family: var(--font-display); font-size: var(--text-lg); font-weight: 600; letter-spacing: -0.02em; line-height: 1.25; }
+.dw-chapter-head h2 { color: var(--text); font-family: var(--font-display); font-size: var(--text-lg); font-weight: 500; letter-spacing: -0.02em; line-height: 1.25; }
 .dw-chapter-head p { color: var(--text-3); font-size: var(--text-xs); margin-top: 2px; max-width: 68ch; }
 .dw-chapter-body { display: grid; gap: var(--space-5); grid-template-columns: minmax(0, 1fr); }
 
@@ -1045,7 +1027,7 @@
 .archive-summary-item { display: grid; gap: 3px; min-width: 0; padding: 11px 14px; }
 .archive-summary-item + .archive-summary-item { border-left: 1px solid var(--border-subtle); }
 .archive-summary-item span { color: var(--text-3); font-size: 11px; font-weight: 600; letter-spacing: 0.02em; text-transform: uppercase; }
-.archive-summary-item strong { color: var(--text); font-family: var(--font-display); font-size: var(--text-sm); font-variant-numeric: tabular-nums; font-weight: 600; }
+.archive-summary-item strong { color: var(--text); font-family: var(--font-display); font-size: var(--text-sm); font-variant-numeric: tabular-nums; font-weight: 500; }
 .archive-summary-item small { color: var(--text-3); font-size: var(--text-xs); line-height: 1.4; }
 .archive-chart-region { animation: chart-reveal 200ms var(--ease) both; }
 .reliability-head-note { color: var(--text-3); font-size: var(--text-xs); }
@@ -1057,7 +1039,7 @@
 .reliability-item + .reliability-item { border-left: 1px solid var(--border-subtle); }
 .reliability-item-top { align-items: center; display: flex; gap: 8px; justify-content: space-between; }
 .reliability-item-top > span:first-child { color: var(--text-3); font-size: var(--text-xs); font-weight: 600; }
-.reliability-item strong { color: var(--text); font-family: var(--font-display); font-size: var(--text-base); font-variant-numeric: tabular-nums; font-weight: 600; line-height: 1.25; }
+.reliability-item strong { color: var(--text); font-family: var(--font-display); font-size: var(--text-base); font-variant-numeric: tabular-nums; font-weight: 500; line-height: 1.25; }
 .reliability-item small { color: var(--text-3); font-size: var(--text-xs); line-height: 1.4; }
 .station-options { display: flex; flex-wrap: wrap; gap: 8px; min-height: 38px; align-items: center; }
 .station-option {
@@ -1176,6 +1158,7 @@
 .source-comparison .report-table tbody th { font-weight: 600; }
 .report-check-meta { color: var(--text-3); font-size: var(--text-xs); margin-bottom: var(--space-3); }
 .report-source { display: grid; gap: 4px; min-width: 150px; }
+.report-source a { align-items: center; display: inline-flex; min-height: 24px; }
 .report-station, .report-time { display: block; font-weight: 600; }
 .report-product, .report-age { color: var(--text-3); display: block; font-size: var(--text-xs); margin-top: 2px; }
 .report-temperature { font-size: var(--text-md); font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -1261,14 +1244,12 @@
   transition: background-color var(--duration) var(--ease), border-color var(--duration) var(--ease), transform 90ms var(--ease), box-shadow var(--duration) var(--ease);
 }
 .sw-source-btn.is-static { cursor: default; }
-.sw-source-btn:not(.is-static):hover {
-  background: var(--surface-elevated);
-  border-color: var(--border-strong);
-  box-shadow: var(--shadow-xs);
+.sw-source-btn.is-obs { border-color: var(--obs-border); }
+.sw-source-btn.is-fc { border-color: var(--fc-border); }
+@media (hover: hover) and (pointer: fine) {
+  .sw-source-btn:not(.is-static):hover { background: var(--surface-elevated); border-color: var(--border-strong); }
 }
-.sw-source-btn:not(.is-static):active { transform: scale(0.99); }
-.sw-source-btn.is-obs { border-left: 3px solid var(--obs-color); }
-.sw-source-btn.is-fc { border-left: 3px solid var(--fc-color); }
+.sw-source-btn:not(.is-static):active { transform: scale(0.98); }
 .sw-source-btn.is-expanded.is-obs { background: color-mix(in srgb, var(--obs-soft) 45%, var(--surface)); border-color: color-mix(in srgb, var(--obs-color) 42%, var(--border)); }
 .sw-source-btn.is-expanded.is-fc { background: color-mix(in srgb, var(--fc-soft) 45%, var(--surface)); border-color: color-mix(in srgb, var(--fc-color) 42%, var(--border)); }
 .sw-source-btn-head { align-items: center; display: flex; gap: 8px; }
@@ -1301,11 +1282,11 @@
   min-width: 152px;
   padding: 10px 14px;
 }
-.sw-calm-delta-pill.is-cooler { background: var(--fc-soft); border-color: color-mix(in srgb, var(--fc-color) 28%, transparent); color: var(--fc-color); }
+.sw-calm-delta-pill.is-cooler { background: var(--fc-soft); border-color: color-mix(in srgb, var(--fc-color) 28%, transparent); color: var(--fc-text); }
 .sw-calm-delta-pill.is-warmer { background: var(--obs-soft); border-color: color-mix(in srgb, var(--obs-color) 28%, transparent); color: var(--obs-color); }
 .sw-calm-delta-pill.is-equal { background: var(--ok-soft); border-color: color-mix(in srgb, var(--ok) 26%, transparent); color: var(--ok); }
 .sw-calm-delta-copy { display: grid; gap: 1px; }
-.sw-calm-delta-pill strong { font-family: var(--font-display); font-size: var(--text-sm); font-variant-numeric: tabular-nums; font-weight: 700; line-height: 1.2; }
+.sw-calm-delta-pill strong { font-family: var(--font-display); font-size: var(--text-sm); font-variant-numeric: tabular-nums; font-weight: 500; line-height: 1.2; }
 .sw-calm-delta-copy span { color: var(--text-2); font-size: 11px; font-weight: 500; }
 
 .sw-calm-foot {
@@ -1383,6 +1364,7 @@
 .sb-winner-copy { align-items: baseline; display: flex; flex-wrap: wrap; gap: 6px 10px; }
 .sb-winner-copy strong { color: var(--text); font-size: var(--text-sm); font-weight: 600; }
 .sb-winner-copy span { color: var(--accent-text); font-size: var(--text-sm); font-variant-numeric: tabular-nums; font-weight: 600; }
+.sb-unranked { color: var(--text-2); font-size: var(--text-sm); line-height: 1.5; margin: 0; max-width: 70ch; }
 .sb-winner-copy small { color: var(--text-3); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
 .sb-breakdown-body { display: grid; gap: var(--space-3); padding-top: var(--space-3); }
 .simple-hour .hour-condition { color: var(--wx-fg, var(--text-2)); font-weight: 500; }
@@ -1412,7 +1394,7 @@
 .sw-compare-node.is-obs .dw-bridge-label i { background: var(--obs-color); }
 .dw-bridge-value.is-fc .dw-bridge-label i,
 .sw-compare-node.is-fc .dw-bridge-label i { background: var(--fc-color); }
-.dw-bridge-value strong { color: var(--text); font-family: var(--font-display); font-size: var(--text-xl); font-variant-numeric: tabular-nums; font-weight: 600; letter-spacing: -0.02em; }
+.dw-bridge-value strong { color: var(--text); font-family: var(--font-display); font-size: var(--text-xl); font-variant-numeric: tabular-nums; font-weight: 500; letter-spacing: -0.02em; }
 .dw-bridge-value small { color: var(--text-3); font-size: 11px; }
 .dw-bridge-delta {
   align-items: center;
@@ -1449,7 +1431,7 @@
   min-width: 0;
   padding: 11px 14px;
 }
-.fluctuation-range { color: var(--text); font-family: var(--font-display); font-size: var(--text-lg); font-variant-numeric: tabular-nums; font-weight: 600; letter-spacing: -0.02em; }
+.fluctuation-range { color: var(--text); font-family: var(--font-display); font-size: var(--text-lg); font-variant-numeric: tabular-nums; font-weight: 500; letter-spacing: -0.02em; }
 .fluctuation-range span { color: var(--text-2); font-family: var(--font-sans); font-size: var(--text-xs); font-weight: 500; margin-left: 6px; }
 .fluctuation-sub { color: var(--text-3); font-size: 11px; line-height: 1.35; }
 
@@ -1498,7 +1480,7 @@
 .ops-diagnostics { padding-top: var(--space-4); }
 .ops-diag-body { display: grid; gap: var(--space-4); padding-top: var(--space-4); }
 
-.sb-chart-pad { border-bottom: 1px solid var(--border-subtle); padding: var(--space-4) var(--space-6) var(--space-3); }
+.sb-chart-pad { border-bottom: 1px solid var(--border-subtle); overflow-x: auto; padding: var(--space-4) var(--space-6) var(--space-3); }
 .sb-chart-wrap { height: 185px; min-width: 0; touch-action: pan-y; width: 100%; }
 .sb-disclosure { border-top: 1px solid var(--border-subtle); }
 
@@ -1590,7 +1572,6 @@
   .sw-day-temps { grid-column: 1 / -1; }
   .source-summary-grid { grid-template-columns: 1fr; }
   .simple-source-heading { align-items: flex-start; flex-direction: column; gap: 4px; }
-  .page-head { align-items: flex-start; flex-direction: column; gap: var(--space-3); padding: var(--space-4) 0 var(--space-3); }
   .detail-nav {
     flex-wrap: nowrap;
     margin: 0 calc(var(--space-4) * -1) var(--space-4);
@@ -1703,14 +1684,13 @@
   .page { padding-bottom: calc(80px + env(safe-area-inset-bottom)); }
 }
 @media (max-width: 420px) {
-  .station-chip span { font-family: var(--font-mono); font-size: 12px; color: var(--text-2); }
+  .topbar-lead { min-width: 0; overflow: hidden; }
+  .station-chip span { color: var(--text-2); font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
 }
 
 /* ---------- Stitch editorial masthead (non-simple pages) ---------- */
 .dw-page { display: grid; gap: var(--space-8); padding: var(--space-8) 0 0; }
 .masthead { border-bottom: 1px solid var(--border-subtle); display: grid; gap: var(--space-2); padding-bottom: var(--space-6); }
-.masthead-kicker { color: var(--text-2); font-family: var(--font-mono); font-size: 12px; font-weight: 500; letter-spacing: 0.06em; line-height: 16px; text-transform: uppercase; }
-.dw-page[data-view="detailed"] .masthead-kicker { color: var(--obs-color); }
 .masthead h1 { color: var(--text); font-family: var(--font-display); font-size: 40px; font-weight: 500; letter-spacing: -0.75px; line-height: 46px; text-wrap: balance; }
 .masthead p { color: var(--text-2); font-size: 15px; line-height: 23px; max-width: 62ch; }
 @media (max-width: 767px) {
@@ -1729,7 +1709,7 @@
 .instrument-value.is-airport { color: var(--obs-color); }
 .instrument-value.is-forecast { color: var(--fc-color); }
 .instrument-value.is-ok { color: var(--ok); }
-.instrument-value.is-warn { color: var(--warn); }
+.instrument-value.is-warn { color: var(--warn-text); }
 .instrument-note { color: var(--text-2); font-family: var(--font-mono); font-size: 12px; line-height: 16px; }
 @media (max-width: 1023px) {
   .instrument-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }

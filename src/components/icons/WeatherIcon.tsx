@@ -29,18 +29,22 @@ interface WeatherIconProps extends SVGProps<SVGSVGElement> {
   size?: number;
   label?: string;
   animate?: boolean;
+  /** Between sunset and sunrise: draw a moon instead of a sun. */
+  night?: boolean;
 }
 
 /**
  * Custom Forelume weather condition artwork system.
  * Uniform 24x24 optical frame, 1.7 stroke weight, distinct visual silhouettes per condition intensity.
- * Source colors: orange (obs) = #d97706, blue (fc) = #3788d8
+ * One colour (currentColor) throughout, so the data colours keep their meaning.
+ * `night` swaps every sun for a moon.
  */
 export default function WeatherIcon({
   condition,
   size = 20,
   label,
   animate = false,
+  night = false,
   className = "",
   ...props
 }: WeatherIconProps) {
@@ -61,10 +65,14 @@ export default function WeatherIcon({
     />
   );
 
+  // Crescent moons: a full-size one for clear nights, a small one beside clouds.
+  const moonLarge = <path d="M18.6 14.6A7.2 7.2 0 0 1 9.4 5.4a7.4 7.4 0 1 0 9.2 9.2Z" fill="currentColor" fillOpacity="0.14" {...s} />;
+  const moonSmall = <path d="M20.2 8.6a3.3 3.3 0 0 1-4.3-4.3 3.5 3.5 0 1 0 4.3 4.3Z" fill="currentColor" fillOpacity="0.16" {...s} strokeWidth={1.5} />;
+
   let artwork;
   switch (condition) {
     case "clear":
-      artwork = (
+      artwork = night ? moonLarge : (
         <g className={animate ? "wx-anim-solar" : undefined}>
           <circle cx="12" cy="12" r="4.1" fill="currentColor" fillOpacity="0.16" {...s} />
           <path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4" {...s} />
@@ -73,7 +81,12 @@ export default function WeatherIcon({
       break;
 
     case "mainly-clear":
-      artwork = (
+      artwork = night ? (
+        <g>
+          {moonLarge}
+          <path d="M11.5 18.8h7.5a2.1 2.1 0 0 0 .2-4.2 3.1 3.1 0 0 0-5.8.7 1.85 1.85 0 0 0-1.9 3.5Z" fill="var(--surface, #fff)" {...s} />
+        </g>
+      ) : (
         <g>
           <circle cx="10.2" cy="10.2" r="3.6" fill="currentColor" fillOpacity="0.14" {...s} />
           <path d="M10.2 3.2v1.6M10.2 15.6v1.6M3.2 10.2h1.6M15.6 10.2h1.6M5.2 5.2l1.1 1.1M14.1 14.1l1.1 1.1M15.2 5.2l-1.1 1.1M6.3 14.1l-1.1 1.1" {...s} />
@@ -85,8 +98,12 @@ export default function WeatherIcon({
     case "partly-cloudy":
       artwork = (
         <g>
-          <circle cx="15.8" cy="7.6" r="2.8" stroke="#d97706" fill="#d97706" fillOpacity="0.2" strokeWidth="1.6" />
-          <path d="M15.8 2.6v1.1M20.8 7.6h-1.1M19.3 4.1l-.8.8M19.3 11.1l-.8-.8M12.3 4.1l.8.8" stroke="#d97706" strokeWidth="1.5" strokeLinecap="round" />
+          {night ? moonSmall : (
+            <>
+              <circle cx="15.8" cy="7.6" r="2.8" stroke="currentColor" fill="currentColor" fillOpacity="0.2" strokeWidth="1.6" />
+              <path d="M15.8 2.6v1.1M20.8 7.6h-1.1M19.3 4.1l-.8.8M19.3 11.1l-.8-.8M12.3 4.1l.8.8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+            </>
+          )}
           <path d="M6.2 18.4h10.2a3.7 3.7 0 0 0 .3-7.4 5.3 5.3 0 0 0-10.2 1.3 3.1 3.1 0 0 0-.3 6.1Z" fill="currentColor" fillOpacity="0.11" {...s} />
         </g>
       );
@@ -173,7 +190,7 @@ export default function WeatherIcon({
     case "light-rain-showers":
       artwork = (
         <g>
-          <path d="M16.2 4.2a3.3 3.3 0 0 1 3.2 4M17.8 2.6v.8M20.8 5.6h-.8" stroke="#d97706" strokeWidth="1.5" strokeLinecap="round" />
+          {night ? moonSmall : <path d="M16.2 4.2a3.3 3.3 0 0 1 3.2 4M17.8 2.6v.8M20.8 5.6h-.8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />}
           <path d="M6.4 16.4h10a3.6 3.6 0 0 0 .3-7.2 5.2 5.2 0 0 0-10 1.25 3 3 0 0 0-.3 5.95Z" fill="currentColor" fillOpacity="0.1" {...s} />
           <path d="m9.4 18.8-1.1 2.4M14.4 18.8l-1.1 2.4" {...s} />
         </g>
@@ -183,7 +200,7 @@ export default function WeatherIcon({
     case "rain-showers":
       artwork = (
         <g>
-          <path d="M16.2 4a3.4 3.4 0 0 1 3.3 4.1M17.8 2.3v.9M21.1 5.6h-.9" stroke="#d97706" strokeWidth="1.55" strokeLinecap="round" />
+          {night ? moonSmall : <path d="M16.2 4a3.4 3.4 0 0 1 3.3 4.1M17.8 2.3v.9M21.1 5.6h-.9" stroke="currentColor" strokeWidth="1.55" strokeLinecap="round" />}
           <path d="M6.2 16.4h10.2a3.6 3.6 0 0 0 .3-7.2 5.2 5.2 0 0 0-10 1.25 3 3 0 0 0-.5 5.95Z" fill="currentColor" fillOpacity="0.13" {...s} />
           <path d="m8.2 18.6-1 2.8M11.9 18.9l-1 2.8M15.6 18.6l-1 2.8" {...s} />
         </g>
@@ -193,7 +210,7 @@ export default function WeatherIcon({
     case "heavy-rain-showers":
       artwork = (
         <g>
-          <path d="M16.2 4a3.2 3.2 0 0 1 3.1 3.8" stroke="#d97706" strokeWidth="1.5" strokeLinecap="round" />
+          {night ? moonSmall : <path d="M16.2 4a3.2 3.2 0 0 1 3.1 3.8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />}
           <path d="M6 15.8h10.6a3.7 3.7 0 0 0 .3-7.4 5.4 5.4 0 0 0-10.4 1.3 3.1 3.1 0 0 0-.5 6.1Z" fill="currentColor" fillOpacity="0.18" {...s} />
           <path d="m7.2 18.2-1.1 3.3M10.4 18.5l-1.1 3.3M13.6 18.2l-1.1 3.3M16.8 18.5l-1.1 3.3" {...s} strokeWidth="1.85" />
         </g>
@@ -283,7 +300,7 @@ export default function WeatherIcon({
       height={size}
       viewBox="0 0 24 24"
       fill="none"
-      className={`forelume-wx-icon is-${condition} ${className}`.trim()}
+      className={`forelume-wx-icon is-${condition}${night ? " is-night" : ""} ${className}`.trim()}
       role={label ? "img" : undefined}
       aria-label={label}
       aria-hidden={label ? undefined : true}

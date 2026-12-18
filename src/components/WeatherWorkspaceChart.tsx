@@ -2,6 +2,7 @@ import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YA
 import type { AnalysisStation, Variable } from "../contracts";
 import { modelName, seriesName, stationName } from "../displayNames";
 import { formatNpt } from "../time";
+import { withGapBreaks } from "../chartGaps";
 
 type Mode = "history" | "forecast" | "locations";
 
@@ -48,6 +49,10 @@ function ForecastTooltip({ active, payload, unit }: { active?: boolean; payload?
   );
 }
 
+// Observations arrive every 30 min; more than 90 min between points is missing data, drawn as a break.
+const MAX_GAP_MS = 90 * 60_000;
+// A real time axis, so missing days take up their true width instead of collapsing.
+const timeMs = (row: { t?: unknown }) => (typeof row.t === "string" ? Date.parse(row.t) : Number.NaN);
 const colors = ["var(--obs-color)", "var(--series-1)", "var(--series-2)", "var(--series-3)", "var(--series-4)"];
 const observedKey = (icao: string) => `${icao}__observed`;
 const forecastKey = (icao: string, model: string) => `${icao}__${model}__forecast`;
@@ -79,12 +84,12 @@ export default function WeatherWorkspaceChart({
       <p className="chart-caption">
         {label} <span>in {unit} · {mode === "forecast" ? `Open-Meteo ${modelName(effectiveModel)} forecast and time-matched station observations · Nepal time` : "Observed conditions · Nepal time"}</span>
       </p>
-      <div className="chart-wrap">
+      <div className="chart-wrap" role="img" aria-label={`${label} line chart for the selected period, Nepal time; gaps mark missing readings`}>
         <ResponsiveContainer width="100%" height="100%">
-          <LineChart data={chart} margin={{ left: 0, right: 8, top: 8, bottom: 0 }}>
+          <LineChart data={withGapBreaks(chart, MAX_GAP_MS)} margin={{ left: 0, right: 8, top: 8, bottom: 0 }} accessibilityLayer={false}>
             <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" vertical={false} />
-            <XAxis dataKey="t" tickFormatter={formatNpt} minTickGap={68} tickMargin={8} tickLine={false} axisLine={{ stroke: "var(--chart-grid)" }} tick={{ fill: "var(--chart-axis)", fontSize: 11 }} />
-            <YAxis width={46} tickMargin={4} tickLine={false} axisLine={false} tick={{ fill: "var(--chart-axis)", fontSize: 11 }} unit={unit} domain={["auto", "auto"]} />
+            <XAxis dataKey={timeMs} type="number" scale="time" domain={["dataMin", "dataMax"]} tickFormatter={(ms: number) => formatNpt(new Date(ms).toISOString())} minTickGap={68} tickMargin={8} tickLine={false} axisLine={{ stroke: "var(--chart-grid)" }} tick={{ fill: "var(--chart-axis)", fontSize: 11 }} />
+            <YAxis width={46} tickMargin={4} tickLine={false} axisLine={false} tick={{ fill: "var(--chart-axis)", fontSize: 11 }} unit={unit} domain={[(min: number) => Math.floor(min - 2), (max: number) => Math.ceil(max + 2)]} />
             <Tooltip
               allowEscapeViewBox={{ x: false, y: false }}
               wrapperStyle={{ zIndex: 12, maxWidth: "calc(100vw - 40px)", pointerEvents: "none" }}

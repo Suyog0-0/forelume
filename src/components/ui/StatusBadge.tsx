@@ -29,8 +29,6 @@ export default function StatusBadge({ tone = "neutral", className = "", children
       id={id}
       style={toneStyles[tone]}
       className={`status-badge ${className}`.trim()}
-      role="status"
-      aria-live="polite"
       {...rest}
     >
       {children}

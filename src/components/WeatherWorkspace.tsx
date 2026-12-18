@@ -236,7 +236,7 @@ export default function WeatherWorkspace({ stations, active: activeExperience = 
   return (
     <Panel
       id="weather-workspace"
-      title="Archive & seasonal explorer"
+      title="Archive explorer"
       description="Filter time periods, variables, and archived model comparisons."
       toolbar={<div className="filter-workspace">
     <div className="filter-group filter-group-primary">

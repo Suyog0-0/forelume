@@ -2,6 +2,7 @@ import type { CSSProperties, ReactNode } from "react";
 import type { ForecastPoint, LatestResponse, Observation } from "../contracts";
 import { classifyReportFreshness, formatRelativeMinutes } from "../simpleComparison";
 import { roundWholeTemp } from "../weatherTruth";
+import { isNight } from "../solar";
 import { flightCategoryName, modelName, stationName } from "../displayNames";
 import { weatherConditionFromText } from "../weather";
 import WeatherIcon from "./icons/WeatherIcon";
@@ -190,7 +191,7 @@ export default function LiveCard({
             </p>
             {condVisual && (
               <span className="wx-chip" data-wx-tone={condVisual.tone}>
-                <WeatherIcon condition={condVisual.icon} size={15} animate />
+                <WeatherIcon condition={condVisual.icon} size={15} night={isNight(observation.report_time, data.station.lat, data.station.lon)} />
                 {observation.weather_text}
               </span>
             )}

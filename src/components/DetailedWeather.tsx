@@ -48,29 +48,24 @@ export interface DetailedStatus {
 
 export type DetailedView = "detailed" | "live" | "history" | "scoreboard" | "operations";
 
-const MASTHEADS: Record<DetailedView, { kicker: string; title: string; lede: string }> = {
+const MASTHEADS: Record<DetailedView, { title: string; lede: string }> = {
   detailed: {
-    kicker: "Atmospheric station report · VNKT",
     title: "Tribhuvan International (VNKT)",
     lede: "Latest airport report, raw METAR, and near-term model outlook.",
   },
   live: {
-    kicker: "Atmospheric comparison instrument · VNKT",
     title: "Observed sensor vs numerical model.",
     lede: "Direct temperature gap, 24-hour fluctuation, and trend alignment between VNKT and Open-Meteo.",
   },
   history: {
-    kicker: "Verification archive · VNKT",
     title: "Historical analytics.",
-    lede: "Retained airport records, seasonal patterns, and how past forecasts matched what was observed.",
+    lede: "Retained airport records and how past forecasts matched what was observed, within the archive collected so far.",
   },
   scoreboard: {
-    kicker: "Forecast model benchmark · VNKT",
     title: "Forecast verification scoreboard.",
     lede: "Weather models ranked by error against matched Kathmandu airport observations.",
   },
   operations: {
-    kicker: "Pipeline health",
     title: "Ingest & pipeline telemetry.",
     lede: "Airport report freshness, forecast availability, archive completeness, and collection runs.",
   },
@@ -223,7 +218,6 @@ export default function DetailedWeather({
     <div id="detailed" className="dw-page" data-view={view}>
       {error && <div className="banner" role="alert">{error}</div>}
       <header className="masthead" id="top">
-        <span className="masthead-kicker">{head.kicker}</span>
         <h1>{head.title}</h1>
         <p>{head.lede}</p>
       </header>
