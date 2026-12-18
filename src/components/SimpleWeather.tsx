@@ -223,6 +223,7 @@ export default function SimpleWeather({ active = false, onStatusChange }: { acti
 
   return (
     <section className="simple-page" aria-label="Nepal weather">
+      <h1 className="visually-hidden">Simple weather</h1>
       {state.weatherError && !weather && (
         <div className="simple-state-gap">
           <Notice tone="warn" title="Weather data unavailable">

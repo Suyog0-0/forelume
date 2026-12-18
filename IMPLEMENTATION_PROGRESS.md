@@ -17,7 +17,8 @@ Status as of 2026-12-18. Nothing committed.
 | Responsive | Done | Checked 1440×900, 768×1024, 390×844; no horizontal overflow on any page at 390. |
 | Theme | Done | Light and dark checked; toggle works. |
 | Functional | Done | All 6 routes, bottom-nav links, theme toggle clicked in browser; old anchors (`#overview`, `#forecast-analysis`, …) redirect to the matching page. No console errors. |
-| Final testing | Done | `npm run typecheck` ok, `npm test` 47/47, `npm run build` ok. |
+| Final testing | Done | `npm run typecheck` ok, `npm test` 50/50 (adds `test/pages.test.ts` for hash routing), `npm run build` ok. |
+| Release audit | Done | Re-checked all 6 pages at 1440/768/390 in light and dark: no page overflow (wide tables and the hourly strip scroll inside their containers). Added a visually hidden `h1` to Simple Weather. Routing moved to `src/pages.ts`; prototype keys like `#constructor` now fall back to Simple. |
 
 ## Deliberate differences from the Stitch mockups
 
