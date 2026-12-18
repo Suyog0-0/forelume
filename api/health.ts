@@ -1,5 +1,5 @@
 import { getHealth } from "../lib/queries.ts";
-import { probeWeatherSources } from "../lib/health.ts";
+import { healthOutcome, probeWeatherSources } from "../lib/health.ts";
 import { logApiFailure } from "../lib/diagnostics.ts";
 import { guardApiRequest } from "../lib/security.ts";
 import type { ApiHandler } from "./http.ts";
@@ -11,11 +11,9 @@ const handler: ApiHandler = async (request, response) => {
   const startedAt = Date.now();
   try {
     const [database, sources] = await Promise.all([getHealth(), probeWeatherSources()]);
-    const databaseAvailable = database.database.status === "connected";
-    const sourcesAvailable = Object.values(sources).every((source) => source.status === "available");
-    const status = !databaseAvailable ? "unavailable" : !sourcesAvailable ? "degraded" : database.status;
+    const { status, httpStatus } = healthOutcome(database.database.status === "connected" ? database.status : "unavailable", sources);
     response.setHeader("Cache-Control", "no-store");
-    return response.status(status === "unavailable" || status === "degraded" ? 503 : 200).json({ ...database, api: { status: "available", latency_ms: Date.now() - startedAt }, external_sources: sources, status });
+    return response.status(httpStatus).json({ ...database, api: { status: "available", latency_ms: Date.now() - startedAt }, external_sources: sources, status });
   } catch (error) {
     logApiFailure("health", error, startedAt);
     response.setHeader("Cache-Control", "no-store");

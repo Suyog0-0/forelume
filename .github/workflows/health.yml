@@ -17,18 +17,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22
+      # No npm ci: the checker uses only Node built-ins. It prints HTTP status, timing, body and
+      # x-vercel-id for every attempt, retries 429/502/503/504, timeouts and "degraded" (max 4 tries),
+      # and fails on stale data, a database outage, invalid JSON or a bad SITE_URL.
       - name: Is the data fresh?
         env:
           SITE_URL: ${{ secrets.SITE_URL }}
-        run: |
-          if [ -z "${SITE_URL:-}" ]; then
-            echo "::error::Missing required repository secret SITE_URL (deployed Forelume base URL, e.g. https://forelume.vercel.app). Add it in Settings -> Secrets and variables -> Actions."
-            exit 1
-          fi
-          case "$SITE_URL" in
-            https://*) ;;
-            *) echo "::error::SITE_URL must start with https://"; exit 1 ;;
-          esac
-          out=$(curl -fsS --max-time 15 "${SITE_URL%/}/api/health")
-          echo "$out"
-          echo "$out" | grep -q '"status":"fresh"'
+        run: node --experimental-strip-types scripts/health-check.ts

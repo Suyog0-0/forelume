@@ -5,7 +5,8 @@ export interface SourceProbe { status: "available" | "unavailable"; http_status?
 async function probe(url: string): Promise<SourceProbe> {
   const started = Date.now();
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 3_500);
+  // AWC has been measured at ~2 s from Vercel iad1; 3.5 s left too little headroom and flagged healthy sources as down.
+  const timer = setTimeout(() => controller.abort(), 6_000);
   try {
     const response = await fetch(url, {
       redirect: "error",
@@ -27,4 +28,18 @@ export async function probeWeatherSources() {
     return { aviation_weather_center: awc, open_meteo: openMeteo };
   }, { freshMs: 15_000, staleMs: 30_000, allowStaleOnError: true });
   return value;
+}
+
+type Status = "fresh" | "stale" | "degraded" | "unavailable";
+
+/**
+ * Overall health and HTTP code. Only a failed database means the API cannot serve data (503).
+ * Stale data outranks an upstream source outage, since stored data is what the site shows;
+ * a source outage on fresh data is "degraded" but still 200, so it is not mistaken for an API outage.
+ */
+export function healthOutcome(database: Status, sources: Record<string, SourceProbe>): { status: Status; httpStatus: 200 | 503 } {
+  if (database === "unavailable") return { status: "unavailable", httpStatus: 503 };
+  if (database !== "fresh") return { status: "stale", httpStatus: 200 };
+  const sourcesAvailable = Object.values(sources).every((source) => source.status === "available");
+  return { status: sourcesAvailable ? "fresh" : "degraded", httpStatus: 200 };
 }
