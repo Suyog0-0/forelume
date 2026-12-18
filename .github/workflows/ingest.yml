@@ -52,4 +52,4 @@ jobs:
             exit 1
           fi
           echo "Running ingestion mode: $MODE"
-          node --experimental-strip-types scripts/run-ingest.ts "$MODE"
+          node --experimental-strip-types scripts/run-ingest.ts "$MODE" 12

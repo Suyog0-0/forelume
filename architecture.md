@@ -49,10 +49,12 @@ The ingest core is intentionally portable. Lambda, a command-line script, and Gi
 |---|---|---|---|
 | EventBridge `mvr-metar` | `cron(10,40 * * * ? *)` | `{"mode":"metar"}` | Captures reports after the expected `:00` and `:30` publication times. |
 | EventBridge `mvr-forecast` | `cron(15 0/3 * * ? *)` | `{"mode":"forecast"}` | Captures each configured model every three hours. |
+| GitHub Actions `ingest.yml` | `10,40 * * * *` | `metar 12` | METAR ingest with a 12-hour lookback, because GitHub can start scheduled runs hours late or skip them. |
+| GitHub Actions `ingest.yml` | `17 */3 * * *` | `forecast` | Forecast ingest; the lookback argument does not apply. |
 
 `mvr-ingest` runs with 256 MB, a two-minute timeout, and **no VPC** so it can reach public data sources and Neon. It supports:
 
-- `metar` (default): fetch a deliberately overlapping three-hour window.
+- `metar` (default): fetch a deliberately overlapping window: three hours by default, 12 hours from the GitHub Actions workflow. Reports already stored are counted as unchanged, not duplicated.
 - `forecast`: fetch a four-day response per model and retain only future values up to 72 hours ahead.
 - `check`: test upstream sources only; no raw save or database write.
 - `metar` with `hours: 168`: one-time seven-day backfill.

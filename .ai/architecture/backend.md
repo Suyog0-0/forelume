@@ -39,7 +39,7 @@ Shared plumbing: `api/http.ts` (CORS, JSON, param clamping) and `lib/http.ts`. R
 
 - `lambda/ingest.ts` — Lambda wrapper (build: `npm run build:lambda`), modes `metar` (default 3-h overlapping window; `hours: 168` backfill), `forecast` (4-day response, retain ≤72 h ahead), `check`.
 - Schedules: EventBridge `cron(10,40 * * * ? *)` METAR, `cron(15 0/3 * * ? *)` forecasts.
-- Fallback: `.github/workflows/ingest.yml` (GitHub Actions) can run the same core; `health.yml` calls `/api/health` hourly.
+- GitHub Actions: `.github/workflows/ingest.yml` runs the same core (METAR at `:10`/`:40` with a 12-hour lookback, because scheduled runs can start hours late; forecasts every 3 h); `health.yml` calls `/api/health` hourly.
 
 ## Deployment (Vercel)
 
