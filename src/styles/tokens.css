@@ -58,7 +58,7 @@
   --input-bg: #f8fafc;
   --control-active: #ffffff;
 
-  --border: #78716c;
+  --border: #e2ddd3;
   --border-subtle: #e2ddd3;
   --border-strong: #78716c;
   --border-focus: #d2a92a;
@@ -95,6 +95,10 @@
   /* --- Surface variants --- */
   --hero-surface: linear-gradient(135deg, #ffffff 0%, #fafafa 100%);
   --hero-surface-alt: linear-gradient(155deg, #fafafa 0%, #f5f5f4 100%);
+  /* Stitch atmospheric hero band — dual radial glow (orange west, blue east) */
+  --hero-atmosphere:
+    radial-gradient(ellipse 65% 55% at 22% 28%, rgba(234, 88, 12, 0.09), transparent 70%),
+    radial-gradient(ellipse 55% 50% at 82% 20%, rgba(59, 130, 246, 0.07), transparent 65%);
   --temp-bar-track: #f2f2f7;
   --temp-bar-fill: linear-gradient(90deg, #3B82F6 0%, #05966d 50%, #C2410C 100%);
 
@@ -189,6 +193,9 @@
   --fc-accent: var(--fc-color);
 
   --hero-surface: linear-gradient(135deg, #0b0f17 0%, #0b0f17 100%);
+  --hero-atmosphere:
+    radial-gradient(ellipse 65% 55% at 22% 28%, rgba(234, 88, 12, 0.16), transparent 70%),
+    radial-gradient(ellipse 55% 50% at 82% 20%, rgba(59, 130, 246, 0.14), transparent 65%);
   --temp-bar-track: #181f2e;
   --temp-bar-fill: linear-gradient(90deg, #3B82F6 0%, #22c55e 50%, #FCD34D 100%);
 

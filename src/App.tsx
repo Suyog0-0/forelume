@@ -3,7 +3,7 @@ import { getLatest, getNepalWeather, getStationReport, getStations } from "./api
 import { useTheme } from "./theme";
 import ThemeToggle from "./components/ThemeToggle";
 import BrandLogo from "./components/icons/BrandLogo";
-import { NavigationIcon } from "./components/icons/AppIcon";
+import { NavigationIcon, type AppIconName } from "./components/icons/AppIcon";
 import Skeleton from "./components/ui/Skeleton";
 import type { WeatherApiStatus } from "./components/SimpleWeather";
 import type { DetailedStatus } from "./components/DetailedWeather";
@@ -17,24 +17,35 @@ const loadDetailedWeather = () => import("./components/DetailedWeather");
 const SimpleWeather = lazy(loadSimpleWeather);
 const DetailedWeather = lazy(loadDetailedWeather);
 
-const DETAILED_HASHES = new Set([
-  "#detailed",
-  "#overview",
-  "#live-source-analytics",
-  "#source-comparison",
-  "#weather-workspace",
-  "#forecast-analysis",
-  "#source-performance",
-  "#operations",
-]);
+export type PageId = "simple" | "detailed" | "live" | "history" | "scoreboard" | "operations";
 
-function experienceFromHash(hash: string): "simple" | "detailed" {
-  return DETAILED_HASHES.has(hash) ? "detailed" : "simple";
+const PAGES: Array<{ id: PageId; label: string; short: string; icon: AppIconName }> = [
+  { id: "simple", label: "Simple Weather", short: "Simple", icon: "sun" },
+  { id: "detailed", label: "Detailed Weather", short: "Detail", icon: "wind" },
+  { id: "live", label: "Live Comparison", short: "Compare", icon: "layers" },
+  { id: "history", label: "Historical Analytics", short: "History", icon: "calendar" },
+  { id: "scoreboard", label: "Scoreboard", short: "Scores", icon: "bar-chart" },
+  { id: "operations", label: "Operations", short: "Ops", icon: "database" },
+];
+
+// Old single-page section anchors keep working as deep links.
+const LEGACY_HASHES: Record<string, PageId> = {
+  overview: "detailed",
+  "live-source-analytics": "live",
+  "weather-workspace": "history",
+  "forecast-analysis": "history",
+  "source-performance": "scoreboard",
+  "sources-health": "operations",
+  "source-comparison": "operations",
+};
+
+function pageFromHash(hash: string): PageId {
+  const clean = hash.replace(/^#/, "");
+  return PAGES.find((p) => p.id === clean)?.id ?? LEGACY_HASHES[clean] ?? "simple";
 }
 
-// Kick off the active route's chunk and primary API request immediately in parallel.
 if (typeof window !== "undefined") {
-  if (experienceFromHash(window.location.hash) === "detailed") {
+  if (pageFromHash(window.location.hash) !== "simple") {
     void loadDetailedWeather();
     void getLatest("VNKT").catch(() => undefined);
     void getStations().catch(() => undefined);
@@ -46,9 +57,10 @@ if (typeof window !== "undefined") {
 }
 
 export default function App() {
-  const [experience, setExperience] = useState<"simple" | "detailed">(() =>
-    typeof window !== "undefined" ? experienceFromHash(window.location.hash) : "simple",
+  const [page, setPage] = useState<PageId>(() =>
+    typeof window !== "undefined" ? pageFromHash(window.location.hash) : "simple",
   );
+  const experience = page === "simple" ? "simple" : "detailed";
   const [detailedError, setDetailedError] = useState("");
   const [simpleApiStatus, setSimpleApiStatus] = useState<WeatherApiStatus>("checking");
   const [theme, toggleTheme] = useTheme();
@@ -92,58 +104,39 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    const syncExperience = () => {
-      const hash = window.location.hash;
-      const next = experienceFromHash(hash);
-      setExperience(next);
-      if (hash === "#simple" || hash === "#detailed" || hash === "" || hash === "#" || hash === "#top") {
-        scrollToPageTop();
-      } else if (DETAILED_HASHES.has(hash)) {
-        const target = document.getElementById(hash.slice(1));
-        if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
-      }
+    const sync = () => {
+      setPage(pageFromHash(window.location.hash));
+      scrollToPageTop();
     };
-    window.addEventListener("hashchange", syncExperience);
-    return () => window.removeEventListener("hashchange", syncExperience);
+    window.addEventListener("hashchange", sync);
+    return () => window.removeEventListener("hashchange", sync);
   }, [scrollToPageTop]);
 
-  const selectExperience = (target: "simple" | "detailed") => {
-    setExperience(target);
-    scrollToPageTop();
-  };
+  const navLinks = (className: string, withIcon: boolean) =>
+    PAGES.map((item) => (
+      <a key={item.id} className={className} href={`#${item.id}`} aria-current={page === item.id ? "page" : undefined}>
+        {withIcon && <NavigationIcon name={item.icon} size={20} />}
+        <span>{withIcon ? item.short : item.label}</span>
+      </a>
+    ));
 
   return (
     <>
       <a className="skip-link" href="#main">Skip to content</a>
       <header className="topbar" ref={topbarRef}>
         <div className="topbar-inner">
-          <a
-            className="brand"
-            href="#simple"
-            onClick={() => selectExperience("simple")}
-            aria-label="Forelume home — Simple Weather"
-          >
-            <BrandLogo variant="horizontal" size={28} />
-          </a>
+          <div className="topbar-lead">
+            <a className="brand" href="#simple" aria-label="Forelume home — Simple Weather">
+              <BrandLogo variant="horizontal" size={24} />
+            </a>
+            <span className="topbar-divider" aria-hidden="true" />
+            <span className="station-chip">
+              <i aria-hidden="true" />
+              <span>Kathmandu · VNKT</span>
+            </span>
+          </div>
 
-          <nav className="topnav" aria-label="Weather experiences">
-            <a
-              href="#simple"
-              onClick={() => selectExperience("simple")}
-              aria-current={experience === "simple" ? "page" : undefined}
-            >
-              <NavigationIcon name="sun" size={14} />
-              <span>Simple Weather</span>
-            </a>
-            <a
-              href="#detailed"
-              onClick={() => selectExperience("detailed")}
-              aria-current={experience === "detailed" ? "page" : undefined}
-            >
-              <NavigationIcon name="bar-chart" size={14} />
-              <span>Detailed Weather</span>
-            </a>
-          </nav>
+          <nav className="topnav" aria-label="Primary navigation">{navLinks("topnav-link", false)}</nav>
 
           <div className="topbar-actions">
             <span
@@ -157,6 +150,7 @@ export default function App() {
             <ThemeToggle theme={theme} onToggle={toggleTheme} />
           </div>
         </div>
+        <nav className="tabnav" aria-label="Tablet navigation">{navLinks("tabnav-link", false)}</nav>
       </header>
 
       <main className="page" id="main">
@@ -168,13 +162,14 @@ export default function App() {
             </div>
           }
         >
-          {experience === "simple" ? (
+          {page === "simple" ? (
             <SimpleWeather active onStatusChange={setSimpleApiStatus} />
           ) : (
-            <DetailedWeather onStatusChange={handleDetailedStatus} />
+            <DetailedWeather view={page} onStatusChange={handleDetailedStatus} />
           )}
         </Suspense>
       </main>
+      <nav className="bottomnav" aria-label="Mobile navigation">{navLinks("bottomnav-link", true)}</nav>
     </>
   );
 }

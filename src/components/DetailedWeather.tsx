@@ -2,14 +2,12 @@ import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from "react
 import { getCachedResponse, getLatest, getNepalWeather, getOps, getScoreboard, getStations, getStationReport, isAbortError } from "../api";
 import type { AnalysisStation, LatestResponse, NepalWeatherResponse, OpsResponse, ScoreboardResponse, StationReportResponse } from "../contracts";
 import { modelName } from "../displayNames";
-import { useTheme } from "../theme";
 import { buildSimpleComparison, formatRelativeMinutes } from "../simpleComparison";
 import { formatTempWhole, pickNewestObservation } from "../weatherTruth";
 import LiveCard from "./LiveCard";
 import LiveComparisonAnalytics from "./LiveComparisonAnalytics";
 import WeatherWorkspace from "./WeatherWorkspace";
-import ThemeToggle from "./ThemeToggle";
-import { NavigationIcon, type AppIconName } from "./icons/AppIcon";
+import { NavigationIcon } from "./icons/AppIcon";
 import Panel from "./ui/Panel";
 import Skeleton from "./ui/Skeleton";
 
@@ -48,53 +46,43 @@ export interface DetailedStatus {
   error: string;
 }
 
-const SECTIONS: Array<{ id: string; label: string; icon: AppIconName }> = [
-  { id: "overview", label: "Current", icon: "activity" },
-  { id: "live-source-analytics", label: "Live analysis", icon: "layers" },
-  { id: "weather-workspace", label: "Archive", icon: "calendar" },
-  { id: "forecast-analysis", label: "Accuracy", icon: "bar-chart" },
-  { id: "sources-health", label: "Reliability", icon: "database" },
-];
+export type DetailedView = "detailed" | "live" | "history" | "scoreboard" | "operations";
 
-const SECTION_IDS = SECTIONS.map((item) => item.id);
+const MASTHEADS: Record<DetailedView, { kicker: string; title: string; lede: string }> = {
+  detailed: {
+    kicker: "Atmospheric station report · VNKT",
+    title: "Tribhuvan International (VNKT)",
+    lede: "Latest airport report, raw METAR, and near-term model outlook.",
+  },
+  live: {
+    kicker: "Atmospheric comparison instrument · VNKT",
+    title: "Observed sensor vs numerical model.",
+    lede: "Direct temperature gap, 24-hour fluctuation, and trend alignment between VNKT and Open-Meteo.",
+  },
+  history: {
+    kicker: "Verification archive · VNKT",
+    title: "Historical analytics.",
+    lede: "Retained airport records, seasonal patterns, and how past forecasts matched what was observed.",
+  },
+  scoreboard: {
+    kicker: "Forecast model benchmark · VNKT",
+    title: "Forecast verification scoreboard.",
+    lede: "Weather models ranked by error against matched Kathmandu airport observations.",
+  },
+  operations: {
+    kicker: "Pipeline health",
+    title: "Ingest & pipeline telemetry.",
+    lede: "Airport report freshness, forecast availability, archive completeness, and collection runs.",
+  },
+};
 
-function sectionForHash(hash: string): string {
-  const clean = hash.replace(/^#/, "");
-  if (clean === "source-comparison" || clean === "source-performance" || clean === "operations") return "sources-health";
-  return SECTION_IDS.includes(clean) ? clean : "overview";
-}
-
-function SectionChapter({
-  id,
-  icon,
-  title,
-  summary,
-  children,
+export default function DetailedWeather({
+  view,
+  onStatusChange,
 }: {
-  id: string;
-  icon: AppIconName;
-  title: string;
-  summary: string;
-  children: React.ReactNode;
+  view: DetailedView;
+  onStatusChange?: (status: DetailedStatus) => void;
 }) {
-  return (
-    <section id={id} className="dw-chapter" aria-labelledby={`chapter-heading-${id}`}>
-      <header className="dw-chapter-head">
-        <span className="dw-chapter-icon" aria-hidden="true">
-          <NavigationIcon name={icon} size={16} />
-        </span>
-        <div>
-          <h2 id={`chapter-heading-${id}`}>{title}</h2>
-          <p>{summary}</p>
-        </div>
-      </header>
-      <div className="dw-chapter-body">{children}</div>
-    </section>
-  );
-}
-
-export default function DetailedWeather({ onStatusChange }: { onStatusChange?: (status: DetailedStatus) => void }) {
-  const [theme, toggleTheme] = useTheme();
   const [latest, setLatest] = useState<LatestResponse | null>(
     () => getCachedResponse<LatestResponse>("latest:VNKT")?.data ?? loadPersistedLatest(),
   );
@@ -114,21 +102,7 @@ export default function DetailedWeather({ onStatusChange }: { onStatusChange?: (
   const [error, setError] = useState("");
   const [latestRefreshing, setLatestRefreshing] = useState(false);
   const [latestAttemptAt, setLatestAttemptAt] = useState<string | null>(null);
-  const [activeId, setActiveId] = useState<string>(() => sectionForHash(window.location.hash));
-  const [unlocked, setUnlocked] = useState<Set<string>>(() => {
-    const initial = sectionForHash(window.location.hash);
-    return new Set(["overview", "live-source-analytics", initial]);
-  });
-  const [techOpen, setTechOpen] = useState(() => window.location.hash === "#source-performance");
-
-  const unlockSection = useCallback((id: string) => {
-    setUnlocked((prev) => {
-      if (prev.has(id)) return prev;
-      const next = new Set(prev);
-      next.add(id);
-      return next;
-    });
-  }, []);
+  const [techOpen, setTechOpen] = useState(false);
 
   const loadLatest = useCallback(async (force = false, signal?: AbortSignal) => {
     setLatestRefreshing(true);
@@ -184,14 +158,8 @@ export default function DetailedWeather({ onStatusChange }: { onStatusChange?: (
         .catch(() => undefined);
     }, 180);
 
-    // Ensure below-the-fold sections warm up even if the user hasn't scrolled yet after primary render settles.
-    const idleTimer = window.setTimeout(() => {
-      setUnlocked((prev) => new Set([...prev, "weather-workspace", "forecast-analysis", "sources-health"]));
-    }, 1100);
-
     return () => {
       window.clearTimeout(secondaryTimer);
-      window.clearTimeout(idleTimer);
       controller.abort();
     };
   }, [loadLatest]);
@@ -249,199 +217,78 @@ export default function DetailedWeather({ onStatusChange }: { onStatusChange?: (
     return { obsTemp, obsNote, diffValue, diffNote, diffTone, modelValue, modelNote, opsValue, opsNote, opsTone };
   }, [stationReport, latest, weather, scoreboard, ops]);
 
-  useEffect(() => {
-    if (typeof IntersectionObserver === "undefined") return;
-    const navObserver = new IntersectionObserver(
-      (entries) => {
-        const visible = entries
-          .filter((entry) => entry.isIntersecting)
-          .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
-        if (visible[0]?.target.id) {
-          setActiveId(visible[0].target.id);
-        }
-      },
-      { rootMargin: "-145px 0px -62% 0px", threshold: 0 },
-    );
-    const loadObserver = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          if (entry.isIntersecting && entry.target.id) {
-            unlockSection(entry.target.id);
-          }
-        }
-      },
-      { rootMargin: "420px 0px", threshold: 0 },
-    );
-    for (const id of SECTION_IDS) {
-      const el = document.getElementById(id);
-      if (el) {
-        navObserver.observe(el);
-        loadObserver.observe(el);
-      }
-    }
-    return () => {
-      navObserver.disconnect();
-      loadObserver.disconnect();
-    };
-  }, [unlockSection]);
-
-  const navigateToSection = (event: React.MouseEvent<HTMLAnchorElement>, id: string) => {
-    event.preventDefault();
-    setActiveId(id);
-    unlockSection(id);
-    const el = document.getElementById(id);
-    if (el) {
-      el.scrollIntoView({ behavior: "smooth", block: "start" });
-    }
-    try {
-      window.history.replaceState(null, "", `#${id}`);
-    } catch {
-      // Ignore history restrictions.
-    }
-  };
-
-  const apiStatus = error ? "unavailable" : "connected";
-  const apiStatusLabel = error ? "Station API issue" : "Station API live";
+  const head = MASTHEADS[view];
 
   return (
-    <div id="detailed">
+    <div id="detailed" className="dw-page" data-view={view}>
       {error && <div className="banner" role="alert">{error}</div>}
-      <div className="page-head" id="top">
-        <div>
-          <span className="page-kicker">AVIATION WEATHER ANALYTICS</span>
-          <h1>Detailed weather</h1>
-          <p>Kathmandu airport observations, live comparisons, historical trends, model accuracy, and data reliability.</p>
-        </div>
-        <div className="page-actions">
-          <ThemeToggle theme={theme} onToggle={toggleTheme} />
-          <span
-            className={`connection${apiStatus === "unavailable" ? " is-down" : ""}`}
-            role="status"
-            title={apiStatusLabel}
-          >
-            <i aria-hidden="true" />
-            <span className="connection-text">{apiStatusLabel}</span>
-          </span>
-        </div>
-      </div>
+      <header className="masthead" id="top">
+        <span className="masthead-kicker">{head.kicker}</span>
+        <h1>{head.title}</h1>
+        <p>{head.lede}</p>
+      </header>
 
-      <nav className="detail-nav" aria-label="Detailed weather sections">
-        {SECTIONS.map((item) => (
-          <a
-            key={item.id}
-            href={`#${item.id}`}
-            className={activeId === item.id ? "is-active" : undefined}
-            aria-current={activeId === item.id ? "location" : undefined}
-            onClick={(e) => navigateToSection(e, item.id)}
-          >
-            <NavigationIcon name={item.icon} size={14} />
-            <span>{item.label}</span>
-          </a>
-        ))}
-      </nav>
+      {view === "detailed" && (
+        <>
+          <section id="overview" aria-label="Current conditions">
+            <LiveCard
+              data={latest}
+              refreshing={latestRefreshing}
+              lastAttemptAt={latestAttemptAt}
+              error={error}
+              onRefresh={() => void loadLatest(true)}
+            />
+          </section>
+          <section className="instrument-strip" aria-label="What matters right now">
+            <div className="instrument">
+              <span className="instrument-label">Airport observation</span>
+              <strong className="instrument-value is-airport">{whatMatters.obsTemp}</strong>
+              <span className="instrument-note">{whatMatters.obsNote}</span>
+            </div>
+            <div className="instrument">
+              <span className="instrument-label">Forecast vs actual</span>
+              <strong className={`instrument-value ${whatMatters.diffTone}`}>{whatMatters.diffValue}</strong>
+              <span className="instrument-note">{whatMatters.diffNote}</span>
+            </div>
+            <div className="instrument">
+              <span className="instrument-label">Top temperature model</span>
+              <strong className="instrument-value">{whatMatters.modelValue}</strong>
+              <span className="instrument-note">{whatMatters.modelNote}</span>
+            </div>
+            <div className="instrument">
+              <span className="instrument-label">Archive coverage</span>
+              <strong className={`instrument-value ${whatMatters.opsTone}`}>{whatMatters.opsValue}</strong>
+              <span className="instrument-note">{whatMatters.opsNote}</span>
+            </div>
+          </section>
+        </>
+      )}
 
-      <div className="dw-chapters">
-        <SectionChapter
-          id="overview"
-          icon="activity"
-          title="Current conditions"
-          summary="Latest Kathmandu Tribhuvan Airport (VNKT) report and near-term model outlook."
-        >
-          <LiveCard
-            data={latest}
-            refreshing={latestRefreshing}
-            lastAttemptAt={latestAttemptAt}
-            error={error}
-            onRefresh={() => void loadLatest(true)}
-          />
-        </SectionChapter>
-
-        <section className="what-matters" aria-label="What matters summary">
-          <div className="what-matters-head">
-            <h2>What matters right now</h2>
-            <p>Quick orientation before exploring the analytical sections below.</p>
-          </div>
-          <div className="what-matters-grid">
-            <div className="what-matters-item">
-              <span className="what-matters-label">Airport observation</span>
-              <strong className="what-matters-value is-airport">{whatMatters.obsTemp}</strong>
-              <span className="what-matters-note">{whatMatters.obsNote}</span>
-            </div>
-            <div className="what-matters-item">
-              <span className="what-matters-label">Forecast vs actual</span>
-              <strong className={`${whatMatters.diffTone} what-matters-value`}>{whatMatters.diffValue}</strong>
-              <span className="what-matters-note">{whatMatters.diffNote}</span>
-            </div>
-            <div className="what-matters-item">
-              <span className="what-matters-label">Top temperature model</span>
-              <strong className="what-matters-value">{whatMatters.modelValue}</strong>
-              <span className="what-matters-note">{whatMatters.modelNote}</span>
-            </div>
-            <div className="what-matters-item">
-              <span className="what-matters-label">Archive coverage</span>
-              <strong className={`${whatMatters.opsTone} what-matters-value`}>{whatMatters.opsValue}</strong>
-              <span className="what-matters-note">{whatMatters.opsNote}</span>
-            </div>
-          </div>
-          <p className="muted-text">
-            {" "}
-            <strong>Observations:</strong> {whatMatters.obsNote} · <strong>Difference:</strong> {whatMatters.diffNote}
-          </p>
-        </section>
-
-        <SectionChapter
-          id="live-source-analytics"
-          icon="layers"
-          title="Live weather analysis"
-          summary="Direct temperature gap, 24-hour fluctuation, and trend alignment between VNKT and Open-Meteo."
-        >
+      {view === "live" && (
+        <section id="live-source-analytics" aria-label="Live weather analysis">
           <LiveComparisonAnalytics latestArchive={latest} />
-        </SectionChapter>
+        </section>
+      )}
 
-        <SectionChapter
-          id="weather-workspace"
-          icon="calendar"
-          title="Historical & seasonal archive"
-          summary="Retained Kathmandu airport records, seasonal year-over-year patterns, and archived forecasts."
-        >
-          <WeatherWorkspace stations={stations} active={unlocked.has("weather-workspace")} />
-        </SectionChapter>
-
-        <SectionChapter
-          id="forecast-analysis"
-          icon="bar-chart"
-          title="Forecast accuracy"
-          summary="How closely past model forecasts matched actual airport observations and which model performed best."
-        >
-          <div className="analysis-grid">
+      {view === "history" && (
+        <>
+          <section id="weather-workspace" aria-label="Historical archive">
+            <WeatherWorkspace stations={stations} active />
+          </section>
+          <section id="forecast-analysis" aria-label="Forecast verification">
             <Suspense fallback={<Panel title="Forecast verification"><Skeleton height={320} label="Loading comparison data" /></Panel>}>
-              <CompareChart active={unlocked.has("forecast-analysis")} />
+              <CompareChart active />
             </Suspense>
-            <Suspense fallback={<Panel title="Forecast performance"><Skeleton height={240} label="Loading performance data" /></Panel>}>
-              <Scoreboard active={unlocked.has("forecast-analysis")} />
-            </Suspense>
-          </div>
-        </SectionChapter>
+          </section>
+        </>
+      )}
 
-        <SectionChapter
-          id="sources-health"
-          icon="database"
-          title="Data reliability"
-          summary="Overall status of airport reports, forecast availability, archive completeness, and collection runs."
-        >
-          <Suspense fallback={<Panel id="operations" title="Data reliability"><Skeleton height={180} label="Loading data reliability" /></Panel>}>
-            <OpsPanel ops={ops} latest={latest} stationReport={stationReport} weather={weather} />
+      {view === "scoreboard" && (
+        <>
+          <Suspense fallback={<Panel title="Forecast performance"><Skeleton height={240} label="Loading performance data" /></Panel>}>
+            <Scoreboard active />
           </Suspense>
-
-          <Suspense fallback={<Panel id="source-comparison" title="Feed cross-check"><Skeleton height={200} label="Loading report comparison" /></Panel>}>
-            <ReportComparison active={unlocked.has("sources-health")} />
-          </Suspense>
-
-          <details
-            className="dw-tech-disclosure"
-            open={techOpen}
-            onToggle={(e) => setTechOpen(e.currentTarget.open)}
-          >
+          <details className="dw-tech-disclosure" open={techOpen} onToggle={(e) => setTechOpen(e.currentTarget.open)}>
             <summary>
               <span className="dw-tech-summary-title">
                 <NavigationIcon name="clock" size={15} />
@@ -455,8 +302,19 @@ export default function DetailedWeather({ onStatusChange }: { onStatusChange?: (
               </Suspense>
             </div>
           </details>
-        </SectionChapter>
-      </div>
+        </>
+      )}
+
+      {view === "operations" && (
+        <>
+          <Suspense fallback={<Panel id="operations" title="Data reliability"><Skeleton height={180} label="Loading data reliability" /></Panel>}>
+            <OpsPanel ops={ops} latest={latest} stationReport={stationReport} weather={weather} />
+          </Suspense>
+          <Suspense fallback={<Panel id="source-comparison" title="Feed cross-check"><Skeleton height={200} label="Loading report comparison" /></Panel>}>
+            <ReportComparison active />
+          </Suspense>
+        </>
+      )}
 
       <footer className="footer">
         <p>Observations from <a href="https://aviationweather.gov/" target="_blank" rel="noopener noreferrer">NOAA Aviation Weather Center</a> and <a href="https://dhm.gov.np/mfd/" target="_blank" rel="noopener noreferrer">DHM Nepal</a>. Forecasts from <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a> (CC BY 4.0).</p>
