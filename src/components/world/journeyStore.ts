@@ -135,6 +135,7 @@ export function trackJourney(root: HTMLElement): () => void {
       const key = `${into.toFixed(3)}|${out.toFixed(3)}|${i === 0 ? Math.min(1, state.g).toFixed(3) : ""}`;
       if (shown[i] === key) return;
       shown[i] = key;
+      body.dataset.held = "";
       // A line React adds while its chapter is away must be away too.
       body.style.opacity = into > 0 && out < 1 ? "" : "0";
       const lines = [...body.children] as HTMLElement[];

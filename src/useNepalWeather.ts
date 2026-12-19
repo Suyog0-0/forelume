@@ -49,6 +49,8 @@ export function useNepalWeather(active: boolean) {
   const weatherRef = useRef<NepalWeatherResponse | null>(weather);
   const reportRefreshLock = useRef(false);
   const reportAttemptedRef = useRef(false);
+  /** The airport has answered, or failed to, at least once; until then a missing report only means "not yet". */
+  const [reportSettled, setReportSettled] = useState(false);
   const activeRef = useRef(active);
   const weatherRequest = useRef(0);
   const reportRequest = useRef(0);
@@ -108,7 +110,7 @@ export function useNepalWeather(active: boolean) {
       }
     } finally {
       reportRefreshLock.current = false;
-      if (activeRef.current && requestId === reportRequest.current) setReportRefreshing(false);
+      if (activeRef.current && requestId === reportRequest.current) { setReportRefreshing(false); setReportSettled(true); }
     }
   }, []);
 
@@ -156,7 +158,7 @@ export function useNepalWeather(active: boolean) {
   // Fetch the 24h live station observation once per mount without clearing prior valid observations or looping.
   useEffect(() => {
     if (!active || !weather || reportAttemptedRef.current) return;
-    if ((weather.station_report.history?.length ?? 0) > 0 && getCachedResponse("station-report")?.isFresh) return;
+    if ((weather.station_report.history?.length ?? 0) > 0 && getCachedResponse("station-report")?.isFresh) { setReportSettled(true); return; }
     void fetchReport(false);
   }, [active, weather, fetchReport]);
 
@@ -173,6 +175,7 @@ export function useNepalWeather(active: boolean) {
     loading,
     weatherError,
     reportRefreshing,
+    reportSettled,
     reportRefreshError,
     lastAttemptAt,
     refreshStationReport,

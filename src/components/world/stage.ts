@@ -3,10 +3,14 @@
  * each page supplies an environment. Changing page fills the view with mist, swaps the
  * environment inside it, and settles the camera as the mist clears.
  *
+ * An environment is built, compiled and drawn once before anyone sees it: pending → building → installed. Whatever was
+ * there before stays up until then, and the opening movement runs on its own clock, which only starts after that frame.
+ *
  * Frames run only while the stage is on screen, the tab is visible, and motion is allowed.
  * With motion reduced or paused, it renders on demand.
  */
 import {
+  Color,
   DirectionalLight,
   Group,
   HemisphereLight,
@@ -30,7 +34,15 @@ export interface Pose {
   side?: number;
   /** Free band in px on narrow screens, when the page knows it better than the stage can measure. */
   band?: { top: number; bottom: number };
+  /** How closely the camera follows its pose, 1 by default. Flown paths are followed tightly, or it would cut their corners. */
+  grip?: number;
+  /** How much of the idle sway is left, 1 by default. A view from a few metres up cannot take all of it. */
+  sway?: number;
+  /** Vertical field of view in degrees, when a place wants a longer lens than the usual one. */
+  lens?: number;
 }
+/** Where the text stands, so the scene can gather haze behind it: how far in it is on each side of a wide screen, or the px it reaches down from the top and up from the bottom of a narrow one. */
+export interface Haze { left?: number; right?: number; top?: number; bottom?: number }
 /** Something a visitor can select. `body` is the same wording the page uses. */
 export interface Inspect { id: string; title: string; body: string; zoom?: number; elev?: number; bearing?: number }
 export interface LabelOpts { text: string; sub?: string; kind?: "obs" | "fc" | "mute" | "plain" | "ok" | "warn" | "danger"; at: Vector3 | (() => Vector3); inspect?: Inspect; minor?: boolean; /** The moving readout: outranks fixed labels, never one in use. */ lead?: boolean; /** Absent, for everyone, while this is false. */ when?: () => boolean }
@@ -67,10 +79,18 @@ export interface Environment {
   ground?(x: number, z: number): number;
   /** Draws the scene itself instead of the stage's plain pass. */
   draw?(renderer: WebGLRenderer, scene: Scene, camera: PerspectiveCamera): void;
+  /** Compiles what `draw` uses. Without it the stage compiles the plain pass. */
+  warm?(renderer: WebGLRenderer, scene: Scene, camera: PerspectiveCamera): Promise<unknown>;
+  /** The colour haze takes here and now; the page's own when absent. */
+  air?(out: Color): Color;
+  /** What to list beside the view, in reading order; everything that can be inspected when absent. */
+  index?: IndexItem[];
   dispose?(): void;
   /** The line of sight under the pointer, or null when it has left. */
   point?(eye: Vector3 | null, ray?: Vector3): void;
 }
+/** One row of the list beside the view: the same words its label carries in the scene. */
+export interface IndexItem { id: string; text: string; sub: string; kind: string }
 export type EnvFactory = (ctx: EnvContext) => Environment;
 
 export interface Stage {
@@ -86,6 +106,8 @@ export interface Stage {
   setMotion(on: boolean): void;
   /** Something the environment reads has changed. */
   nudge(): void;
+  /** Lets the first view start its opening movement. It stands at the beginning of it until then. */
+  open(): void;
   dispose(): void;
 }
 
@@ -103,6 +125,22 @@ const MIST_FRAG = /* glsl */ `
   }
 `;
 
+const HAZE_FRAG = /* glsl */ `
+  uniform vec3 uColor; uniform vec2 uSide, uReach; uniform float uPanel, uTime, uAspect, uHeight; varying vec2 vUv;
+  ${NOISE}
+  void main() {
+    // Across a wide screen: full behind the words, then thinning over half as much again. Most of the view has none, and costs nothing.
+    vec2 x = vec2(vUv.x, 1.0 - vUv.x) / uPanel + (1.0 - uSide) * 1.7, yy = vec2(1.0 - vUv.y, vUv.y) * uHeight - uReach;
+    if ((x.x > 1.82 || uSide.x < 0.001) && (x.y > 1.82 || uSide.y < 0.001) && (yy.x > 64.0 || uReach.x < 1.0) && (yy.y > 64.0 || uReach.y < 1.0)) discard;
+    float n = fbm(vec2(vUv.x * uAspect, vUv.y) * 2.1 + vec2(uTime * 0.02, uTime * 0.008)) - 0.5;
+    vec2 a = (1.0 - smoothstep(0.8, 1.6, x + n * 0.42)) * step(0.001, uSide);
+    // On a narrow one: down from the top, or up from the bottom.
+    vec2 b = (1.0 - smoothstep(-34.0, 44.0, yy + n * 40.0)) * step(1.0, uReach);
+    gl_FragColor = vec4(uColor, max(max(a.x, a.y) * 0.93, max(b.x, b.y) * 0.96));
+    #include <colorspace_fragment>
+  }
+`;
+
 export function createStage(o: {
   canvas: HTMLCanvasElement;
   host: HTMLElement;
@@ -111,7 +149,10 @@ export function createStage(o: {
   onSelect: (item: Inspect | null) => void;
   onBackdrop: (name: string) => void;
   onLost: () => void;
-  onFrame: (wide: boolean) => void;
+  onFrame: (wide: boolean) => Haze | null;
+  /** The first view has been drawn, complete, and is waiting at the start of its opening. */
+  onDrawn: () => void;
+  onIndex: (items: IndexItem[]) => void;
 }): Stage {
   const { canvas, host, labels } = o;
   const renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: "default" });
@@ -143,6 +184,15 @@ export function createStage(o: {
   mistScene.add(new Mesh(new PlaneGeometry(2, 2), mistMat));
   const mistCamera = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
 
+  // Haze gathered where the text stands. It is the scene's own air, with no edge to it, rather than a box laid on top.
+  const hazeMat = new ShaderMaterial({
+    vertexShader: mistMat.vertexShader, fragmentShader: HAZE_FRAG, transparent: true, depthTest: false, depthWrite: false,
+    uniforms: { uColor: { value: new Color() }, uSide: { value: new Vector2() }, uReach: { value: new Vector2() }, uPanel: { value: 0.36 }, uTime: { value: 0 }, uAspect: { value: 1 }, uHeight: { value: 1 } },
+  });
+  const hazeScene = new Scene();
+  hazeScene.add(new Mesh(new PlaneGeometry(2, 2), hazeMat));
+  let haze: Haze | null = null;
+
   let palette = readPalette();
   const applyPalette = () => {
     palette = readPalette();
@@ -159,6 +209,7 @@ export function createStage(o: {
   // ---- Labels ----------------------------------------------------------------------------
   interface Label { el: HTMLElement; at: Vector3 | (() => Vector3); inspect?: Inspect; minor: boolean; lead: boolean; when?: () => boolean; gone: boolean; w: number; h: number; shown: boolean }
   let items: Label[] = [];
+  let set_: HTMLElement = document.createElement("div");
   const measure = (l: Label) => { l.w = l.el.offsetWidth; l.h = l.el.offsetHeight; };
   const addLabel = (l: LabelOpts): LabelHandle => {
     const el = document.createElement(l.inspect ? "button" : "span");
@@ -182,37 +233,79 @@ export function createStage(o: {
       el.setAttribute("aria-hidden", "true");
     }
     set(l.text, l.sub);
-    labels.append(el);
-    items.push(item);
+    building.set.append(el);
+    building.items.push(item);
     return { set };
   };
+  /** Labels of the environment being built now. They join the page when it does. */
+  let building: { items: Label[]; set: HTMLElement } = { items, set: set_ };
 
   // ---- Environment -------------------------------------------------------------------------
   let env: Environment | null = null;
   let envId: PageId | null = null;
   let pending: { id: PageId; factory: EnvFactory } | null = null;
   let factoryNow: EnvFactory | null = null;
+  /** Counts builds, so one that was overtaken while compiling can tell. */
+  let build = 0;
+  /** What is being built at this moment. `fresh` is a new view, not the same one with newer data. */
+  let coming: { id: PageId; factory: EnvFactory; fresh: boolean } | null = null;
+  const giveUp = () => { build += 1; coming = null; };
   const pointScale = { value: 600 };
   const resolution = { value: new Vector2(1, 1) };
   const ctx: EnvContext = { get palette() { return palette; }, pointScale, resolution, label: addLabel, bearing: () => cam.bearing, renderer, sun, fill: hemi };
 
-  const mount = (id: PageId, factory: EnvFactory) => {
-    const keep = envId === id ? selected : null;
-    const focused = document.activeElement instanceof HTMLElement && labels.contains(document.activeElement) ? document.activeElement.textContent : null;
-    if (env) { disposeTree(env.group); env.dispose?.(); }
+  interface Built { env: Environment; items: Label[]; set: HTMLElement; id: PageId; factory: EnvFactory }
+  const make = (id: PageId, factory: EnvFactory): Built => {
     applyPalette();
-    labels.replaceChildren();
-    items = [];
-    env = factory(ctx);
-    envId = id;
-    factoryNow = factory;
+    building = { items: [], set: document.createElement("div") };
+    building.set.className = "world-label-set";
+    return { env: factory(ctx), items: building.items, set: building.set, id, factory };
+  };
+  const discard = (e: Environment) => { disposeTree(e.group); e.dispose?.(); };
+
+  /** Puts a finished environment in place of the last one. `fresh` is a new view, not the same one with newer data or colours. */
+  const install = (next: Built, fresh: boolean) => {
+    const keep = fresh ? null : selected;
+    const focused = document.activeElement instanceof HTMLElement && labels.contains(document.activeElement) ? document.activeElement.textContent : null;
+    const old = env;
+    env = next.env; envId = next.id; factoryNow = next.factory; items = next.items; set_ = next.set;
+    labels.replaceChildren(set_);
     scene.add(env.group);
     if (scrubbed !== null) env.scrub?.(scrubbed);
+    if (fresh) { yaw = 0; spin = 0; opening = motion ? 0 : 1; }
     onScroll();
     o.onBackdrop(env.backdrop ?? "");
+    o.onIndex(env.journey ? [] : env.index ?? items.flatMap((l) => (l.inspect ? [{ id: l.inspect.id, text: l.el.children[0].textContent ?? "", sub: l.el.children[1].textContent ?? "", kind: l.el.className.replace(/.*is-/, "") }] : [])));
     // A data refresh must not drop what someone was reading or had focused.
     select(keep && items.some((i) => i.inspect?.id === keep) ? keep : null);
     if (focused) items.find((i) => i.el.textContent === focused)?.el.focus({ preventScroll: true });
+    // The old one's programs are let go only now: the new one shares most of them, and would otherwise compile them all again.
+    if (old) { discard(old); }
+    if (fresh) { measureClear(); moveCamera(1, t, true); moveCamera(1, t, true); }
+  };
+
+  /** Builds out of sight, compiles without blocking where the browser can, then installs and draws. */
+  const prepare = async (next: { id: PageId; factory: EnvFactory }, fresh: boolean) => {
+    const mine = (build += 1);
+    coming = { ...next, fresh };
+    let built: Built | null = null;
+    try {
+      built = make(next.id, next.factory);
+      const { env: e } = built, stand = new Scene();
+      // Compiled against the stage's own lights, as they decide which program a material needs.
+      stand.add(e.group, hemi.clone(), sun.clone());
+      await (e.warm ? e.warm(renderer, stand, camera) : renderer.compileAsync(stand, camera));
+    } catch (error) {
+      if (!built) { coming = null; throw error; }
+      // Compiling ahead is only a head start; drawing will compile what is missing.
+    }
+    if (mine !== build || raf === -1) { discard(built.env); return; }
+    coming = null;
+    install(built, fresh);
+    if (!drawn && !opened) mist = 0; // the page's own cover is still up: one veil is enough
+    draw(0);
+    if (!drawn) { drawn = true; o.onDrawn(); }
+    wake();
   };
 
   // ---- Camera ------------------------------------------------------------------------------
@@ -223,6 +316,11 @@ export function createStage(o: {
   let touchedAt = 0;
   let yaw = 0;
   let spin = 0;
+  /** The opening movement, 0 to 1: each new view starts a little further back and higher, and comes down to its place. */
+  let opening = 1;
+  /** The very first one waits for the page to lift its own cover. */
+  let opened = false;
+  let drawn = false;
   let selected: string | null = null;
   let scrubbed: number | null = null;
   let scroll = 0;
@@ -268,8 +366,9 @@ export function createStage(o: {
     band = pose.band ?? null;
     if (Math.abs(spin) > 0.005) { yaw += spin * dt * 60; spin *= Math.exp(-4.5 * dt); } else spin = 0;
     // A slow breath, two unrelated periods so it never reads as a loop.
-    let bearing = pose.bearing + yaw + Math.sin(t * 0.11) * 3.2 + Math.sin(t * 0.043) * 2.2;
-    let elev = pose.elev + Math.sin(t * 0.083) * 0.9;
+    const sway = pose.sway ?? 1;
+    let bearing = pose.bearing + yaw + (Math.sin(t * 0.11) * 3.2 + Math.sin(t * 0.043) * 2.2) * sway;
+    let elev = pose.elev + Math.sin(t * 0.083) * 0.9 * sway;
     let dist = pose.dist * framing(env.radius);
     let target = pose.target;
     const focus = items.find((i) => i.inspect && i.inspect.id === selected);
@@ -279,19 +378,19 @@ export function createStage(o: {
       elev = focus.inspect.elev ?? elev;
       if (focus.inspect.bearing !== undefined) bearing = focus.inspect.bearing + yaw;
     }
-    o.onFrame(wide());
+    haze = o.onFrame(wide());
     if (env.journey) {
       // A dragged view drifts back to the composed one by itself, so there is nothing to reset.
       if (!dragging && !selected && performance.now() - touchedAt > 2200) yaw *= Math.exp(-0.9 * dt);
       const still = !motion || selected !== null;
       lean.atX = damp(lean.atX, still ? 0 : lean.x, 2.2, dt); lean.atY = damp(lean.atY, still ? 0 : lean.y, 2.2, dt);
-      bearing += lean.atX * 3; elev += lean.atY * 1.3;
+      bearing += lean.atX * 3 * sway; elev += lean.atY * 1.3 * sway;
     }
     const free = band ?? clear;
     const shiftX = wide() ? -width * (panel / 2) * (pose.side ?? 1) : 0;
     const shiftY = (wide() ? -height * 0.02 : height / 2 - (free.top + free.bottom) / 2) + scroll * height * 0.2;
     // Each part of the camera has its own weight: it turns first, then closes in, and settles last.
-    const k = snap ? 1e6 : env.journey && selected === null ? 0.95 : 1;
+    const k = snap ? 1e6 : (env.journey && selected === null ? 0.95 : 1) * (pose.grip ?? 1);
     const before = cam.bearing + cam.elev + cam.dist + cam.shiftX + cam.shiftY + cam.target.x + cam.target.y + cam.target.z;
     const was = cam.bearing;
     cam.bearing = damp(cam.bearing, bearing, 4.2 * k, dt);
@@ -302,10 +401,16 @@ export function createStage(o: {
     cam.shiftX = damp(cam.shiftX, shiftX, 4.2 * k, dt);
     cam.shiftY = damp(cam.shiftY, shiftY, 7 * k, dt);
     cam.target.set(damp(cam.target.x, target.x, 4.2 * k, dt), damp(cam.target.y, target.y, 4.2 * k, dt), damp(cam.target.z, target.z, 4.2 * k, dt));
-    const b = cam.bearing * RAD;
-    const e = cam.elev * RAD;
-    camera.position.set(cam.target.x + cam.dist * Math.cos(e) * Math.sin(b), cam.target.y + cam.dist * Math.sin(e), cam.target.z - cam.dist * Math.cos(e) * Math.cos(b));
-    if (env.ground) camera.position.y = Math.max(camera.position.y, env.ground(camera.position.x, camera.position.z) + 0.45);
+    // What is left of the opening is added to the pose, never mixed into it, so it cannot leave a trace or be cut short.
+    const still = 1 - opening, left = still * still * (3 - 2 * still);
+    const b = (cam.bearing - 16 * left) * RAD;
+    const e = (cam.elev + 8 * left) * RAD;
+    const away = cam.dist * (1 + 0.3 * left);
+    camera.position.set(cam.target.x + away * Math.cos(e) * Math.sin(b), cam.target.y + away * Math.sin(e), cam.target.z - away * Math.cos(e) * Math.cos(b));
+    if (env.ground) camera.position.y = Math.max(camera.position.y, env.ground(camera.position.x, camera.position.z));
+    // Close to the ground the near plane comes closer too; from afar it stays out, which keeps depth exact at the horizon.
+    const near = Math.min(0.5, Math.max(0.0025, away * 0.03)), lens = pose.lens ?? FOV;
+    if (Math.abs(near - camera.near) > camera.near * 0.04 || Math.abs(lens - camera.fov) > 0.005) { camera.near = near; camera.fov = lens; pointScale.value = (height * ratio) / 2 / Math.tan((lens * RAD) / 2); }
     camera.lookAt(cam.target);
     if (bank) camera.rotateZ(bank * RAD);
     camera.setViewOffset(width, height, cam.shiftX, cam.shiftY, width, height);
@@ -369,41 +474,53 @@ export function createStage(o: {
     const animate = motion;
     if (animate) t += dt;
 
-    // Mist: thickens until the old environment is gone, then clears on the new one.
-    if (pending && (!env || mist >= 1 || !animate)) {
+    // Mist: thickens until the old environment is out of sight, and clears only once the new one has been drawn.
+    if (pending && !coming && (!env || mist >= 1 || !animate)) {
       const next = pending;
       pending = null;
-      yaw = 0;
-      spin = 0;
-      mount(next.id, next.factory);
-      moveCamera(1, t, true);
-      if (animate) { cam.dist *= 1.32; cam.elev += 9; cam.bearing -= 16; mist = 1; } else mist = 0;
+      void prepare(next, true).catch(o.onLost);
     }
-    if (animate) mist = pending || veiled ? Math.min(1, mist + dt / 0.34) : Math.max(0, mist - dt / 0.95);
-    else mist = veiled ? 1 : 0;
+    const covered = pending !== null || veiled || coming?.fresh === true;
+    if (!opened) mist = veiled || !env ? 1 : 0; // the page's own cover is still up: one veil is enough
+    else if (animate) mist = covered ? Math.min(1, mist + dt / 0.34) : Math.max(0, mist - dt / 0.95);
+    else mist = covered ? 1 : 0;
+    // Counted in frames shown, so a stall holds the opening rather than skipping it.
+    if (opened && !covered && opening < 1) opening = animate ? Math.min(1, opening + Math.min(dt, 1 / 24) / 2.4) : 1;
 
     const reading = pointerOver || selected !== null || (document.activeElement !== null && labels.contains(document.activeElement));
     hold = animate ? damp(hold, reading ? 1 : 0, 5, dt) : 0;
-    env?.frame(t, animate ? dt : 0, hold);
-    const moving = moveCamera(dt, t, !animate && !dragging);
+    const moving = draw(dt);
 
+    // Step resolution down if this device cannot keep up. It never steps back up, so it can't oscillate.
+    if (animate && opened && raw < 0.25 && (frames += 1) > 40) {
+      // A slow frame counts for more than a quick one: one dropped in nine already reads as lag.
+      slow = raw > 1 / 42 ? slow + 8 : Math.max(0, slow - 1);
+      if (slow > 60 && ratio > 0.8) { ratio = Math.max(0.8, ratio * 0.85); slow = 0; resize(); }
+    }
+    if (animate || moving || pending || mist > 0 || opening < 1) wake();
+    else last = 0;
+  };
+  /** One frame, now. Returns true while the camera still has somewhere to go. */
+  const draw = (dt: number): boolean => {
+    env?.frame(t, motion ? dt : 0, hold);
+    const moving = moveCamera(dt, t, dt > 0 && !motion && !dragging);
     if (env?.draw) env.draw(renderer, scene, camera);
-    else { renderer.clear(); renderer.render(scene, camera); }
+    else { renderer.setRenderTarget(null); renderer.clear(); renderer.render(scene, camera); }
+    if (haze && env) {
+      const u = hazeMat.uniforms;
+      (u.uSide.value as Vector2).set(haze.left ?? 0, haze.right ?? 0); (u.uReach.value as Vector2).set(haze.top ?? 0, haze.bottom ?? 0);
+      u.uPanel.value = panel; u.uTime.value = t;
+      const c = u.uColor.value as Color;
+      if (env.air) env.air(c); else c.copy(palette.bg);
+      renderer.render(hazeScene, mistCamera);
+    }
     if (mist > 0) {
       mistMat.uniforms.uMist.value = mist;
       mistMat.uniforms.uTime.value = t;
       renderer.render(mistScene, mistCamera);
     }
     layoutLabels();
-
-    // Step resolution down if this device cannot keep up. It never steps back up, so it can't oscillate.
-    if (animate && raw < 0.25 && (frames += 1) > 40) {
-      // A slow frame counts for more than a quick one: every third frame dropped already reads as lag.
-      slow = raw > 1 / 42 ? slow + 4 : Math.max(0, slow - 1);
-      if (slow > 60 && ratio > 0.8) { ratio = Math.max(0.8, ratio * 0.85); slow = 0; resize(); }
-    }
-    if (animate || moving || pending) wake();
-    else last = 0;
+    return moving;
   };
   const wake = () => { if (!raf) raf = requestAnimationFrame(tick); };
 
@@ -482,16 +599,20 @@ export function createStage(o: {
     camera.updateProjectionMatrix();
     pointScale.value = (height * ratio) / 2 / Math.tan((FOV * RAD) / 2);
     resolution.value.set(width, height);
-    mistMat.uniforms.uAspect.value = width / height;
+    mistMat.uniforms.uAspect.value = hazeMat.uniforms.uAspect.value = width / height;
+    hazeMat.uniforms.uHeight.value = height;
     for (const l of items) l.w = 0;
     wake();
   };
-  const ro = new ResizeObserver(() => { resize(); onScroll(); });
+  // Resizing empties the canvas, so it is filled again before the browser can show it.
+  const ro = new ResizeObserver(() => { if (host.clientWidth === width && host.clientHeight === height) return; resize(); onScroll(); avoidAge = 99; if (env && onScreen) { measureClear(); draw(0); } });
   ro.observe(host);
 
   const mo = new MutationObserver(() => {
-    applyPalette();
-    if (envId && factoryNow && !pending) mount(envId, factoryNow);
+    if (coming) { const again = coming; giveUp(); void prepare(again, again.fresh).catch(o.onLost); }
+    // Built and drawn in one go, so the page and the scene change in the same frame. The programs are already there.
+    if (envId && factoryNow && !pending && !coming) { install(make(envId, factoryNow), false); draw(0); }
+    else applyPalette();
     wake();
   });
   mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
@@ -502,20 +623,24 @@ export function createStage(o: {
   onScroll();
 
   return {
-    veil() { onScreen = true; veiled = true; pending = null; select(null); wake(); },
+    veil() { onScreen = true; veiled = true; pending = null; if (coming) giveUp(); select(null); wake(); },
     show(id, factory) {
       onScreen = true;
       veiled = false;
-      if (envId === id && !pending) { wake(); return; }
+      wake();
+      if (pending?.id === id || coming?.id === id) return;
       scrubbed = null;
+      if (coming) giveUp();
       // Coming straight back before the swap: just let the mist clear.
       pending = envId === id ? null : { id, factory };
-      wake();
     },
     refresh(id, factory) {
       if (pending?.id === id) pending = { id, factory };
-      else if (envId === id) { mount(id, factory); wake(); }
+      // Still being built: start over with the newer data, as nobody has seen the other.
+      else if (coming?.id === id) { const { fresh } = coming; giveUp(); void prepare({ id, factory }, fresh).catch(o.onLost); }
+      else if (envId === id && !pending && !coming) void prepare({ id, factory }, false).catch(o.onLost);
     },
+    open() { opened = true; last = 0; wake(); },
     turn(deg) { spin = 0; yaw += deg; wake(); },
     reset() { spin = 0; yaw = 0; select(null); wake(); },
     select,
@@ -525,6 +650,7 @@ export function createStage(o: {
     dispose() {
       cancelAnimationFrame(raf);
       raf = -1; // blocks any late wake()
+      giveUp();
       ro.disconnect();
       mo.disconnect();
       window.removeEventListener("scroll", onScroll);

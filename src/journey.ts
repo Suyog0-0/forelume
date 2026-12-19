@@ -26,7 +26,7 @@ export const ramp = (from: number, to: number, v: number) => { const t = clamp01
 /** Where the journey can stand still: the composed views. */
 export const RESTS = [0, 1, 2.15, 2.5, 3, 4.4, 6.55, 7, 8, 8.5, 9, 10.07, 12] as const;
 /** Seconds each stretch between two rests is given, forwards. */
-const STRETCH = [5.4, 3.8, 3.4, 3.6, 4.9, 6.0, 3.6, 4.4, 6.2, 6.2, 4.7, 4.7] as const;
+const STRETCH = [9.2, 3.8, 3.4, 3.6, 4.9, 6.0, 3.6, 4.4, 6.2, 6.2, 4.7, 4.7] as const;
 /** Scroll this short is a nudge, not an intention. */
 export const NUDGE_PX = 34;
 
@@ -45,7 +45,9 @@ export const stepsFor = (px: number, span: number) => (Math.abs(px) < NUDGE_PX ?
 export function playTime(a: number, b: number): number {
   const lo = Math.min(a, b), hi = Math.max(a, b);
   const sum = STRETCH.reduce<number>((s, secs, i) => s + secs * clamp01((hi - RESTS[i]) / (RESTS[i + 1] - RESTS[i])) - secs * clamp01((lo - RESTS[i]) / (RESTS[i + 1] - RESTS[i])), 0);
-  const long = sum > 5.6 ? 5.6 + (sum - 5.6) * 0.08 : sum;
+  // One stretch plays at its own pace; only trips across several are pressed together.
+  const one = hi <= RESTS[Math.min(RESTS.length - 1, restIndex(lo) + 1)] + 1e-6;
+  const long = sum > 5.6 && !one ? 5.6 + (sum - 5.6) * 0.07 : sum;
   return Math.max(0.9, long * (b < a ? 0.72 : 1));
 }
 

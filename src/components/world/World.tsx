@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import type { PageId } from "../../pages";
+import { onOpen, viewDrawn } from "../../boot";
 import type { Inspect, Stage } from "./stage";
 import { panelAt, ramp } from "../../journey";
 import { bandNow, journey, useJourney } from "./journeyStore";
+import { sceneIndex } from "./indexStore";
 import { onWorldData, readWorldData } from "./worldData";
 
 type Status = "loading" | "ready" | "unsupported" | "error";
@@ -63,27 +65,34 @@ export default function World({ page }: { page: PageId }) {
     let cancelled = false;
     let off = () => {};
     let offJourney = () => {};
+    let offOpen = () => {};
     let patience = 0;
     import("./scenes")
-      .then(({ createStage, environmentFor }) => {
+      .then(({ createStage, environmentFor, prepareGround }) => {
         if (cancelled || !canvasRef.current || !hostRef.current || !labelsRef.current) return;
         const stage = createStage({
           canvas: canvasRef.current, host: hostRef.current, labels: labelsRef.current, motion: motionRef.current,
-          onSelect: setItem, onBackdrop: setBackdrop, onLost: () => setStatus("error"),
-          // The panels the journey's text stands on travel with it: from the sides, or from above and below on a narrow screen.
+          onSelect: (next) => { setItem(next); sceneIndex.set({ selected: next?.id ?? null }); }, onBackdrop: setBackdrop, onLost: () => setStatus("error"),
+          onDrawn: () => { setStatus("ready"); viewDrawn(); },
+          onIndex: (items) => sceneIndex.set({ items }),
+          // The journey's text stands in haze that gathers and thins with it: from the sides, or from above and below on a narrow screen.
+          // The two boxes are only the room it takes, which labels keep clear of.
           onFrame: (wide) => {
             const write = (el: HTMLElement | null, v: string) => { if (el && el.style.transform !== v) el.style.transform = v; };
-            if (pageRef.current !== "simple") { write(scrimRef.current, ""); write(scrimFarRef.current, ""); return; }
+            if (pageRef.current !== "simple") { write(scrimRef.current, ""); write(scrimFarRef.current, ""); return null; }
             const { g } = journey.get(), { left, right } = panelAt(g);
-            if (wide) { write(scrimRef.current, `translateX(${((left - 1) * 104).toFixed(2)}%)`); write(scrimFarRef.current, `translateX(${((1 - right) * 104).toFixed(2)}%)`); return; }
-            const band = bandNow(g);
-            if (!band) return;
-            const below = ramp(1.35, 1.85, g);
-            write(scrimRef.current, `translateY(calc(${((band.top - 4) * (1 - ramp(1.2, 1.6, g))).toFixed(1)}px - 101%))`);
-            write(scrimFarRef.current, `translateY(calc(${(band.bottom + 8).toFixed(1)}px + ${((1 - below) * 101).toFixed(2)}%))`);
+            if (wide) { write(scrimRef.current, `translateX(${((left - 1) * 104).toFixed(2)}%)`); write(scrimFarRef.current, `translateX(${((1 - right) * 104).toFixed(2)}%)`); return { left, right }; }
+            const band = bandNow(g), height = hostRef.current?.clientHeight ?? 0;
+            if (!band) return null;
+            const top = (band.top - 4) * (1 - ramp(1.2, 1.6, g)), bottom = (height - band.bottom - 8) * ramp(1.35, 1.85, g);
+            write(scrimRef.current, `translateY(calc(${top.toFixed(1)}px - 101%))`);
+            write(scrimFarRef.current, `translateY(${(height - bottom).toFixed(1)}px)`);
+            return { top, bottom };
           },
         });
         stageRef.current = stage;
+        offOpen = onOpen(() => stage.open());
+        sceneIndex.set({ pick: (id) => stage.select(id) });
         const sync = () => {
           const id = pageRef.current;
           window.clearTimeout(patience);
@@ -103,7 +112,7 @@ export default function World({ page }: { page: PageId }) {
         offJourney = journey.subscribe(() => { if (pageRef.current === "simple") stage.nudge(); });
         setHasHistory(Boolean(readWorldData("history")?.points.length));
         sync();
-        setStatus("ready");
+        if (pageRef.current === "simple" && readWorldData("simple") === undefined) prepareGround();
       })
       .catch(() => { if (!cancelled) setStatus("error"); });
     return () => {
@@ -111,13 +120,23 @@ export default function World({ page }: { page: PageId }) {
       window.clearTimeout(patience);
       off();
       offJourney();
+      offOpen();
+      sceneIndex.set({ items: [], selected: null });
       stageRef.current?.dispose();
       stageRef.current = null;
       syncRef.current = null;
     };
   }, []);
 
-  useEffect(() => { journey.set({ noScene: status === "unsupported" || status === "error" }); }, [status]);
+  useEffect(() => {
+    const none = status === "unsupported" || status === "error";
+    journey.set({ noScene: none });
+    if (!none) return;
+    // Nothing to draw, so the opening waits only for the page's own words.
+    if (readWorldData(pageRef.current) !== undefined) { viewDrawn(); return; }
+    const off = onWorldData((id) => { if (id === pageRef.current) viewDrawn(); });
+    return off;
+  }, [status]);
   useEffect(() => { setScrub(null); syncRef.current?.(); }, [page]);
   useEffect(() => { stageRef.current?.setMotion(motion); }, [motion]);
   useEffect(() => { stageRef.current?.scrub(scrub); }, [scrub]);

@@ -144,7 +144,7 @@ export const pipeline = (data: OpsData | null): EnvFactory => (ctx) => {
     // Scrolling travels from the sources to the screen.
     pose: (s, narrow) => (narrow
       ? { bearing: 122 - s * 14, elev: 34, dist: 0.86 - s * 0.2, target: new Vector3(0.4 + s * 4, 0.6, 0) }
-      : { bearing: 168 - s * 20, elev: 25 - s * 6, dist: 0.9 - s * 0.32, target: new Vector3(0.6 + s * 5.2, 1, 0) }),
+      : { bearing: 168 - s * 20, elev: 25 - s * 6, dist: 1.08 - s * 0.46, target: new Vector3(0.9 + s * 4.9, 0.6, 0) }),
     frame(t, dt) {
       flows.forEach((f, i) => {
         clock[i] += dt * f.pace;

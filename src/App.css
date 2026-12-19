@@ -1810,5 +1810,7 @@
   .sw-hero[data-enter] .sw-visual-metrics { animation: hero-rise 420ms var(--ease-out) 160ms backwards; --rise: 6px; }
   .sw-hero[data-enter] .sw-hero-top { animation: hero-fade 360ms var(--ease-out) backwards; }
 }
+/* Held at their first frame until the opening mark lifts (boot.ts), so the words and the view start together. */
+html[data-boot="hold"] .sw-hero[data-enter] * { animation-play-state: paused; }
 @keyframes hero-rise { from { opacity: 0; transform: translateY(var(--rise, 8px)); } }
 @keyframes hero-fade { from { opacity: 0; } }

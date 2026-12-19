@@ -295,6 +295,14 @@ export function createAir(o: { light: Light; decks: Deck[]; drift: Vector2; spee
       cloudMat.uniforms.uFade.value = Math.min(1, fade * 1.6);
       o.decks.forEach((d, i) => (cloudMat.uniforms.uDecks.value as Vector4[])[i].set(d.base, d.thick, d.threshold + (1 - fade) * 0.22, 1));
     },
+    /** Compiles each pass against the target it draws to: the same material is another program for another target. */
+    warm(renderer: WebGLRenderer, scene: Scene, camera: PerspectiveCamera): Promise<unknown> {
+      const jobs: Array<Promise<unknown>> = [];
+      renderer.setRenderTarget(main); jobs.push(renderer.compileAsync(scene, camera));
+      renderer.setRenderTarget(cloud); if (o.decks.length) jobs.push(renderer.compileAsync(cloudScene, flat));
+      renderer.setRenderTarget(null); jobs.push(renderer.compileAsync(finalScene, flat));
+      return Promise.all(jobs);
+    },
     render(renderer: WebGLRenderer, scene: Scene, camera: PerspectiveCamera) {
       renderer.getDrawingBufferSize(size);
       if (main.width !== size.x || main.height !== size.y) {

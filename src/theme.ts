@@ -27,12 +27,20 @@ export function useTheme(): [Theme, () => void] {
     return resolveTheme(readStored(), systemPrefersDark());
   });
 
-  useEffect(() => { document.documentElement.setAttribute("data-theme", theme); }, [theme]);
+  // The attribute is the one source: CSS reads it, the 3D stage watches it, and the browser's own bars follow it here.
+  useEffect(() => {
+    document.documentElement.setAttribute("data-theme", theme);
+    const bg = getComputedStyle(document.documentElement).getPropertyValue("--bg").trim();
+    for (const meta of document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')) meta.content = bg;
+  }, [theme]);
   useEffect(() => {
     const query = window.matchMedia("(prefers-color-scheme: dark)");
     const onChange = () => { if (!readStored()) setTheme(resolveTheme(null, query.matches)); };
+    // The same choice, made in another tab.
+    const onStorage = (e: StorageEvent) => { if (e.key === STORAGE_KEY || e.key === null) setTheme(resolveTheme(readStored(), query.matches)); };
     query.addEventListener("change", onChange);
-    return () => query.removeEventListener("change", onChange);
+    window.addEventListener("storage", onStorage);
+    return () => { query.removeEventListener("change", onChange); window.removeEventListener("storage", onStorage); };
   }, []);
 
   const toggle = useCallback(() => setTheme((current) => {

@@ -376,15 +376,19 @@ Rules:
 - Scroll moves the camera on native scroll. Drag turns the view; vertical swipes always scroll. Turn, Reset and Pause are buttons; labels that open details are real buttons.
 - Page changes pass through mist (340 ms in, 950 ms settle). Missing data gives an empty scene that says so, never placeholder values. Without WebGL2 the page stands alone.
 
+**The opening.** On first load only, the brand mark assembles in layers on the page colour, with no percentage and no visible words ("Loading Forelume" is there for screen readers; a way to open without waiting appears after 4 s). When the first view has really drawn, the mark flies to its place in the bar and the scene makes one short move to rest. Reduced motion shows a still mark and a plain fade.
+
+**The scene index.** On the five data pages the heading carries a short list of what stands in the view. Each line has a colour tick and a value, no box, and selects that thing in the scene.
+
 **The Simple journey.** Seven chapters on one pinned stage: Now, Report, Compare, Last 24 h, Next 24 h, Week, In short. Scroll stays the browser's own. It has thirteen rests: one gesture picks the next rest and time plays the whole way there, slowly; a longer scroll earns more rests, a reversal bends the movement back, a nudge does nothing.
 
 - From Compare to Week the land lies flat, so height only ever means a value. Every scale includes zero and prints its ticks. The shaded space between the two lines is the difference, which also has its own view and its own scale, zero in the middle.
-- The first movement goes from the wide valley down to the airport. The temperature is one element throughout: it holds, then shrinks in place, and the airport's name and report settle under it. A light runs once down the runway on arrival.
-- Runways, aprons and building outlines are mapped. Building heights, colours, roof shapes and parked aircraft are illustrative, and the page says so there.
+- The first movement goes from the wide valley down to the airport: over the threshold of runway 02, low along the centreline past its markings, then a turn over the taxiway and apron to rest where the sign, the terminal and the runway are all in view. The temperature is one element throughout: it holds, then shrinks in place, and the airport's name and report settle under it. A light runs once down the runway on arrival.
+- Runways, aprons and building outlines are mapped. The terminal, its sign and the tower follow photographs, with the sign about three times its real width so it can be read. Building heights, colours and parked aircraft are illustrative, aircraft carry no airline's marks, and the page says so there.
 - Last 24 h, Next 24 h and Week share one time axis that runs left to right: the day behind, then the day ahead, then the same axis drawn closer until the week fits. Night hours are shaded, each report is a dot, a missing stretch is a hatched gap and is never joined, and forecast hours are finely hatched. A day in the week is a block from its low to its high with the hourly forecast through it.
 - In the next 24 hours the light and the sun follow the real sun at the hour shown.
 - The scene carries no playback controls. A dragged view drifts back by itself; a "Still background" button exists for the keyboard only.
-- Chapter text stands on one solid panel with a clean edge: at the side on wide screens, above or below the scene on narrow ones. It moves with the camera and the scene is framed in what it leaves free. No blur, no transparency.
+- Chapter text stands in haze that belongs to the scene: at the side on wide screens, above or below on narrow ones. It is full behind the words, thins unevenly toward the view, and moves with the camera. No panel edge, no blur filter.
 - When it is night in the scene, the page over it, the navigation and the instruments take the dark colours (`.night`) in either theme.
 - The navigation floats over the stage. It hides on the way down and returns on the way up, at the top, under the pointer at the top edge, and for keyboard focus.
 - Film grading applies to land, sky and cloud only. Data colours are never graded.

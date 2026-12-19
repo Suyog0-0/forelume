@@ -146,6 +146,30 @@ button.world-label:focus-visible { opacity: 1; outline: 2px solid var(--focus); 
 .stage-copy .sw-temp { font-size: clamp(4.5rem, min(11vw, 16svh), 9rem); font-weight: 500; letter-spacing: -0.04em; }
 .stage-copy .sw-temp span { color: var(--text-2); vertical-align: 1.7em; }
 
+/* What the view holds, as lines that lead into it. Set straight on the scene, like its own labels: a tick where the line
+   meets the stage, no box. The tick runs out toward the view for the one the camera is on. */
+.scene-index { display: grid; list-style: none; margin: var(--space-8) 0 0; max-width: 21rem; padding: 0; }
+.scene-index button { align-items: baseline; background: none; border: 0; color: var(--text); column-gap: var(--space-3); cursor: pointer; display: grid; font: inherit; min-height: 44px; padding: 9px 0 9px 22px; position: relative; text-align: left; width: 100%; }
+.scene-index button::before { background: currentColor; content: ""; height: 2px; left: 0; position: absolute; top: 19px; transform: scaleX(0.5); transform-origin: 0 50%; transition: transform 260ms var(--ease-out); width: 14px; }
+.scene-index span { font-size: var(--text-base); font-variant-numeric: tabular-nums; font-weight: 600; line-height: 1.35; }
+.scene-index small { color: var(--text-2); font-size: var(--text-sm); line-height: 1.4; }
+.scene-index .is-obs::before, .scene-index .is-obs span { color: var(--obs-color); }
+.scene-index .is-fc::before, .scene-index .is-fc span { color: var(--fc-color); }
+.scene-index .is-obs::before { background: var(--obs-color); }
+.scene-index .is-fc::before { background: var(--fc-color); }
+.scene-index .is-ok::before { background: var(--ok); }
+.scene-index .is-warn::before { background: var(--warn); }
+.scene-index .is-danger::before { background: var(--danger); }
+.scene-index .is-ok small { color: var(--ok-text); }
+.scene-index .is-warn small { color: var(--warn-text); }
+.scene-index .is-danger small { color: var(--danger-text); }
+.scene-index button[aria-pressed="true"]::before { transform: none; }
+.scene-index button:focus-visible { border-radius: 4px; outline: 2px solid var(--focus); outline-offset: 2px; }
+@media (hover: hover) and (pointer: fine) { .scene-index button:hover::before { transform: none; } }
+/* On a narrow screen the view itself carries the same names, and needs the room. */
+@media (max-width: 999px) { .scene-index { display: none; } }
+@media (max-height: 800px) { .scene-index { margin-top: var(--space-5); } .scene-index button { min-height: 36px; padding-block: 5px; } .scene-index button::before { top: 14px; } }
+
 @media (max-width: 999px) {
   :root { --stage-h: clamp(600px, calc(100svh - var(--stage-top) - 40px), 900px); }
   .world-scrim { background: linear-gradient(180deg, var(--bg) 0%, color-mix(in srgb, var(--bg) 80%, transparent) 24%, transparent 46%); }
@@ -159,7 +183,7 @@ button.world-label:focus-visible { opacity: 1; outline: 2px solid var(--focus); 
   .world-card { left: var(--space-4); max-width: none; right: var(--space-4); bottom: calc(var(--space-5) + 100px); }
 }
 @media (max-width: 720px) {
-  .world-foot { bottom: 64px; }
+  .world-foot { bottom: 76px; }
   .world-card { bottom: 160px; }
   .world-btn { height: 44px; min-width: 44px; }
   .world-scrub { flex: 1; min-width: 0; }
@@ -175,23 +199,13 @@ button.world-label:focus-visible { opacity: 1; outline: 2px solid var(--focus); 
    The scroll is the browser's own; journeyStore.ts reads it and plays the movement. */
 :root:has(.world[data-page="simple"]) { --stage-h: max(460px, 100svh); --stage-top: 0px; --nav-room: 0px; --bar-h: var(--topbar-actual-h, 57px); }
 .world[data-page="simple"] { height: 100lvh; }
-/* The text stands on a panel of its own, like the margin of a map sheet: solid, full height, with one clean edge
-   where the scene begins. It travels in and out with the chapter it carries (World.tsx). */
-.world[data-page="simple"] .world-scrim {
-  --edge: color-mix(in srgb, var(--text) 13%, transparent);
-  background: var(--bg);
-  border-right: 1px solid var(--edge);
-  box-shadow: 0 0 44px rgb(0 0 0 / 0.16);
-  inset: 0 auto 0 0;
-  transform: translateX(-104%);
-  width: var(--panel-w);
-}
-.world[data-page="simple"] .world-scrim.is-far { border-left: 1px solid var(--edge); border-right: 0; inset: 0 0 0 auto; transform: translateX(104%); }
-.world[data-page="simple"] { --panel-w: calc(max(var(--space-6), 50% - 636px) + 25.5rem + var(--space-10)); }
+/* The text stands in haze the scene draws itself (stage.ts): no box, no edge. These two only mark the room it takes,
+   so labels keep clear of it and the view is framed beside it. */
+.world[data-page="simple"] .world-scrim { background: none; inset: 0 auto 0 0; transform: translateX(-104%); width: var(--panel-w); }
+.world[data-page="simple"] .world-scrim.is-far { inset: 0 0 0 auto; transform: translateX(104%); }
+.world[data-page="simple"] { --panel-w: calc(max(var(--space-6), 50% - 636px) + 25.5rem + var(--space-6)); }
 .world:not([data-page="simple"]) .world-scrim.is-far { display: none; }
-/* Night falls on the page with the scene: registered, so the gradients built on it can fade. */
-@property --bg { syntax: "<color>"; inherits: true; initial-value: #f7f5ef; }
-.world[data-page="simple"] .world-scrim { transition: --bg 500ms ease; }
+.world-label-set { display: contents; }
 .night { color: var(--text); }
 
 /* The bar floats over the stage, so hiding it moves nothing. */
@@ -204,6 +218,8 @@ button.world-label:focus-visible { opacity: 1; outline: 2px solid var(--focus); 
 .ch-track[data-ready] { height: calc(var(--stage-h) * 17.2); } /* twelve stretches of 1.35 stages, and the stage itself */
 .ch-stage { height: var(--stage-h); overflow: clip; overflow-clip-margin: 60px; position: sticky; top: 0; }
 .ch { inset: 0; position: absolute; }
+/* Away until the journey brings it (journeyStore.ts), also for the moment between arriving in the page and being found by it. */
+.ch:not(.ch-now) .ch-body:not([data-held]) { opacity: 0; }
 .ch-pin { align-items: center; box-sizing: border-box; display: flex; height: 100%; padding: var(--bar-h) 0 72px; }
 .ch[data-side="right"] .ch-pin { justify-content: end; }
 .ch-body { display: grid; gap: var(--space-4); max-width: 25.5rem; min-width: 0; width: 100%; }
@@ -291,9 +307,8 @@ button.world-label:focus-visible { opacity: 1; outline: 2px solid var(--focus); 
 
 @media (max-width: 999px) and (min-height: 521px), (max-width: 639px) {
   /* Narrow: the same panel as a sheet, from above for the opening and from below for everything after it. */
-  .world[data-page="simple"] .world-scrim, .world[data-page="simple"] .world-scrim.is-far { border: 0; inset: 0; transform: translateY(-101%); width: auto; }
-  .world[data-page="simple"] .world-scrim { border-bottom: 1px solid var(--edge); }
-  .world[data-page="simple"] .world-scrim.is-far { border-top: 1px solid var(--edge); transform: translateY(101%); }
+  .world[data-page="simple"] .world-scrim, .world[data-page="simple"] .world-scrim.is-far { inset: 0; transform: translateY(-101%); width: auto; }
+  .world[data-page="simple"] .world-scrim.is-far { transform: translateY(101%); }
   .ch-pin, .ch[data-side="right"] .ch-pin { align-items: end; justify-content: start; padding: calc(var(--bar-h) + 12px) 0 calc(var(--nav-room) + var(--space-4) + env(safe-area-inset-bottom)); }
   .ch-now > .ch-pin { align-items: start; padding-top: calc(var(--bar-h) + 34px); }
   .ch-body { gap: var(--space-3); max-width: 36rem; }

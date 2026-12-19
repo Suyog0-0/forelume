@@ -14,7 +14,7 @@ import { bandNow, journey } from "../journeyStore";
 import type { EnvFactory, Pose } from "../stage";
 import { createAir, createLight, decksFor, setLight } from "./air";
 import type { Layout } from "./airport";
-import { createLand, KM_PER_DEG, reliefOf, standing, VALLEY_STRETCH, type Terrain } from "./land";
+import { AIRPORT_M, createLand, KM_PER_DEG, reliefOf, standing, VALLEY_STRETCH, type Terrain } from "./land";
 import { createTimeline } from "./timeline";
 import { cloudName, skyLines, visibilityLine, windLine } from "../words";
 
@@ -23,6 +23,8 @@ const unit = (azimuthDeg: number, elevationDeg: number, out = new Vector3()) => 
   return out.set(Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e));
 };
 
+export const smallScreen = () => window.matchMedia("(pointer: coarse)").matches || window.innerWidth < 760;
+
 export const valley = (full: JourneyData | null, terrain: Terrain, layout: Layout): EnvFactory => (ctx) => {
   const data: SkyData | null = full?.sky ?? null;
   const p = ctx.palette;
@@ -30,11 +32,12 @@ export const valley = (full: JourneyData | null, terrain: Terrain, layout: Layou
   const { center } = terrain;
   const relief = reliefOf(terrain, layout);
   const { heightAt, near: radius } = relief;
-  const elevM = data?.airportElevM ?? 1338;
+  const elevM = data?.airportElevM ?? AIRPORT_M;
   const yOf = (h: number) => ((h - elevM) / 1000) * VALLEY_STRETCH;
-  const small = window.matchMedia("(pointer: coarse)").matches || window.innerWidth < 760;
-  // With no report there is no known hour to light, so the land stands in a plain morning.
-  const sunDir = data ? unit(data.sun.azimuthDeg, data.sun.elevationDeg) : unit(140, 35);
+  const small = smallScreen();
+  // Without a report the hour is still known, so the sun stands where it is now; with nothing at all, in a plain morning.
+  const sunHere = data ? data.sun : full ? solarPosition(new Date(full.nowMs), full.lat, full.lon) : { azimuthDeg: 140, elevationDeg: 35 };
+  const sunDir = unit(sunHere.azimuthDeg, sunHere.elevationDeg);
   const windy = data !== null && data.windKmh !== null && data.windKmh > 0 && !data.windVariable && data.windFromDeg !== null;
   const toward = windy ? data.windFromDeg! + 180 : 100;
   const drift = new Vector2(Math.sin(toward * RAD), -Math.cos(toward * RAD));
@@ -64,7 +67,7 @@ export const valley = (full: JourneyData | null, terrain: Terrain, layout: Layou
   group.add(air);
   const g = () => journey.get().g;
   /** 1 while the view is down at the airport itself. */
-  const closeUp = (at: number) => ramp(0.35, 0.85, at) * (1 - ramp(1.1, 1.6, at));
+  const closeUp = (at: number) => ramp(0.1, 0.34, at) * (1 - ramp(1.12, 1.5, at));
   const inAir = () => Math.max(presence(g(), CH.now, CH.report), presence(g(), CH.close)) > 0.5 && closeUp(g()) < 0.3;
   const fading: Array<{ set(v: number): void }> = [];
   const fade = (material: { opacity: number }) => { const full = material.opacity; fading.push({ set: (v) => { material.opacity = full * v; } }); };
@@ -106,13 +109,14 @@ export const valley = (full: JourneyData | null, terrain: Terrain, layout: Layou
   // Down at the airport: the parts of it a traveller would name.
   const [south, north] = layout.runway.ends, mid = (pts: number[][]) => [pts.reduce((q, c) => q + c[0], 0) / pts.length / 1000, pts.reduce((q, c) => q + c[1], 0) / pts.length / 1000];
   const spot = (x: number, z: number, up: number) => new Vector3(x, yOf(heightAt(x, z)) + up, z);
-  const atAirport = () => closeUp(g()) > 0.8;
+  const atAirport = () => g() > 0.93 && g() < 1.1;
   for (const b of layout.terminals) {
-    const name = b.name.startsWith("International") ? "International terminal" : b.name.startsWith("Domestic") ? "Domestic terminal" : null, [x, z] = mid(b.pts);
+    // The international terminal carries its own name.
+    const name = b.name.startsWith("Domestic") ? "Domestic terminal" : null, [x, z] = mid(b.pts);
     if (name) ctx.label({ text: name, kind: "plain", at: spot(x, z, 0.05), when: atAirport });
   }
   ctx.label({ text: "Control tower", kind: "plain", minor: true, at: spot(layout.tower[0] / 1000, layout.tower[1] / 1000, 0.075), when: atAirport });
-  ctx.label({ text: "Runway 02/20", kind: "plain", at: spot((south[0] * 0.64 + north[0] * 0.36) / 1000, (south[1] * 0.64 + north[1] * 0.36) / 1000, 0.01), when: atAirport });
+  ctx.label({ text: "Runway 02/20", kind: "plain", at: spot((south[0] * 0.43 + north[0] * 0.57) / 1000, (south[1] * 0.43 + north[1] * 0.57) / 1000, 0.002), when: atAirport });
 
   if (visKm > 0 && data) {
     const r = Math.min(visKm, radius * 0.92);
@@ -216,33 +220,67 @@ export const valley = (full: JourneyData | null, terrain: Terrain, layout: Layou
     { g: 11, bearing: 176, elev: 14, dist: fit(weekSpan * 1.1), target: v(weekAt, 2.3, 0.4), side: 1 },
     { g: 12, bearing: openB - 14, elev: 8.5, dist: 0.82, target: v(0, 4.6, 0), side: 1 },
   ];
-  // Always turn the short way.
-  keys.forEach((k, i) => { if (i > 0) k.bearing = nearestTurn(keys[i - 1].bearing, k.bearing); });
-  // One smooth path through all of them: no stop at a key on the way, and no swing past one (Fritsch and Carlson).
-  const track = (pick: (k: Key) => number) => {
-    const ys = keys.map(pick), n = keys.length;
-    const slope = ys.slice(1).map((y, i) => (y - ys[i]) / (keys[i + 1].g - keys[i].g));
+  /** One smooth path through given values: no stop at a key on the way, and no swing past one (Fritsch and Carlson). */
+  const monotone = (xs: number[]) => (ys: number[]) => {
+    const n = ys.length, slope = ys.slice(1).map((y, i) => (y - ys[i]) / (xs[i + 1] - xs[i]));
     const m = ys.map((_, i) => (i === 0 || i === n - 1 || slope[i - 1] * slope[i] <= 0 ? 0 : (2 * slope[i - 1] * slope[i]) / (slope[i - 1] + slope[i])));
-    return (i: number, t: number) => {
-      const h = keys[i + 1].g - keys[i].g, t2 = t * t, t3 = t2 * t;
+    return (x: number) => {
+      let i = xs.findIndex((q) => q > x) - 1; if (i < 0) i = n - 2;
+      const h = xs[i + 1] - xs[i], t = Math.min(1, Math.max(0, (x - xs[i]) / h)), t2 = t * t, t3 = t2 * t;
       return (2 * t3 - 3 * t2 + 1) * ys[i] + (t3 - 2 * t2 + t) * h * m[i] + (3 * t2 - 2 * t3) * ys[i + 1] + (t3 - t2) * h * m[i + 1];
     };
   };
+  // ---- The landing (g 0 to 1) ----------------------------------------------------------------
+  // Flown along the real centreline, in metres across the runway (+ east), along it (+ north) and above it: over the fence at
+  // threshold 02, level a few metres up with the markings running under, then up and out to the east to turn toward the terminal.
+  // Each row: when, where the eye is, and what it looks at.
+  const f = airport.frame, signAt = airport.signAt, midY = yOf(heightAt(f.cx, f.cz));
+  const overRunway = (across: number, along: number, up: number) => { const x = f.cx + (-f.uz * across + f.ux * along) / 1000, z = f.cz + (f.ux * across + f.uz * along) / 1000; return new Vector3(x, yOf(heightAt(x, z)) + up / 1000, z); };
+  const flight = (narrow: boolean) => {
+    const last = narrow ? overRunway(215, 236, 37) : overRunway(112, 128, 31);
+    const rows: Array<[number, Vector3, Vector3]> = [
+      [0.1, overRunway(90, -5200, 900), overRunway(0, -1500, 40)],
+      [0.26, overRunway(20, -3050, 300), overRunway(0, -1250, 0)],
+      [0.38, overRunway(0, -2050, 78), overRunway(0, -1180, 0)],
+      [0.48, overRunway(0, -1640, 19), overRunway(0, -1150, 2)],
+      [0.58, overRunway(-2, -1180, 7.5), overRunway(-2, -640, 5)],
+      [0.69, overRunway(-3, -620, 7), overRunway(-8, -60, 9)],
+      [0.78, overRunway(6, -270, 9), overRunway(-70, 190, 13)],
+      [0.88, overRunway(58, -20, 19), overRunway(-190, 300, 20)],
+      [1, last, signAt ? signAt.clone().add(new Vector3(0, narrow ? -0.034 : -0.029, 0)).add(overRunway(0, narrow ? 0 : 12, 0).sub(overRunway(0, 0, 0)).setY(0)) : overRunway(-290, 315, 20)],
+    ];
+    const at = monotone(rows.map(([q]) => q)), part = (k: 1 | 2) => (["x", "y", "z"] as const).map((c) => at(rows.map((q) => q[k][c])));
+    const eye = part(1), aim = part(2);
+    return (q: number, outEye: Vector3, outAim: Vector3) => { const u = Math.min(1, Math.max(0.1, q)); outEye.set(eye[0](u), eye[1](u), eye[2](u)); outAim.set(aim[0](u), aim[1](u), aim[2](u)); };
+  };
+  const landing = { wide: flight(false), narrow: flight(true) };
+  const eyeAt = new Vector3(), aimAt = new Vector3(), orbitEye = new Vector3();
+  /** How far the view is flown rather than orbited: 1 from the valley's rim to the composed view, then handed back on the way up. */
+  const flown = (at: number) => ramp(0.02, 0.3, at) * (1 - ramp(1.02, 1.5, at));
+  let lastBearing = openB;
+
+  // Always turn the short way.
+  keys.forEach((k, i) => { if (i > 0) k.bearing = nearestTurn(keys[i - 1].bearing, k.bearing); });
+  const times = monotone(keys.map((k) => k.g)), track = (pick: (k: Key) => number) => times(keys.map(pick));
   const path = { bearing: track((k) => k.bearing), elev: track((k) => k.elev), x: track((k) => k.target.x), y: track((k) => k.target.y), z: track((k) => k.target.z), side: track((k) => k.side) };
   let distUnit = 0;
-  let distAt: (i: number, t: number) => number = () => 1;
+  let distAt: (at: number) => number = () => 1;
   const look = new Vector3();
 
   const windU = windFade as { value: number } | null;
   const windFull = windU?.value ?? 0;
   let low = 0, upright = false;
+  const clearRange = ground.uRange.value as number;
   const sunNow = new Vector3();
   /** Where along the time axis the view is, so the shadows are drawn there. */
   let cameraX = 0;
+  const dayAir = p.bg.clone(), nightAir = new Color("#0b0f17"); // the dark tokens' page colour, which the text wears at night
   return {
     group, radius: frameR, journey: true,
+    warm: (renderer, scene, camera) => air3.warm(renderer, scene, camera),
+    air: (out) => out.copy(dayAir).lerp(nightAir, light.uNight.value > 0.5 ? 1 : 0),
     // The eye keeps well above the hills, and may come lower only over the airport.
-    ground: (x, z) => Math.max(0, yOf(heightAt(x, z))) * standing(Math.hypot(x, z), low) + 0.65 * (1 - closeUp(g())),
+    ground: (x, z) => Math.max(0, yOf(heightAt(x, z))) * standing(Math.hypot(x, z), low) + 1.1 * (1 - flown(g())) ** 2 + 0.003,
     point(eye, ray) {
       if (!line) return;
       // Where the line of sight meets the board.
@@ -254,15 +292,23 @@ export const valley = (full: JourneyData | null, terrain: Terrain, layout: Layou
       const at = g();
       upright = narrow;
       if (length !== distUnit) { distUnit = length; distAt = track((k) => (k.reach ? k.reach / length : k.dist)); }
-      let i = keys.findIndex((k) => k.g > at) - 1;
-      if (i < 0) i = keys.length - 2;
       cameraX = look.x;
-      const t = Math.min(1, Math.max(0, (at - keys[i].g) / (keys[i + 1].g - keys[i].g)));
+      let bearing = path.bearing(at), elev = path.elev(at), dist = distAt(at) * (narrow && at > 3 && at < 5 ? 1.12 : 1);
+      look.set(path.x(at), path.y(at), path.z(at));
+      const w = flown(at);
+      if (w > 0) {
+        // Eye and aim are flown; the stage still gets them as an orbit, so turning and leaning work here as everywhere.
+        (narrow ? landing.narrow : landing.wide)(at, eyeAt, aimAt);
+        const e = elev * RAD, b = bearing * RAD, d = dist * length;
+        orbitEye.set(look.x + d * Math.cos(e) * Math.sin(b), look.y + d * Math.sin(e), look.z - d * Math.cos(e) * Math.cos(b));
+        orbitEye.lerp(eyeAt, w); look.lerp(aimAt, w);
+        const dx = orbitEye.x - look.x, dy = orbitEye.y - look.y, dz = orbitEye.z - look.z, far = Math.hypot(dx, dy, dz);
+        bearing = nearestTurn(lastBearing, Math.atan2(dx, -dz) / RAD); elev = Math.asin(dy / far) / RAD; dist = far / length;
+      } else if (Math.abs(nearestTurn(bearing, lastBearing) - bearing) < 60) bearing = nearestTurn(lastBearing, bearing);
+      lastBearing = bearing;
       return {
-        bearing: path.bearing(i, t), elev: path.elev(i, t), dist: distAt(i, t) * (narrow && at > 3 && at < 5 ? 1.12 : 1),
-        target: look.set(path.x(i, t), path.y(i, t), path.z(i, t)),
-        side: path.side(i, t),
-        band: narrow ? bandNow(at) : undefined,
+        bearing, elev, dist, target: look, side: path.side(at), band: narrow ? bandNow(at) : undefined,
+        sway: 1 - 0.8 * w, grip: 1 + 9 * w, lens: 30 - (narrow ? 4 : 5) * ramp(0.78, 1, at) * w + 8 * ramp(0.3, 0.5, at) * (1 - ramp(0.7, 0.95, at)),
       };
     },
     draw(renderer, scene, camera) {
@@ -285,9 +331,9 @@ export const valley = (full: JourneyData | null, terrain: Terrain, layout: Layou
       // Cloud thins before the land moves and gathers again after it has risen.
       const cloudA = at < 6 ? 1 - ramp(3.05, 3.7, at) : ramp(11.3, 11.95, at);
       const near = closeUp(at);
-      air3.set(t, cloudA, near);
+      air3.set(t, cloudA * (1 - 0.35 * near), near);
       // The runway lights run ahead of the eye as it comes in, once, and stay on while it is there.
-      airport.sweep.value = t === 0 ? 1.4 : -0.25 + 1.65 * ramp(0.62, 1, at);
+      airport.sweep.value = t === 0 ? 1.4 : -0.25 + 1.65 * ramp(0.26, 0.72, at);
       airport.lit.value = Math.max(near, light.uNight.value * (1 - low));
       airport.group.visible = low < 0.995;
       if (windU) windU.value = windFull * airA * (1 - offWind) * (0.5 + 0.5 * ramp(1, 2, at)) * (1 - near);
@@ -295,6 +341,7 @@ export const valley = (full: JourneyData | null, terrain: Terrain, layout: Layou
       ground.uLow.value = low;
       // An upright screen is seen from further off, which would thicken the mist for no reason in the weather.
       ground.uHaze.value = haze * (0.1 + 0.9 * airA) * (upright ? 0.5 : 1);
+      ground.uRange.value = clearRange * (upright ? 1.9 : 1);
       ground.uCover.value = cloudA;
       ground.uVis.value = airA > 0.5 && near < 0.05 ? reach : 0;
       mast.scale.y = 0.02 + 0.98 * airA * (1 - near); mast.visible = beacon.visible = near < 0.9;

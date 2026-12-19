@@ -108,7 +108,7 @@ function HeroWeather({ weather, loading, todayIndex, now }: { weather: NepalWeat
         {sky && <div><dt>Visibility</dt><dd>{visibilityLine(sky)}</dd></div>}
         <div><dt>Above sea level</dt><dd>{Math.round(station.elev_m).toLocaleString("en-GB")} m</dd></div>
       </dl>
-      <p className="ch-note">Runways, aprons and building outlines are mapped, © OpenStreetMap contributors. Building heights, colours and parked aircraft are illustrative.</p>
+      <p className="ch-note">Runways, aprons and building outlines are mapped, © OpenStreetMap contributors. The terminal, its sign and the tower follow photographs, with the sign enlarged about three times. Building heights, colours and parked aircraft are illustrative.</p>
     </div>
   );
   const modelTime = typeof current.time === "string" && validTime(current.time) ? current.time : null;
@@ -211,6 +211,8 @@ function HeroWeather({ weather, loading, todayIndex, now }: { weather: NepalWeat
   );
 }
 
+const REPORT_PATIENCE_MS = 3500;
+
 export default function SimpleWeather({ active = false, onStatusChange }: { active?: boolean; onStatusChange?: (status: WeatherApiStatus) => void }) {
   const state = useNepalWeather(active);
   const [now, setNow] = useState(() => Date.now());
@@ -255,8 +257,19 @@ export default function SimpleWeather({ active = false, onStatusChange }: { acti
   const comparison = useMemo(() => (weather ? buildSimpleComparison(weather, now) : null), [weather, now]);
   // The scene keeps one "now" for ten minutes at a time, so the minute clock does not rebuild it.
   const sceneKey = Math.floor(now / 600_000);
+  // The view opens on the airport's own report, so it waits for that answer, though not for long: without it the scene would
+  // open under the wrong sky and change a moment later.
+  const [reportLate, setReportLate] = useState(false);
+  const haveWeather = Boolean(weather);
+  useEffect(() => {
+    if (!haveWeather) return;
+    const timer = window.setTimeout(() => setReportLate(true), REPORT_PATIENCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [haveWeather]);
+  const answered = state.reportSettled || reportLate;
   const scene = useMemo<JourneyData | null | undefined>(() => {
     if (!weather) return state.weatherError ? null : undefined;
+    if (!answered) return undefined;
     const nowMs = Date.now();
     const c = buildSimpleComparison(weather, nowMs);
     const hourly = weather.forecast.hourly;
@@ -280,7 +293,7 @@ export default function SimpleWeather({ active = false, onStatusChange }: { acti
       week: (hourly.time ?? []).flatMap((time, i) => { const ms = parseNptIso(String(time)), v = n(hourly.temperature_2m?.[i]); return v === null || !Number.isFinite(ms) ? [] : [{ ms, v }]; }),
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- sceneKey stands in for the clock
-  }, [weather, reportObs, station, dailyEntries, state.weatherError, sceneKey]);
+  }, [weather, reportObs, station, dailyEntries, state.weatherError, sceneKey, answered]);
   useWorldData("simple", scene);
 
   const rootRef = useRef<HTMLElement | null>(null);

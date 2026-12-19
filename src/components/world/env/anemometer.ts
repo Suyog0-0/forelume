@@ -20,6 +20,10 @@ export const anemometer = (data: ScoreData | null): EnvFactory => (ctx) => {
   group.add(plate(p, 11, 50));
   const arms = data?.arms ?? [];
   const tiers = [...new Set(arms.map((a) => a.bucket))];
+  const best = new Map(tiers.flatMap((bucket) => {
+    const close = arms.filter((a) => a.bucket === bucket && a.ranked).sort((a, b) => a.mae - b.mae)[0];
+    return close ? [[bucket, close] as const] : [];
+  }));
   const codes = [...new Set(arms.map((a) => a.code))];
   const worst = Math.max(0.5, ...arms.map((a) => Math.max(a.mae, a.persistence ?? 0)));
   const scale = REACH / worst;
@@ -87,7 +91,8 @@ export const anemometer = (data: ScoreData | null): EnvFactory => (ctx) => {
       const end = new Vector3();
       const unit = data!.unit;
       ctx.label({
-        text: `${arm.label} ${arm.mae.toFixed(1)} ${unit}`, kind: "fc", at: () => cup.getWorldPosition(end).setY(y + 0.38),
+        // Only the closest of each tier wears a plate; the rest are plain text, or five tiers of plates hide the instrument.
+        text: `${arm.label} ${arm.mae.toFixed(1)} ${unit}`, kind: best.get(bucket) === arm ? "fc" : "mute", at: () => cup.getWorldPosition(end).setY(y + 0.38),
         inspect: {
           id: `${arm.bucket}-${arm.code}`, title: `${arm.label}, ${arm.bucketLabel}`, zoom: 0.72, elev: 30,
           body: `Average error ${arm.mae.toFixed(1)} ${unit} over ${arm.n} matched ${arm.n === 1 ? "reading" : "readings"}. ${arm.persistence === null ? "No persistence baseline for this row." : arm.mae < arm.persistence ? `Better than repeating the last report (${arm.persistence.toFixed(1)} ${unit}), marked by the grey collar.` : arm.mae > arm.persistence ? `Repeating the last report did better (${arm.persistence.toFixed(1)} ${unit}), marked by the grey collar.` : "Level with repeating the last report."}${strong ? "" : " Too few samples to rank."}`,
@@ -107,8 +112,10 @@ export const anemometer = (data: ScoreData | null): EnvFactory => (ctx) => {
   const start = rotors.map((r) => r.rotation.y);
   return {
     group, radius: 6.7, backdrop: "anemometer",
+    // One line a tier: the model that came closest there, among those with enough readings to rank.
+    index: [...best].map(([bucket, a]) => ({ id: `${bucket}-${a.code}`, text: `${a.label}, off by ${a.mae.toFixed(1)} ${data!.unit}`, sub: `Closest ${a.bucketLabel.replace(/ ahead$/, "")} ahead`, kind: "fc" })),
     // Scrolling lifts the view to a plan, where arm lengths compare without perspective.
-    pose: (s) => ({ bearing: 180 + s * 14, elev: 24 + s * 50, dist: 1 - s * 0.06, target: new Vector3(0, top * 0.42 - s * 1.2, 0) }),
+    pose: (s) => ({ bearing: 180 + s * 14, elev: 24 + s * 50, dist: 1.1 - s * 0.16, target: new Vector3(0, top * 0.46 - s * 1.2, 0) }),
     frame(t, dt, hold) {
       angle += dt * 0.16 * (1 - hold);
       rotors.forEach((r, i) => { r.rotation.y = start[i] + angle; });

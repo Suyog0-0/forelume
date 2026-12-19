@@ -7,7 +7,7 @@ import { BufferAttribute, BufferGeometry, DataTexture, DataUtils, Float32BufferA
 import { clamp01, ramp } from "../../../journey";
 import { RAD, seeded, type Palette } from "../kit";
 import { noiseMaps, SKY, type Light } from "./air";
-import { CITY_KM, CITY_SHADE, createAirport, frameOf, outsideFence, type Layout } from "./airport";
+import { CITY_KM, CITY_SHADE, createAirport, frameOf, outsideFence, type Layout, paint } from "./airport";
 
 /** Degrees from the centre, south to north and west to east; `steps` are metres, each from the sample before it. */
 interface Grid { lat: number[]; lon: number[]; rows: number; cols: number; steps: number[] }
@@ -113,10 +113,25 @@ const VERT = /* glsl */ `
 `;
 const FRAG = /* glsl */ `
   ${SKY} ${CITY_SHADE}
-  uniform sampler2D uNoise, uBumps, uShade, uRoofs, uField; uniform vec4 uFrame; uniform vec2 uHalf, uRunway;
+  uniform sampler2D uNoise, uBumps, uShade, uRoofs, uField, uCore, uNums; uniform vec4 uCoreBox; uniform vec4 uFrame; uniform vec2 uHalf, uRunway;
   uniform vec3 uKey, uKeyColor, uAmbient, uEye, uObs, uGround; uniform vec2 uDrift;
   uniform float uNight, uTime, uSpeed, uThreshold, uCover, uHaze, uRange, uPulse, uVis, uSpan, uEdge, uLow, uSweep, uLit;
   varying float vH, vOpen, vUp, vDepth; varying vec3 vN, vAt;
+  float over(float v, float a, float b, float w) { return clamp((v - a) / w + 0.5, 0.0, 1.0) * clamp((b - v) / w + 0.5, 0.0, 1.0); }
+  /** Paint on the runway, in metres across and along from its middle: edge and centre lines, threshold bars, number, touchdown and aiming marks. */
+  float runwayPaint(vec2 m, float half_) {
+    float x = abs(m.x), d = half_ - abs(m.y), wx = fwidth(m.x) + 1e-3, wy = fwidth(m.y) + 1e-3;
+    float on = over(x, 21.2, 22.1, wx);
+    on = max(on, over(x, -1.0, 0.45, wx) * step(78.0, d) * mix(0.6, over(mod(m.y, 50.0), 10.0, 40.0, wy), 1.0 - smoothstep(12.0, 40.0, wy)));
+    on = max(on, over(d, 6.0, 36.0, wy) * over(x, 1.8, 21.0, wx) * mix(0.5, over(mod(x, 3.6), 1.8, 3.6, wx), 1.0 - smoothstep(1.0, 3.0, wx)));
+    on = max(on, over(d, 400.0, 455.0, wy) * over(x, 9.0, 18.0, wx));
+    on = max(on, (over(d, 150.0, 172.5, wy) * over(x, 9.0, 17.2, wx) + over(d, 300.0, 322.5, wy) * over(x, 9.0, 14.0, wx)) * over(mod(x - 9.0, 3.2), -1.0, 1.8, wx));
+    on = max(on, (over(d, 600.0, 622.5, wy) + over(d, 750.0, 772.5, wy)) * over(x, 9.0, 10.8, wx));
+    // The number reads for a pilot landing toward it.
+    vec2 n = vec2(m.x * -sign(m.y), d - 48.0) / vec2(9.4, 9.4); bool north = m.y > 0.0;
+    vec2 uvN = vec2((n.x + 0.5 + (north ? 1.0 : 0.0)) * 0.5, n.y); float inside = step(abs(n.x), 0.49) * step(0.0, n.y) * step(n.y, 1.0);
+    return max(on, textureGrad(uNums, uvN, vec2(dFdx(m.x), dFdx(m.y)) / vec2(18.8, 9.4), vec2(dFdy(m.x), dFdy(m.y)) / vec2(18.8, 9.4)).r * inside);
+  }
   void main() {
     vec2 q = vAt.xz; float r = length(q);
     vec4 a = texture2D(uNoise, q / 31.0), b = texture2D(uNoise, q / 7.3 + 0.37), c = texture2D(uNoise, q / 1.9 + 0.11);
@@ -141,6 +156,8 @@ const FRAG = /* glsl */ `
     float snow = smoothstep(4300.0, 5000.0, h) * (1.0 - 0.75 * smoothstep(0.62, 0.86, steep));
     col = mix(col, vec3(0.86, 0.90, 0.96), snow);
 
+    col = mix(vec3(dot(col, vec3(0.3, 0.6, 0.1))), col, 0.78); // winter: the hills are dull, not lush
+
     // Kathmandu, Lalitpur and Bhaktapur, where they are, as a grain of roofs.
     float town = max(max(1.0 - length((q - vec2(-4.1, -0.9)) / vec2(5.6, 5.2)), 1.0 - length((q - vec2(-3.4, 3.2)) / vec2(3.9, 3.0))), 1.0 - length((q - vec2(6.9, 2.7)) / vec2(2.9, 1.9)));
     town = max(town, 1.15 - length((q - vec2(-0.1, -0.7)) / vec2(3.1, 3.6))); // Chabahil, Boudha and Koteshwor, right round the airport
@@ -152,14 +169,23 @@ const FRAG = /* glsl */ `
 
     // The airport: everything painted flat, in the runway's own frame. Around it real buildings stand, so only streets are left under them.
     vec2 rel = q - uFrame.xy, rw = vec2(rel.y * uFrame.z - rel.x * uFrame.w, dot(rel, uFrame.zw));
-    float built = 1.0 - smoothstep(float(CITY_KM) - 0.12, float(CITY_KM), length(vec2(rw.x, max(abs(rw.y) - uRunway.y, 0.0))));
+    float built = (1.0 - smoothstep(float(CITY_KM) - 0.12, float(CITY_KM), length(vec2(rw.x, max(abs(rw.y) - uRunway.y, 0.0))))) * (1.0 - smoothstep(8.0, 17.0, length(uEye)));
     vec3 yard = mix(streets * 1.12, vec3(0.20, 0.205, 0.12), smoothstep(0.45, 0.62, c.g) * 0.7) * (0.85 + 0.3 * b.g);
     col = mix(col, mix(mix(streets, roofs, roof.g) * (0.86 + 0.28 * c.g), yard, built * (1.0 - smoothstep(0.1, 0.7, uLow))), max(town * 0.9, built * step(steep, 0.2) * 0.8));
     vec4 laid = vec4(0.0);
     if (max(abs(rw.x) - uHalf.x, abs(rw.y) - uHalf.y) < 0.0) {
       laid = texture2D(uField, rw / (2.0 * uHalf) + 0.5);
       laid *= 1.0 - smoothstep(0.85, 1.0, max(abs(rw.x) / uHalf.x, abs(rw.y) / uHalf.y));
+      // Near the terminal the same picture again, finer.
+      vec2 core = (rw - uCoreBox.xz) / (uCoreBox.yw - uCoreBox.xz), rim = min(core, 1.0 - core); float in1 = smoothstep(0.0, 0.05, min(rim.x, rim.y));
+      vec4 fine = texture2D(uCore, clamp(core, 0.0, 1.0)); laid = mix(laid, fine, in1);
+      // Grain finer than either, only where the eye is close enough to see it.
+      float close1 = 1.0 - smoothstep(0.15, 0.9, vDepth); vec3 g1 = texture2D(uNoise, rw * 9.0).rgb, g2 = texture2D(uNoise, rw * 61.0).rgb;
+      float green = smoothstep(0.02, 0.10, laid.g - laid.b * 1.12);
+      laid.rgb = mix(vec3(dot(laid.rgb, vec3(0.3, 0.6, 0.1))), laid.rgb, 1.0 - 0.3 * green);
+      laid.rgb *= 1.0 + close1 * ((g1.r - 0.5) * mix(0.35, 0.9, green) + (g2.g - 0.5) * mix(0.35, 0.9, green));
       col = col * (1.0 - laid.a) + laid.rgb * (0.9 + 0.2 * c.g);
+      if (abs(rw.x) < uRunway.x && abs(rw.y) < uRunway.y) col = mix(col, vec3(0.80, 0.80, 0.77) * (0.82 + 0.3 * g1.g), runwayPaint(rw * 1000.0, uRunway.y * 1000.0) * 0.9);
       n = normalize(mix(n, normalize(vN), laid.a));
     }
     float strip = smoothstep(0.004, 0.0, abs(rw.x) - uRunway.x) * smoothstep(0.004, 0.0, abs(rw.y) - uRunway.y);
@@ -185,10 +211,12 @@ const FRAG = /* glsl */ `
       // Floodlit aprons: the only pale ground inside the fence.
       lit += col * vec3(1.0, 0.84, 0.62) * smoothstep(0.34, 0.5, laid.b) * laid.a * uNight * 1.5 * (1.0 - smoothstep(0.1, 0.5, uLow));
     }
+    // Low over the runway at night, the aircraft's own lights find the surface ahead.
+    lit += col * vec3(1.0, 0.94, 0.82) * uNight * uLit * laid.a * 0.55 * exp(-length(vAt - uEye) / 0.17);
     // As the eye arrives, light runs the length of the runway once and settles on it.
     float at = rw.y / (2.0 * uRunway.y) + 0.5, front = at - uSweep;
     float run = exp(-pow(front * (front > 0.0 ? 26.0 : 7.0), 2.0));
-    lit += uLit * (vec3(1.0, 0.78, 0.50) * strip * run * mix(1.1, 0.34, uNight) + vec3(1.0, 0.82, 0.6) * exp(-pow(rw.x / 0.07, 2.0)) * step(abs(rw.y), uRunway.y) * run * mix(0.20, 0.07, uNight));
+    lit += uLit * (vec3(1.0, 0.78, 0.50) * strip * run * 0.34 + vec3(1.0, 0.82, 0.6) * exp(-pow(rw.x / 0.07, 2.0)) * step(abs(rw.y), uRunway.y) * run * mix(0.20, 0.07, uNight));
 
     // A faint survey line every 100 m, clearer once the land is a map.
     float m = vH / 100.0, w = fwidth(m);
@@ -285,6 +313,13 @@ function build(relief: Relief, elevM: number, small: boolean) {
   groundCache = { relief, elevM, small, geo, heights };
   return groundCache;
 }
+
+/** The airport's height in its own reports. Should one ever differ, the ground is simply built again for it. */
+export const AIRPORT_M = 1334;
+/** Everything about the ground that no weather changes, in pieces, so it can be made while the page still waits for its data. */
+export const groundwork = (terrain: Terrain, layout: Layout, small: boolean): Array<() => unknown> => [
+  noiseMaps, roofMap, () => reliefOf(terrain, layout), () => build(reliefOf(terrain, layout), AIRPORT_M, small), () => paint(layout, frameOf(layout), small),
+];
 
 export function createLand(o: { relief: Relief; elevM: number; light: Light; palette: Palette; drift: Vector2; speed: number; threshold: number; cover: number; haze: number; visKm: number; reach: number; small: boolean; layout: Layout; pointScale: { value: number } }) {
   const { geo, heights } = build(o.relief, o.elevM, o.small);

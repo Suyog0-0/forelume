@@ -11,6 +11,7 @@ import { NavigationIcon } from "./icons/AppIcon";
 import Panel from "./ui/Panel";
 import Skeleton from "./ui/Skeleton";
 import { skyDataFrom } from "./world/fromReport";
+import SceneIndex from "./world/SceneIndex";
 import { useWorldData, type ColumnData } from "./world/worldData";
 import { parseNptIso } from "../simpleComparison";
 
@@ -241,6 +242,7 @@ export default function DetailedWeather({
           <p>{head.lede}</p>
           {error && <div className="banner" role="alert">{error}</div>}
         </header>
+        <SceneIndex />
       </div>
 
       <div className="sheet">
