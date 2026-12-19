@@ -20,13 +20,15 @@ export interface JourneyState {
   still: boolean;
   /** The free band of the stage per chapter on narrow screens, in px. */
   bands: Array<{ top: number; bottom: number }>;
+  /** The same band's top once the opening text has shrunk to its arrival at the airport. */
+  arrived: number;
   /** The browser cannot draw the scene, so the page must stand alone. */
   noScene: boolean;
   /** It is night in the scene, so whatever lies over it takes the dark colours. */
   night: boolean;
 }
 
-let state: JourneyState = { g: 0, shown: "both", measure: "temperature", metric: "temperature_2m", probeMs: null, still: false, bands: [], noScene: false, night: false };
+let state: JourneyState = { g: 0, shown: "both", measure: "temperature", metric: "temperature_2m", probeMs: null, still: false, bands: [], arrived: 0, noScene: false, night: false };
 const listeners = new Set<() => void>();
 
 export const journey = {
@@ -43,6 +45,18 @@ export const journey = {
 export function useJourney<T extends string | number | boolean | null>(pick: (s: JourneyState) => T): T {
   return useSyncExternalStore(journey.subscribe, () => pick(state));
 }
+
+/** The free band of a narrow screen at `g`. */
+export function bandNow(g: number): { top: number; bottom: number } | undefined {
+  const { bands, arrived } = state, i = Math.min(bands.length - 1, Math.floor(g / 2));
+  if (i < 0) return undefined;
+  const over = ramp(2 * i + 1, 2 * i + 2, g), from = bands[i], to = bands[i + 1] ?? from;
+  const top = i === 0 ? from.top + (arrived - from.top) * ramp(0.3, 0.8, g) : from.top;
+  return { top: top + (to.top - top) * over, bottom: from.bottom + (to.bottom - from.bottom) * over };
+}
+
+/** How small the temperature becomes as it settles over the airport. */
+const SETTLED = 0.58;
 
 // ---- From scroll to movement -----------------------------------------------------------------
 // The stage is pinned, so inside it the scroll position shows nothing by itself: it says which rest the
@@ -118,7 +132,7 @@ export function trackJourney(root: HTMLElement): () => void {
     if (state.noScene) return;
     bodies.forEach((body, i) => {
       const into = arriving(state.g, i), out = leaving(state.g, i);
-      const key = `${into.toFixed(3)}|${out.toFixed(3)}`;
+      const key = `${into.toFixed(3)}|${out.toFixed(3)}|${i === 0 ? Math.min(1, state.g).toFixed(3) : ""}`;
       if (shown[i] === key) return;
       shown[i] = key;
       // A line React adds while its chapter is away must be away too.
@@ -131,10 +145,32 @@ export function trackJourney(root: HTMLElement): () => void {
         const y = state.still ? 0 : (1 - a) * (34 + k * 6) - b * (26 + k * 3);
         el.style.transform = Math.abs(y) < 0.05 ? "" : `translate3d(0, ${y.toFixed(2)}px, 0)`;
       });
+      if (i === 0) settle0(body, out);
     });
     fills.forEach((el, i) => { el.style.transform = `scaleX(${Math.min(1, Math.max(0, (state.g - 2 * i + 0.5) / 2)).toFixed(3)})`; });
   };
   onMove = paint;
+
+  /**
+   * The opening, between the wide view and the airport. The temperature is one element throughout: it holds its size
+   * while the view moves off, then shrinks where it stands and the place it was measured at is set beneath it.
+   */
+  const settle0 = (body: HTMLElement, out: number) => {
+    const g = Math.min(1, state.g);
+    body.querySelectorAll<HTMLElement>("[data-early]").forEach((el, k) => {
+      const gone = ramp(0.05 + k * 0.035, 0.27 + k * 0.035, g);
+      el.style.opacity = ((1 - gone) * (1 - out)).toFixed(3);
+      el.style.transform = gone === 0 || state.still ? "" : `translate3d(0, ${(-18 * gone).toFixed(2)}px, 0)`;
+      el.style.visibility = gone === 1 ? "hidden" : "";
+    });
+    const temp = body.querySelector<HTMLElement>(".sw-temp"), k = ramp(0.32, 0.76, g);
+    if (temp) temp.style.transform = k === 0 ? "" : `scale(${(1 + (SETTLED - 1) * k).toFixed(4)})`;
+    body.querySelectorAll<HTMLElement>(".ch-place > *").forEach((el, i) => {
+      const a = ramp(0.62 + i * 0.045, 0.84 + i * 0.045, g);
+      el.style.opacity = a.toFixed(3);
+      el.style.transform = a === 1 || state.still ? "" : `translate3d(0, ${((1 - a) * 18).toFixed(2)}px, 0)`;
+    });
+  };
 
   let lastY = window.scrollY;
   let lastAt = 0;
@@ -196,8 +232,12 @@ export function trackJourney(root: HTMLElement): () => void {
     const was = view;
     view = Math.max(1, stage?.offsetHeight ?? 1);
     const nav = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--nav-room")) || 0;
-    const bands = bodies.map((el, i) => (i === 0 ? { top: Math.min(56 + el.offsetHeight + 12, view - 150), bottom: view - nav } : { top: 24, bottom: Math.max(190, view - nav - el.offsetHeight - 24) }));
-    journey.set({ bands });
+    // Where the text stands in the stage, with room to breathe between it and the edge of the sheet it stands on.
+    const from = stage?.getBoundingClientRect().top ?? 0, topOf = (el: Element | null | undefined) => (el?.getBoundingClientRect().top ?? from) - from, AIR = 22;
+    const bands = bodies.map((el, i) => (i === 0 ? { top: Math.min(topOf(el) + el.offsetHeight + AIR, view - nav - 56), bottom: view - nav } : { top: 24, bottom: Math.max(170, topOf(el) - AIR - 8) }));
+    const temp = root.querySelector<HTMLElement>(".sw-temp"), place = root.querySelector<HTMLElement>(".ch-place");
+    if (temp && place) place.style.top = `${temp.offsetTop + temp.offsetHeight * SETTLED + 14}px`;
+    journey.set({ bands, arrived: Math.min(view - 190, (temp && place ? topOf(place.offsetParent) + temp.offsetTop + temp.offsetHeight * SETTLED + 14 + place.offsetHeight : 0) + AIR) });
     if (was !== view) sync();
   };
   const onReduce = () => { journey.set({ still: reduce.matches }); if (reduce.matches && move) { move = null; speed = 0; journey.set({ g: goal }); } shown.length = 0; paint(); };

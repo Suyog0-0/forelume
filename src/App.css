@@ -1805,10 +1805,10 @@
 /* Simple hero entrance — once per visit. Lead: temperature; support: condition, then the metrics as one block;
    decoration (location, source) fades in place. Finishes in about 580 ms. */
 @media (prefers-reduced-motion: no-preference) {
-  .sw-hero[data-enter] .sw-temp { animation: hero-rise 560ms var(--ease-out) both; --rise: 14px; }
-  .sw-hero[data-enter] .sw-condition-badge { animation: hero-rise 480ms var(--ease-out) 90ms both; --rise: 8px; }
-  .sw-hero[data-enter] .sw-visual-metrics { animation: hero-rise 420ms var(--ease-out) 160ms both; --rise: 6px; }
-  .sw-hero[data-enter] .sw-hero-top { animation: hero-fade 360ms var(--ease-out) both; }
+  .sw-hero[data-enter] .sw-temp { animation: hero-rise 560ms var(--ease-out) backwards; --rise: 14px; }
+  .sw-hero[data-enter] .sw-condition-badge { animation: hero-rise 480ms var(--ease-out) 90ms backwards; --rise: 8px; }
+  .sw-hero[data-enter] .sw-visual-metrics { animation: hero-rise 420ms var(--ease-out) 160ms backwards; --rise: 6px; }
+  .sw-hero[data-enter] .sw-hero-top { animation: hero-fade 360ms var(--ease-out) backwards; }
 }
 @keyframes hero-rise { from { opacity: 0; transform: translateY(var(--rise, 8px)); } }
 @keyframes hero-fade { from { opacity: 0; } }

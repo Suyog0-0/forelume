@@ -6,6 +6,7 @@ import { useQuietNavigation } from "./navVisibility";
 import ThemeToggle from "./components/ThemeToggle";
 import BrandLogo from "./components/icons/BrandLogo";
 import { NavigationIcon } from "./components/icons/AppIcon";
+import { useJourney } from "./components/world/journeyStore";
 import { PAGES, pageFromHash, type PageId } from "./pages";
 import Skeleton from "./components/ui/Skeleton";
 import World from "./components/world/World";
@@ -60,6 +61,8 @@ export default function App() {
   const [detailedError, setDetailedError] = useState("");
   const [simpleApiStatus, setSimpleApiStatus] = useState<WeatherApiStatus>("checking");
   const [theme, toggleTheme] = useTheme();
+  // Over a scene at night the bar takes the night's colours too.
+  const night = useJourney((s) => s.night && !s.noScene && s.g < 11.99);
   const topbarRef = useRef<HTMLElement | null>(null);
   useQuietNavigation(page === "simple");
 
@@ -150,7 +153,7 @@ export default function App() {
   return (
     <>
       <a className="skip-link" href="#main">Skip to content</a>
-      <header className="topbar" ref={topbarRef}>
+      <header className={page === "simple" && night ? "topbar night" : "topbar"} ref={topbarRef}>
         <div className="topbar-inner">
           <div className="topbar-lead">
             <a className="brand" href="#simple" aria-label="Forelume home — Simple Weather">
@@ -212,7 +215,7 @@ export default function App() {
           )}
         </Suspense>
       </main>
-      <nav className="bottomnav" aria-label="Mobile navigation">{navLinks("bottomnav-link", true)}</nav>
+      <nav className={page === "simple" && night ? "bottomnav night" : "bottomnav"} aria-label="Mobile navigation">{navLinks("bottomnav-link", true)}</nav>
     </>
   );
 }

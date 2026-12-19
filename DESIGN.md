@@ -362,7 +362,7 @@ Motion (owned by `ChartFrame`):
 
 One persistent WebGL stage sits under the top bar. Page text stands on it as HTML and the page's panels scroll up over it. Each page has its own environment, built from the values that page already shows:
 
-- **Simple, the valley:** real terrain (NASA SRTM, out to the Himalaya), cloud decks at their reported bases, wind, visibility ring. The whole page is one scroll through it (see below).
+- **Simple, the valley:** real terrain (NASA SRTM, out to the Himalaya), Tribhuvan International as mapped by OpenStreetMap with the town round it, cloud decks at their reported bases, wind, visibility ring. The whole page is one scroll through it (see below).
 - **Detailed, the column:** the air above the runway to scale, cloud bases, estimated condensation level, forecast dial.
 - **Live, the deck:** measured and modelled lines joined by slats; a steeper slat is a bigger error.
 - **Historical, the archive:** one ridge per Nepal day, with breaks where no report was stored.
@@ -376,12 +376,16 @@ Rules:
 - Scroll moves the camera on native scroll. Drag turns the view; vertical swipes always scroll. Turn, Reset and Pause are buttons; labels that open details are real buttons.
 - Page changes pass through mist (340 ms in, 950 ms settle). Missing data gives an empty scene that says so, never placeholder values. Without WebGL2 the page stands alone.
 
-**The Simple journey.** Seven chapters on one pinned stage: Now, Report, Compare, Last 24 h, Next 24 h, Week, In short. Scroll stays the browser's own. Between them lie twelve rests: one gesture picks the next rest and time plays the whole way there, slowly; a longer scroll earns more rests, a reversal bends the movement back, a nudge does nothing.
+**The Simple journey.** Seven chapters on one pinned stage: Now, Report, Compare, Last 24 h, Next 24 h, Week, In short. Scroll stays the browser's own. It has thirteen rests: one gesture picks the next rest and time plays the whole way there, slowly; a longer scroll earns more rests, a reversal bends the movement back, a nudge does nothing.
 
-- From Compare to Week the land lies flat, so height only ever means a value. Every scale includes zero and prints its ticks. Both sources stand on the same circle, so the space between them is the difference.
-- Around the dial is the time of day, midnight north and noon south. In the next 24 hours the light and the sun follow the real sun at the hour shown.
+- From Compare to Week the land lies flat, so height only ever means a value. Every scale includes zero and prints its ticks. The shaded space between the two lines is the difference, which also has its own view and its own scale, zero in the middle.
+- The first movement goes from the wide valley down to the airport. The temperature is one element throughout: it holds, then shrinks in place, and the airport's name and report settle under it. A light runs once down the runway on arrival.
+- Runways, aprons and building outlines are mapped. Building heights, colours, roof shapes and parked aircraft are illustrative, and the page says so there.
+- Last 24 h, Next 24 h and Week share one time axis that runs left to right: the day behind, then the day ahead, then the same axis drawn closer until the week fits. Night hours are shaded, each report is a dot, a missing stretch is a hatched gap and is never joined, and forecast hours are finely hatched. A day in the week is a block from its low to its high with the hourly forecast through it.
+- In the next 24 hours the light and the sun follow the real sun at the hour shown.
 - The scene carries no playback controls. A dragged view drifts back by itself; a "Still background" button exists for the keyboard only.
-- When it is night in the scene, the page over it takes the dark colours (`.night`) in either theme.
+- Chapter text stands on one solid panel with a clean edge: at the side on wide screens, above or below the scene on narrow ones. It moves with the camera and the scene is framed in what it leaves free. No blur, no transparency.
+- When it is night in the scene, the page over it, the navigation and the instruments take the dark colours (`.night`) in either theme.
 - The navigation floats over the stage. It hides on the way down and returns on the way up, at the top, under the pointer at the top edge, and for keyboard focus.
 - Film grading applies to land, sky and cloud only. Data colours are never graded.
 - Text leaves early in a crossing and returns just before its stage, so the scene has the crossing to itself. Every value in 3D is also in HTML beside it.

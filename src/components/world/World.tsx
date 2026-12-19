@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { PageId } from "../../pages";
 import type { Inspect, Stage } from "./stage";
-import { journey, useJourney } from "./journeyStore";
+import { panelAt, ramp } from "../../journey";
+import { bandNow, journey, useJourney } from "./journeyStore";
 import { onWorldData, readWorldData } from "./worldData";
 
 type Status = "loading" | "ready" | "unsupported" | "error";
@@ -69,10 +70,17 @@ export default function World({ page }: { page: PageId }) {
         const stage = createStage({
           canvas: canvasRef.current, host: hostRef.current, labels: labelsRef.current, motion: motionRef.current,
           onSelect: setItem, onBackdrop: setBackdrop, onLost: () => setStatus("error"),
-          onFrame: (side) => {
-            const write = (el: HTMLElement | null, v: number) => { const s = v.toFixed(2); if (el && el.style.opacity !== s) el.style.opacity = s; };
-            write(scrimRef.current, Math.max(0, side));
-            write(scrimFarRef.current, Math.max(0, -side));
+          // The panels the journey's text stands on travel with it: from the sides, or from above and below on a narrow screen.
+          onFrame: (wide) => {
+            const write = (el: HTMLElement | null, v: string) => { if (el && el.style.transform !== v) el.style.transform = v; };
+            if (pageRef.current !== "simple") { write(scrimRef.current, ""); write(scrimFarRef.current, ""); return; }
+            const { g } = journey.get(), { left, right } = panelAt(g);
+            if (wide) { write(scrimRef.current, `translateX(${((left - 1) * 104).toFixed(2)}%)`); write(scrimFarRef.current, `translateX(${((1 - right) * 104).toFixed(2)}%)`); return; }
+            const band = bandNow(g);
+            if (!band) return;
+            const below = ramp(1.35, 1.85, g);
+            write(scrimRef.current, `translateY(calc(${((band.top - 4) * (1 - ramp(1.2, 1.6, g))).toFixed(1)}px - 101%))`);
+            write(scrimFarRef.current, `translateY(calc(${(band.bottom + 8).toFixed(1)}px + ${((1 - below) * 101).toFixed(2)}%))`);
           },
         });
         stageRef.current = stage;
@@ -124,8 +132,8 @@ export default function World({ page }: { page: PageId }) {
   return (
     <section className={page === "simple" && night ? "world night" : "world"} ref={hostRef} data-page={page} data-status={status} data-backdrop={backdrop} aria-label="3D view">
       <canvas ref={canvasRef} className="world-canvas" aria-hidden="true" />
-      <div className="world-scrim" ref={scrimRef} aria-hidden="true" />
-      <div className="world-scrim is-far" ref={scrimFarRef} aria-hidden="true" />
+      <div className="world-scrim" ref={scrimRef} aria-hidden="true" data-world-avoid={page === "simple" ? "" : undefined} />
+      <div className="world-scrim is-far" ref={scrimFarRef} aria-hidden="true" data-world-avoid={page === "simple" ? "" : undefined} />
       <div className="world-labels" ref={labelsRef} role="group" aria-label="Things to inspect in the 3D view" />
       <div className="world-foot">
         <p className="world-note" data-world-avoid="">

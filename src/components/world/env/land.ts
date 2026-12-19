@@ -1,12 +1,13 @@
 /**
  * The Kathmandu Valley and the Himalaya behind it, from surveyed heights.
- * Literal: every height, the runway's place, direction and length, the direction of the light.
+ * Literal: every height, the layout of the airport (see airport.ts), the direction of the light.
  * Illustrative: ground cover, which follows height and slope, and the lights of the city at night.
  */
-import { BufferAttribute, BufferGeometry, DataTexture, DataUtils, Float32BufferAttribute, HalfFloatType, LinearFilter, Mesh, NoBlending, OrthographicCamera, PlaneGeometry, RedFormat, Scene, ShaderMaterial, Vector2, Vector3, WebGLRenderTarget, type WebGLRenderer } from "three";
+import { BufferAttribute, BufferGeometry, DataTexture, DataUtils, Float32BufferAttribute, HalfFloatType, LinearFilter, LinearMipmapLinearFilter, Mesh, NoBlending, OrthographicCamera, PlaneGeometry, RedFormat, RepeatWrapping, RGBAFormat, Scene, ShaderMaterial, UnsignedByteType, Vector2, Vector3, WebGLRenderTarget, type WebGLRenderer } from "three";
 import { clamp01, ramp } from "../../../journey";
-import { RAD, type Palette } from "../kit";
+import { RAD, seeded, type Palette } from "../kit";
 import { noiseMaps, SKY, type Light } from "./air";
+import { CITY_KM, CITY_SHADE, createAirport, frameOf, outsideFence, type Layout } from "./airport";
 
 /** Degrees from the centre, south to north and west to east; `steps` are metres, each from the sample before it. */
 interface Grid { lat: number[]; lon: number[]; rows: number; cols: number; steps: number[] }
@@ -20,7 +21,7 @@ const SUNK = 0.985; // how far the land goes down when it lies flat
 export function standing(r: number, k: number) {
   return 1 - SUNK * ramp(0, 1, clamp01(k * 1.7 - 0.7 * Math.min(1, r / 34))) * (1 - ramp(32, 62, r));
 }
-const STANDING = /* glsl */ `
+export const STANDING = /* glsl */ `
   uniform float uLow;
   float ramp01(float a, float b, float v) { return smoothstep(a, b, v); }
   float standing(float r) { return 1.0 - ${SUNK} * smoothstep(0.0, 1.0, clamp(uLow * 1.7 - 0.7 * min(1.0, r / 34.0), 0.0, 1.0)) * (1.0 - smoothstep(32.0, 62.0, r)); }
@@ -44,17 +45,25 @@ function surface(g: Grid, lat: number) {
 
 export interface Relief { heightAt(x: number, z: number): number; near: number; edge: number }
 let reliefCache: { terrain: Terrain; relief: Relief } | null = null;
-export function reliefOf(terrain: Terrain): Relief {
+export function reliefOf(terrain: Terrain, layout: Layout): Relief {
   if (reliefCache?.terrain === terrain) return reliefCache.relief;
   const { lat } = terrain.center;
   const near = surface(terrain.near, lat), north = surface(terrain.north, lat), far = surface(terrain.far, lat);
   const rim = Math.min(near.box.east, near.box.bottom), hill = north.box.bottom;
+  // The survey is coarser than a runway is wide, so inside the fence its noise gives way to one even slope through it.
+  const f = frameOf(layout), outside = outsideFence(layout);
+  const mean = (a: number) => [-0.12, 0, 0.12].reduce((s, b) => s + near.at(f.cx + f.ux * (a + b), f.cz + f.uz * (a + b)) / 3, 0);
+  const south = mean(-f.len * 0.3), north1 = mean(f.len * 0.3), rise = (north1 - south) / (f.len * 0.6);
+  const valley = (x: number, z: number) => {
+    const h = near.at(x, z), k = 1 - ramp(0, 0.24, outside(x, z));
+    return k > 0 ? h + ((south + north1) / 2 + rise * ((x - f.cx) * f.ux + (z - f.cz) * f.uz) - h) * k : h;
+  };
   const relief: Relief = {
     near: rim, edge: Math.min(far.box.east, far.box.bottom),
     // Each survey hands over to the coarser one around it across a few kilometres, so there is no seam.
     heightAt(x, z) {
       const k = 1 - ramp(rim - 3.5, rim - 0.3, Math.max(Math.abs(x), Math.abs(z)));
-      if (k >= 1) return near.at(x, z);
+      if (k >= 1) return valley(x, z);
       const n = 1 - ramp(hill - 3.2, hill - 0.2, z);
       const around = (n > 0 ? north.at(x, z) * n : 0) + (n < 1 ? far.at(x, z) * (1 - n) : 0);
       return k > 0 ? near.at(x, z) * k + around * (1 - k) : around;
@@ -62,6 +71,33 @@ export function reliefOf(terrain: Terrain): Relief {
   };
   reliefCache = { terrain, relief };
   return relief;
+}
+
+/**
+ * The grain of a city seen from far off, baked once and tiled: R the tone of a roof, G roof against lane,
+ * B a courtyard with trees, A a lit window at night. Worked out per pixel it cost more than all the rest of the land.
+ */
+let roofCache: DataTexture | null = null;
+const ROOF_KM = 0.52;
+function roofMap(): DataTexture {
+  if (roofCache) return roofCache;
+  const n = 512, cells = 24, rand = seeded(17), step = cells / n;
+  const pts = Array.from({ length: cells * cells }, () => ({ x: 0.15 + 0.7 * rand(), y: 0.15 + 0.7 * rand(), tone: rand(), tree: rand() < 0.14, lamp: rand() < 0.42 ? 0 : 0.35 + 1.5 * rand() ** 3 }));
+  const data = new Uint8Array(n * n * 4);
+  for (let j = 0; j < n; j += 1) for (let i = 0; i < n; i += 1) {
+    const u = i * step, v = j * step, cu = Math.floor(u), cv = Math.floor(v);
+    let d1 = 9, d2 = 9, own = pts[0], lamp = 0;
+    for (let b = -1; b <= 1; b += 1) for (let a = -1; a <= 1; a += 1) {
+      const q = pts[((cv + b + cells) % cells) * cells + ((cu + a + cells) % cells)], dx = cu + a + q.x - u, dy = cv + b + q.y - v;
+      const l = Math.max(Math.abs(dx + dy * 0.3), Math.abs(dy - dx * 0.3));
+      if (l < d1) { d2 = d1; d1 = l; own = q; } else if (l < d2) d2 = l;
+      lamp = Math.max(lamp, Math.max(0, 1 - Math.hypot(dx, dy) / 0.17) * q.lamp);
+    }
+    data.set([own.tone * own.tone * 255, ramp(0.03, 0.16, d2 - d1) * 255, own.tree ? 255 : 0, Math.min(255, lamp * 130)], (j * n + i) * 4);
+  }
+  roofCache = new DataTexture(data, n, n, RGBAFormat, UnsignedByteType);
+  Object.assign(roofCache, { wrapS: RepeatWrapping, wrapT: RepeatWrapping, magFilter: LinearFilter, minFilter: LinearMipmapLinearFilter, generateMipmaps: true, anisotropy: 4, needsUpdate: true });
+  return roofCache;
 }
 
 const VERT = /* glsl */ `
@@ -76,12 +112,11 @@ const VERT = /* glsl */ `
   }
 `;
 const FRAG = /* glsl */ `
-  ${SKY}
-  uniform sampler2D uNoise, uBumps, uShade;
+  ${SKY} ${CITY_SHADE}
+  uniform sampler2D uNoise, uBumps, uShade, uRoofs, uField; uniform vec4 uFrame; uniform vec2 uHalf, uRunway;
   uniform vec3 uKey, uKeyColor, uAmbient, uEye, uObs, uGround; uniform vec2 uDrift;
-  uniform float uNight, uTime, uSpeed, uThreshold, uCover, uHaze, uRange, uPulse, uVis, uSpan, uEdge, uLow;
+  uniform float uNight, uTime, uSpeed, uThreshold, uCover, uHaze, uRange, uPulse, uVis, uSpan, uEdge, uLow, uSweep, uLit;
   varying float vH, vOpen, vUp, vDepth; varying vec3 vN, vAt;
-  float cellHash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
   void main() {
     vec2 q = vAt.xz; float r = length(q);
     vec4 a = texture2D(uNoise, q / 31.0), b = texture2D(uNoise, q / 7.3 + 0.37), c = texture2D(uNoise, q / 1.9 + 0.11);
@@ -89,8 +124,9 @@ const FRAG = /* glsl */ `
     // Gullies and fields finer than the survey, pressed into the surface rather than painted on it.
     vec2 bump = (texture2D(uBumps, q / 5.2).rg - 0.5) * 1.5 + (texture2D(uBumps, q / 1.7 + 0.3).rg - 0.5) * 0.9 * crisp + (texture2D(uBumps, q / 1.3).ba - 0.5) * 0.7 * crisp;
     bump *= 0.3 + 0.7 * vUp;
-    float steep = 1.0 - normalize(vN).y;
+    float lying = uLow * (1.0 - smoothstep(18.0, 44.0, r)), steep = (1.0 - normalize(vN).y) * (1.0 - 0.85 * lying);
     vec3 n = normalize(vN + vec3(-bump.x, 0.0, -bump.y) * (0.25 + 1.6 * smoothstep(0.03, 0.4, steep)));
+    n = normalize(mix(n, vec3(0.0, 1.0, 0.0), lying * 0.88)); // land that lies flat is lit as flat
 
     float h = vH + (a.r - 0.5) * 260.0 + (b.g - 0.5) * 120.0;
     float floorness = 1.0 - smoothstep(0.015, 0.11, steep);
@@ -107,44 +143,52 @@ const FRAG = /* glsl */ `
 
     // Kathmandu, Lalitpur and Bhaktapur, where they are, as a grain of roofs.
     float town = max(max(1.0 - length((q - vec2(-4.1, -0.9)) / vec2(5.6, 5.2)), 1.0 - length((q - vec2(-3.4, 3.2)) / vec2(3.9, 3.0))), 1.0 - length((q - vec2(6.9, 2.7)) / vec2(2.9, 1.9)));
-    town = smoothstep(0.0, 0.42, town + (b.r - 0.5) * 0.9 + 0.08) * (1.0 - smoothstep(0.03, 0.12, steep)) * step(vH, 1440.0);
-    // Blocks of uneven size with lanes between them; from afar only their average colour is left.
-    vec2 block = q / 0.055; vec2 id = floor(block), f = fract(block); float d1 = 9.0, d2 = 9.0; vec2 own = id;
-    float fine = 1.0 - smoothstep(0.25, 0.9, max(fwidth(block.x), fwidth(block.y)));
-    if (town > 0.0 && fine > 0.0) for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
-      vec2 o = vec2(x, y), at = o + 0.15 + 0.7 * vec2(cellHash(id + o), cellHash(id + o + 17.0)) - f; float l = max(abs(at.x + at.y * 0.3), abs(at.y - at.x * 0.3));
-      if (l < d1) { d2 = d1; d1 = l; own = id + o; } else if (l < d2) d2 = l;
-    }
-    float tone = cellHash(own + 9.0), lane = smoothstep(0.03, 0.16, d2 - d1);
-    vec3 roofs = mix(vec3(0.23, 0.185, 0.15), vec3(0.43, 0.385, 0.34), tone * tone);
-    roofs = mix(roofs, vec3(0.13, 0.17, 0.08), step(0.86, cellHash(own + 2.0)) * 0.8);
-    vec3 streets = vec3(0.215, 0.195, 0.165), mean = vec3(0.265, 0.23, 0.195) * (0.8 + 0.4 * c.g);
-    col = mix(col, mix(mean, mix(streets, roofs, lane), fine), town * 0.9);
+    town = max(town, 1.15 - length((q - vec2(-0.1, -0.7)) / vec2(3.1, 3.6))); // Chabahil, Boudha and Koteshwor, right round the airport
+    town = smoothstep(0.0, 0.42, town + (b.r - 0.5) * 0.9 + 0.08) * (1.0 - smoothstep(0.04, 0.19, steep)) * step(vH, 1440.0);
+    // Roofs and lanes; from afar the texture's own smaller levels leave only their average.
+    vec4 roof = town > 0.0 ? texture2D(uRoofs, q / float(ROOF_KM)) : vec4(0.0);
+    vec3 roofs = mix(mix(vec3(0.23, 0.185, 0.15), vec3(0.43, 0.385, 0.34), roof.r), vec3(0.13, 0.17, 0.08), roof.b * 0.8);
+    vec3 streets = vec3(0.215, 0.195, 0.165);
 
-    // The runway: 02/20, three kilometres long, drawn wider than it is so that it can be seen.
-    vec2 rw = vec2(q.x * 0.927 + q.y * 0.375, -q.x * 0.375 + q.y * 0.927);
-    float edge = max(fwidth(rw.x), 0.004);
-    float apron = smoothstep(0.42 + edge, 0.36, abs(rw.x)) * smoothstep(1.95, 1.85, abs(rw.y));
-    col = mix(col, vec3(0.30, 0.31, 0.18), apron * 0.85);
-    float strip = smoothstep(0.085 + edge, 0.085, abs(rw.x)) * smoothstep(1.53 + edge, 1.53, abs(rw.y));
-    col = mix(col, vec3(0.085, 0.088, 0.095), strip);
-    col = mix(col, vec3(0.8), strip * smoothstep(0.008 + edge, 0.006, abs(rw.x)) * step(0.5, fract(rw.y * 5.0)) * crisp);
+    // The airport: everything painted flat, in the runway's own frame. Around it real buildings stand, so only streets are left under them.
+    vec2 rel = q - uFrame.xy, rw = vec2(rel.y * uFrame.z - rel.x * uFrame.w, dot(rel, uFrame.zw));
+    float built = 1.0 - smoothstep(float(CITY_KM) - 0.12, float(CITY_KM), length(vec2(rw.x, max(abs(rw.y) - uRunway.y, 0.0))));
+    vec3 yard = mix(streets * 1.12, vec3(0.20, 0.205, 0.12), smoothstep(0.45, 0.62, c.g) * 0.7) * (0.85 + 0.3 * b.g);
+    col = mix(col, mix(mix(streets, roofs, roof.g) * (0.86 + 0.28 * c.g), yard, built * (1.0 - smoothstep(0.1, 0.7, uLow))), max(town * 0.9, built * step(steep, 0.2) * 0.8));
+    vec4 laid = vec4(0.0);
+    if (max(abs(rw.x) - uHalf.x, abs(rw.y) - uHalf.y) < 0.0) {
+      laid = texture2D(uField, rw / (2.0 * uHalf) + 0.5);
+      laid *= 1.0 - smoothstep(0.85, 1.0, max(abs(rw.x) / uHalf.x, abs(rw.y) / uHalf.y));
+      col = col * (1.0 - laid.a) + laid.rgb * (0.9 + 0.2 * c.g);
+      n = normalize(mix(n, normalize(vN), laid.a));
+    }
+    float strip = smoothstep(0.004, 0.0, abs(rw.x) - uRunway.x) * smoothstep(0.004, 0.0, abs(rw.y) - uRunway.y);
 
     // Light. When the land is lowered its relief stays as shading, like a printed map.
     float shade = mix(1.0, texture2D(uShade, q / uSpan + 0.5).r, step(max(abs(q.x), abs(q.y)), uSpan * 0.5));
     shade = mix(1.0, shade, 0.35 + 0.65 * vUp);
     float over = uCover > 0.001 ? smoothstep(uThreshold, uThreshold + 0.16, texture2D(uNoise, (q + uKey.xz / max(uKey.y, 0.25) * 1.6 - uDrift * uTime * uSpeed) / 46.0).a) * uCover : 0.0;
     float sun = max(dot(n, uKey), 0.0) * shade * (1.0 - 0.72 * over);
+    if (built > 0.0) sun *= mix(1.0, cityShade(vAt + vec3(0.0, 0.002, 0.0)), built);
     float open = mix(1.0, vOpen, 0.4 + 0.6 * vUp);
     vec3 lit = col * (uKeyColor * sun + uAmbient * open * (0.6 + 0.4 * n.y) * 1.15 + uKeyColor * 0.05 * open);
     vec3 view = normalize(vAt - uEye);
     lit += uKeyColor * snow * pow(max(dot(reflect(view, n), uKey), 0.0), 18.0) * 0.12;
 
     // Lit windows and streets.
-    vec2 lot = q / 0.1, plot = floor(lot); float lamp = smoothstep(0.32, 0.0, length(fract(lot) - 0.25 - 0.5 * vec2(cellHash(plot), cellHash(plot + 7.0)))) * (0.3 + 1.6 * pow(cellHash(plot + 31.0), 2.0));
-    float near1 = 1.0 - smoothstep(0.5, 1.6, max(fwidth(lot.x), fwidth(lot.y)));
-    lit += vec3(1.0, 0.60, 0.26) * town * mix(0.3, lamp * 1.7, near1) * uNight * (0.35 + 1.5 * b.r * b.r + 0.6 * c.g);
-    lit += vec3(1.0, 0.85, 0.6) * uNight * strip * step(0.7, abs(rw.x) / 0.085) * step(0.6, fract(rw.y * 8.0)) * 1.4;
+    float near1 = 1.0 - smoothstep(0.5, 1.6, max(fwidth(q.x), fwidth(q.y)) / 0.022);
+    // Windows and street lamps: single points close by, and from further off only where they gather.
+    if (uNight > 0.01) {
+      float gathered = texture2D(uRoofs, q / 7.3).a + 0.6 * texture2D(uRoofs, q.yx / 3.1).a;
+      vec3 lamps = mix(vec3(1.0, 0.55, 0.24), vec3(1.0, 0.80, 0.56), roof.r);
+      lit += lamps * town * (1.0 - laid.a) * mix(0.07 + 1.3 * gathered, 0.04 + roof.a * 3.2, near1) * uNight * (0.25 + 1.9 * b.r * b.r * b.r + 0.5 * c.g) * (1.0 - 0.8 * built);
+      // Floodlit aprons: the only pale ground inside the fence.
+      lit += col * vec3(1.0, 0.84, 0.62) * smoothstep(0.34, 0.5, laid.b) * laid.a * uNight * 1.5 * (1.0 - smoothstep(0.1, 0.5, uLow));
+    }
+    // As the eye arrives, light runs the length of the runway once and settles on it.
+    float at = rw.y / (2.0 * uRunway.y) + 0.5, front = at - uSweep;
+    float run = exp(-pow(front * (front > 0.0 ? 26.0 : 7.0), 2.0));
+    lit += uLit * (vec3(1.0, 0.78, 0.50) * strip * run * mix(1.1, 0.34, uNight) + vec3(1.0, 0.82, 0.6) * exp(-pow(rw.x / 0.07, 2.0)) * step(abs(rw.y), uRunway.y) * run * mix(0.20, 0.07, uNight));
 
     // A faint survey line every 100 m, clearer once the land is a map.
     float m = vH / 100.0, w = fwidth(m);
@@ -192,10 +236,11 @@ const FIELD = 384;
 function build(relief: Relief, elevM: number, small: boolean) {
   if (groundCache?.relief === relief && groundCache.elevM === elevM && groundCache.small === small) return groundCache;
   const yOf = (h: number) => ((h - elevM) / 1000) * VALLEY_STRETCH;
-  // One grid: even and dense over the valley, then wider and wider out to the far ranges, so there is no seam.
+  // One grid: dense over the valley, then wider and wider out to the far ranges, so there is no seam.
   const inner = small ? 190 : 320, half = inner / 2;
   const along = (outward: number, even: number) => Array.from({ length: outward }, (_, i) => { const t = (i + 1) / outward; return relief.near + (relief.edge - relief.near) * (even * t + (1 - even) * t ** 2.1); });
-  const middle = Array.from({ length: inner + 1 }, (_, i) => ((i - half) / half) * relief.near);
+  // Three times finer at the airport, where the eye goes closest.
+  const middle = Array.from({ length: inner + 1 }, (_, i) => { const t = (i - half) / half; return (0.34 * t + 0.66 * t ** 3) * relief.near; });
   // The high range stands to the north, so that is where the far rows go; the south is seldom seen.
   const side = along(small ? 50 : 96, 0.8), up = along(small ? 64 : 128, 0.95), down = along(small ? 16 : 30, 0.2);
   const back = (list: number[]) => [...list].reverse().map((q) => -q);
@@ -241,17 +286,20 @@ function build(relief: Relief, elevM: number, small: boolean) {
   return groundCache;
 }
 
-export function createLand(o: { relief: Relief; elevM: number; light: Light; palette: Palette; drift: Vector2; speed: number; threshold: number; cover: number; haze: number; visKm: number; reach: number; small: boolean }) {
+export function createLand(o: { relief: Relief; elevM: number; light: Light; palette: Palette; drift: Vector2; speed: number; threshold: number; cover: number; haze: number; visKm: number; reach: number; small: boolean; layout: Layout; pointScale: { value: number } }) {
   const { geo, heights } = build(o.relief, o.elevM, o.small);
   const span = 2 * o.relief.near;
   const shade = new WebGLRenderTarget(o.small ? 512 : 1024, o.small ? 512 : 1024, { depthBuffer: false });
+  const low = { value: 0 }, eye = { value: new Vector3() };
+  // The scene is seen from far outside the valley, so the reported visibility sets how thick the air looks, not where the view ends.
+  const range = { value: 85 + 75 * Math.min(1, o.visKm / 10) };
+  const airport = createAirport({ layout: o.layout, light: o.light, standing: STANDING, groundY: (x, z) => ((o.relief.heightAt(x, z) - o.elevM) / 1000) * VALLEY_STRETCH, low, eye, range, pointScale: o.pointScale, small: o.small });
   const material = new ShaderMaterial({
-    vertexShader: VERT, fragmentShader: FRAG,
+    vertexShader: VERT, fragmentShader: FRAG, defines: { ROOF_KM, CITY_KM },
     uniforms: {
-      ...o.light, uNoise: { value: noiseMaps().flat }, uBumps: { value: noiseMaps().bumps }, uShade: { value: shade.texture }, uEye: { value: new Vector3() }, uObs: { value: o.palette.obs }, uGround: { value: o.palette.floor },
+      ...o.light, ...airport.ground, uRoofs: { value: roofMap() }, uNoise: { value: noiseMaps().flat }, uBumps: { value: noiseMaps().bumps }, uShade: { value: shade.texture }, uEye: eye, uObs: { value: o.palette.obs }, uGround: { value: o.palette.floor },
       uDrift: { value: o.drift }, uSpeed: { value: o.speed }, uTime: { value: 0 }, uThreshold: { value: o.threshold }, uCover: { value: 0 }, uHaze: { value: o.haze },
-      // The scene is seen from far outside the valley, so the reported visibility sets how thick the air looks, not where the view ends.
-      uRange: { value: 85 + 75 * Math.min(1, o.visKm / 10) }, uPulse: { value: 0 }, uVis: { value: o.reach }, uSpan: { value: span }, uEdge: { value: o.relief.edge }, uLow: { value: 0 },
+      uRange: range, uPulse: { value: 0 }, uVis: { value: o.reach }, uSpan: { value: span }, uEdge: { value: o.relief.edge }, uLow: low,
     },
   });
   const mesh = new Mesh(geo, material);
@@ -265,10 +313,11 @@ export function createLand(o: { relief: Relief; elevM: number; light: Light; pal
   shadeScene.add(new Mesh(quad, shadeMat));
   const flat = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
   return {
-    mesh, uniforms: material.uniforms,
+    mesh, uniforms: material.uniforms, airport,
     /** Call before drawing: refreshes the cast shadows if the light has moved. */
     prepare(renderer: WebGLRenderer, eye: Vector3) {
       (material.uniforms.uEye.value as Vector3).copy(eye);
+      airport.prepare(renderer);
       const key = o.light.uKey.value, was = shadeMat.uniforms.uKey.value as Vector3;
       if (key.distanceToSquared(was) < 4e-6) return;
       was.copy(key);
@@ -276,6 +325,6 @@ export function createLand(o: { relief: Relief; elevM: number; light: Light; pal
       renderer.render(shadeScene, flat);
       renderer.setRenderTarget(null);
     },
-    dispose() { shade.dispose(); shadeMat.dispose(); quad.dispose(); },
+    dispose() { airport.dispose(); shade.dispose(); shadeMat.dispose(); quad.dispose(); },
   };
 }

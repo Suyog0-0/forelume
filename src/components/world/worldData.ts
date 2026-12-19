@@ -20,7 +20,7 @@ export interface SkyData {
   sun: { azimuthDeg: number; elevationDeg: number };
 }
 
-export interface JourneyDay { label: string; low: number | null; high: number | null; rain: number | null }
+export interface JourneyDay { label: string; /** Midnight in Nepal at its start. */ startMs: number; condition: string; low: number | null; high: number | null; rain: number | null }
 /** Everything the Simple journey draws. `sky` is null when the airport has no report to show. */
 export interface JourneyData {
   sky: SkyData | null;
@@ -30,8 +30,10 @@ export interface JourneyData {
   observed: Reading[];
   modelled: Reading[];
   pairs: Pair[];
-  hours: Array<{ ms: number } & Record<AheadMetric, number | null>>;
+  hours: Array<{ ms: number; condition: string } & Record<AheadMetric, number | null>>;
   days: JourneyDay[];
+  /** Hourly forecast temperature for every day in `days`. */
+  week: Reading[];
 }
 
 export interface ColumnData extends SkyData {

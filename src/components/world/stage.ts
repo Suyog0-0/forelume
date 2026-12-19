@@ -68,8 +68,8 @@ export interface Environment {
   /** Draws the scene itself instead of the stage's plain pass. */
   draw?(renderer: WebGLRenderer, scene: Scene, camera: PerspectiveCamera): void;
   dispose?(): void;
-  /** The pointer's place on the ground plane, or null when it has left. */
-  point?(at: Vector3 | null): void;
+  /** The line of sight under the pointer, or null when it has left. */
+  point?(eye: Vector3 | null, ray?: Vector3): void;
 }
 export type EnvFactory = (ctx: EnvContext) => Environment;
 
@@ -111,7 +111,7 @@ export function createStage(o: {
   onSelect: (item: Inspect | null) => void;
   onBackdrop: (name: string) => void;
   onLost: () => void;
-  onFrame: (side: number) => void;
+  onFrame: (wide: boolean) => void;
 }): Stage {
   const { canvas, host, labels } = o;
   const renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: "default" });
@@ -243,16 +243,19 @@ export function createStage(o: {
   const wide = () => width >= 1000 || (width >= 640 && window.innerHeight <= 520);
   // On narrow screens the scene sits between the page text above it and the controls below.
   const clear = { top: 0, bottom: 1 };
+  /** Share of a wide screen the text panel covers; the scene is framed in what is left. */
+  let panel = 0.36;
   const measureClear = () => {
     const top = host.getBoundingClientRect().top;
     const text = [...document.querySelectorAll(".stage-copy [data-world-avoid]")].map((el) => el.getBoundingClientRect().bottom + window.scrollY - host.offsetTop);
-    const foot = host.querySelector(".world-foot");
+    const foot = host.querySelector(".world-foot"), covered = (host.querySelector<HTMLElement>(".world-scrim")?.offsetWidth ?? 0) / width;
+    panel = covered > 0.1 && covered < 0.7 ? covered : 0.36;
     clear.bottom = foot ? foot.getBoundingClientRect().top - top : height;
     clear.top = Math.min(clear.bottom - 160, Math.max(0, ...text));
   };
   let band: { top: number; bottom: number } | null = null;
   const framing = (radius: number) => {
-    const w = wide() ? width * 0.62 : width * 0.98;
+    const w = wide() ? width * (0.98 - panel) : width * 0.98;
     const h = wide() ? height * 0.94 : band ? band.bottom - band.top : Math.max(height * 0.42, clear.bottom - clear.top);
     const perPx = Math.tan((FOV * RAD) / 2) / (height / 2);
     return radius / Math.min((w / 2) * perPx, (h / 2) * perPx);
@@ -276,7 +279,7 @@ export function createStage(o: {
       elev = focus.inspect.elev ?? elev;
       if (focus.inspect.bearing !== undefined) bearing = focus.inspect.bearing + yaw;
     }
-    o.onFrame(pose.side ?? 1);
+    o.onFrame(wide());
     if (env.journey) {
       // A dragged view drifts back to the composed one by itself, so there is nothing to reset.
       if (!dragging && !selected && performance.now() - touchedAt > 2200) yaw *= Math.exp(-0.9 * dt);
@@ -285,7 +288,7 @@ export function createStage(o: {
       bearing += lean.atX * 3; elev += lean.atY * 1.3;
     }
     const free = band ?? clear;
-    const shiftX = wide() ? -width * 0.18 * (pose.side ?? 1) : 0;
+    const shiftX = wide() ? -width * (panel / 2) * (pose.side ?? 1) : 0;
     const shiftY = (wide() ? -height * 0.02 : height / 2 - (free.top + free.bottom) / 2) + scroll * height * 0.2;
     // Each part of the camera has its own weight: it turns first, then closes in, and settles last.
     const k = snap ? 1e6 : env.journey && selected === null ? 0.95 : 1;
@@ -302,7 +305,7 @@ export function createStage(o: {
     const b = cam.bearing * RAD;
     const e = cam.elev * RAD;
     camera.position.set(cam.target.x + cam.dist * Math.cos(e) * Math.sin(b), cam.target.y + cam.dist * Math.sin(e), cam.target.z - cam.dist * Math.cos(e) * Math.cos(b));
-    if (env.ground) camera.position.y = Math.max(camera.position.y, env.ground(camera.position.x, camera.position.z) + (env.journey ? 1.1 : 0.45));
+    if (env.ground) camera.position.y = Math.max(camera.position.y, env.ground(camera.position.x, camera.position.z) + 0.45);
     camera.lookAt(cam.target);
     if (bank) camera.rotateZ(bank * RAD);
     camera.setViewOffset(width, height, cam.shiftX, cam.shiftY, width, height);
@@ -318,7 +321,7 @@ export function createStage(o: {
     if ((avoidAge += 1) > (env?.journey ? 2 : 8)) {
       avoidAge = 0;
       measureClear();
-      avoid = [...document.querySelectorAll("[data-world-avoid]")].map((el) => el.getBoundingClientRect());
+      avoid = [...document.querySelectorAll("[data-world-avoid]")].filter((el) => !el.closest(".ch:not([data-active])")).map((el) => el.getBoundingClientRect());
     }
     const top = canvas.getBoundingClientRect().top;
     const placed: Array<[number, number, number, number]> = avoid.map((r) => [r.left - 6, r.top - top - 6, r.right + 6, r.bottom - top + 6]);
@@ -395,8 +398,9 @@ export function createStage(o: {
 
     // Step resolution down if this device cannot keep up. It never steps back up, so it can't oscillate.
     if (animate && raw < 0.25 && (frames += 1) > 40) {
-      slow = raw > 1 / 42 ? slow + 1 : Math.max(0, slow - 1);
-      if (slow > 45 && ratio > 0.8) { ratio = Math.max(0.8, ratio * 0.8); slow = 0; resize(); }
+      // A slow frame counts for more than a quick one: every third frame dropped already reads as lag.
+      slow = raw > 1 / 42 ? slow + 4 : Math.max(0, slow - 1);
+      if (slow > 60 && ratio > 0.8) { ratio = Math.max(0.8, ratio * 0.85); slow = 0; resize(); }
     }
     if (animate || moving || pending) wake();
     else last = 0;
@@ -405,12 +409,11 @@ export function createStage(o: {
 
   // ---- Input -------------------------------------------------------------------------------
   const ray = new Vector3();
-  const ground = new Vector3();
   const pointAt = (e: PointerEvent) => {
     if (!env?.point) return;
     const r = canvas.getBoundingClientRect();
     ray.set(((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2, 0.5).unproject(camera).sub(camera.position);
-    env.point(ray.y < -1e-4 ? ground.copy(camera.position).addScaledVector(ray, -camera.position.y / ray.y) : null);
+    env.point(camera.position, ray);
     wake();
   };
   const onLeave = (e: PointerEvent) => { if (e.pointerType === "mouse") { env?.point?.(null); lean.x = lean.y = 0; } };

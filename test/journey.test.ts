@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { CHAPTERS, chapterOf, glide, hourBearing, nearestTurn, pairAt, playTime, presence, RESTS, restFrom, restIndex, scaleFor, stepsFor, textAt, unrolled, widestPair } from "../src/journey.ts";
+import { CHAPTERS, chapterOf, glide, nearestTurn, pairAt, panelAt, playTime, presence, RESTS, restFrom, restIndex, scaleFor, stepsFor, textAt, unrolled, widestPair } from "../src/journey.ts";
 
 test("one gesture earns one rest, and only a long one earns more", () => {
   assert.equal(stepsFor(10, 900), 0);
@@ -10,7 +10,7 @@ test("one gesture earns one rest, and only a long one earns more", () => {
 });
 
 test("restFrom moves by rests from anywhere, including between two", () => {
-  assert.equal(restFrom(0, 1), 2.15);
+  assert.equal(restFrom(0, 1), 1);
   assert.equal(restFrom(1, 1), 2.15);
   assert.equal(restFrom(1, -1), 0);
   assert.equal(restFrom(8.3, 1), 8.5);
@@ -50,10 +50,12 @@ test("a chapter is present while pinned and gone once the next is pinned", () =>
   assert.equal(chapterOf(3.6), 2);
 });
 
-test("the dial puts Nepal midnight north and noon south", () => {
-  assert.equal(hourBearing(Date.parse("2026-12-19T00:00:00+05:45")), 0);
-  assert.equal(hourBearing(Date.parse("2026-12-19T12:00:00+05:45")), 180);
-  assert.equal(nearestTurn(350, 10), 370);
+test("turning takes the short way round", () => assert.equal(nearestTurn(350, 10), 370));
+
+test("wherever text is readable its panel is behind it, and only there", () => {
+  const right = new Set([1, 4]);
+  for (let g = 0; g <= 12; g += 0.01) CHAPTERS.forEach((_, i) => { if (textAt(g, i) > 0.3) assert.ok(panelAt(g)[right.has(i) ? "right" : "left"] > 0.6, `no panel at ${g}`); });
+  for (const r of RESTS) { const p = panelAt(r); assert.equal(p.left + p.right, 1); }
 });
 
 test("the last day unrolls backwards from now, then rests on the widest difference", () => {

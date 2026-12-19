@@ -149,7 +149,7 @@ export function BehindChapter({ data, comparison }: { data: JourneyData; compari
         </>
       ) : <p className="ch-lead">There are no matched airport and model hours for the last day yet.</p>}
       {pct !== null && mean !== null && <p className="ch-stat"><strong>{pct}%</strong> of {count} matched hours were within 2 °C. The typical difference was {mean.toFixed(1)} °C.</p>}
-      <p className="ch-note">Midnight is north and noon is south. Point at the ring to read any hour.</p>
+      <p className="ch-note">Each dot is one airport report. Where none arrived the line stops, and the gap is hatched. Point at the chart to read any hour.</p>
     </Chapter>
   );
 }
@@ -181,6 +181,7 @@ export function AheadChapter({ data, weather }: { data: JourneyData; weather: Ne
   return (
     <Chapter id="ahead" side="right">
       <h2>The next 24 hours</h2>
+      <p className="ch-lead">Open-Meteo's forecast, fetched at {clock(Date.parse(weather.forecast_retrieved_at))}.</p>
       <div className="ch-read">
         <WeatherIcon condition={condition.icon} size={40} label={condition.label} night={night} />
         <div>
@@ -205,18 +206,19 @@ export function AheadChapter({ data, weather }: { data: JourneyData; weather: Ne
           );
         })}
       </div>
-      <div className="ch-scene-only"><Segmented label="Ring shows" value={metric} options={METRICS} onChange={(v) => journey.set({ metric: v })} /></div>
-      <p className="ch-note">Only the model can speak for these hours. The light follows the real sun at each one.</p>
+      <div className="ch-scene-only"><Segmented label="Chart shows" value={metric} options={METRICS} onChange={(v) => journey.set({ metric: v })} /></div>
+      <p className="ch-note">None of this has been measured yet. Night hours are shaded, and the light follows the real sun.</p>
     </Chapter>
   );
 }
 
 export function WeekChapter({ count, children }: { count: number; children: (active: number) => ReactNode }) {
   const active = useJourney((s) => (count ? stepOf(s.g, CH.week, count) : -1));
+  const drawn = useJourney((s) => !s.noScene);
   return (
     <Chapter id="week">
       <h2>Upcoming days</h2>
-      <p className="ch-lead">{count ? `Open-Meteo's outlook for ${count} days. Each bar runs from the day's low to its high.` : "No daily outlook values were returned."}</p>
+      <p className="ch-lead">{count ? `Open-Meteo's outlook for ${count} days.${drawn ? " Each block runs from the day's low to its high, and the line through it is the forecast hour by hour." : " Each bar runs from the day's low to its high."}` : "No daily outlook values were returned."}</p>
       {children(active)}
     </Chapter>
   );

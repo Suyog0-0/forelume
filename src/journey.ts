@@ -7,7 +7,6 @@
  */
 import type { NepalWeatherResponse } from "./contracts";
 import { parseNptIso, type ComparisonSummary } from "./simpleComparison.ts";
-import { DAY_MS, NPT_MS } from "./worldMath.ts";
 
 export const CHAPTERS = [
   { id: "now", label: "Now" },
@@ -25,9 +24,9 @@ export const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 export const ramp = (from: number, to: number, v: number) => { const t = clamp01((v - from) / (to - from)); return t * t * (3 - 2 * t); };
 
 /** Where the journey can stand still: the composed views. */
-export const RESTS = [0, 2.15, 2.5, 3, 4.4, 6.55, 7, 8, 8.5, 9, 10.07, 12] as const;
+export const RESTS = [0, 1, 2.15, 2.5, 3, 4.4, 6.55, 7, 8, 8.5, 9, 10.07, 12] as const;
 /** Seconds each stretch between two rests is given, forwards. */
-const STRETCH = [4.2, 3.4, 3.6, 4.9, 6.0, 3.6, 4.4, 6.2, 6.2, 4.7, 4.7] as const;
+const STRETCH = [5.4, 3.8, 3.4, 3.6, 4.9, 6.0, 3.6, 4.4, 6.2, 6.2, 4.7, 4.7] as const;
 /** Scroll this short is a nudge, not an intention. */
 export const NUDGE_PX = 34;
 
@@ -75,14 +74,12 @@ export const presence = (g: number, a: number, b = a) => Math.min(a === 0 ? 1 : 
 
 export const stepOf = (g: number, chapter: number, steps: number) => Math.min(steps - 1, Math.floor(within(g, chapter) * steps));
 
-/** Bearing on the 24-hour dial: midnight north, 06:00 east, noon south, roughly where the sun stands. */
-export const hourBearing = (ms: number) => ((((ms + NPT_MS) % DAY_MS) + DAY_MS) % DAY_MS) / DAY_MS * 360;
 /** `to` moved by whole turns so that it is the nearest way round from `from`. */
 export const nearestTurn = (from: number, to: number) => to + 360 * Math.round((from - to) / 360);
 
 // ---- Last 24 hours -------------------------------------------------------------------------
 
-/** Hours of the past already unrolled on the dial. */
+/** Hours of the past already laid out along the time axis. */
 export const unrolled = (g: number) => 24 * clamp01((g - 5.35) / 1.2);
 
 export interface Pair { ms: number; obs: number; fc: number }
@@ -159,12 +156,21 @@ export function measuresNow(weather: NepalWeatherResponse, comparison: Compariso
 }
 
 /** The first and last progress at which each chapter's text is up. */
-const TEXT: ReadonlyArray<readonly [number, number]> = [[0, 0], [2.15, 3], [4.4, 4.4], [6.55, 7], [8, 9], [10.07, 11], [12, 12]];
+const TEXT: ReadonlyArray<readonly [number, number]> = [[0, 1], [2.15, 3], [4.4, 4.4], [6.55, 7], [8, 9], [10.07, 11], [12, 12]];
 export const chapterStart = (chapter: number) => TEXT[chapter][0];
 /** How far a chapter's text is there, and whether it is on its way in or out: the scene has the middle of each crossing to itself. */
 export const arriving = (g: number, chapter: number) => (chapter === 0 ? 1 : ramp(TEXT[chapter][0] - 0.46, TEXT[chapter][0] - 0.06, g));
 export const leaving = (g: number, chapter: number) => ramp(TEXT[chapter][1] + 0.05, TEXT[chapter][1] + 0.5, g);
 export const textAt = (g: number, chapter: number) => arriving(g, chapter) * (1 - leaving(g, chapter));
+
+/** Neighbouring chapters that keep their text on the same side share one panel, so it stays put between them. */
+const PANELS: ReadonlyArray<readonly [side: "left" | "right", first: number, last: number]> = [["left", 0, 0], ["right", 1, 1], ["left", 2, 3], ["right", 4, 4], ["left", 5, 6]];
+/** How far the panel behind the text is in, on each side: it leads its text in and follows it out. */
+export function panelAt(g: number): { left: number; right: number } {
+  const out = { left: 0, right: 0 };
+  for (const [side, a, b] of PANELS) out[side] = Math.max(out[side], (a === 0 ? 1 : ramp(TEXT[a][0] - 0.7, TEXT[a][0] - 0.25, g)) * (1 - ramp(TEXT[b][1] + 0.2, TEXT[b][1] + 0.62, g)));
+  return out;
+}
 
 // ---- Next 24 hours -------------------------------------------------------------------------
 

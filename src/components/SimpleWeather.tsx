@@ -19,6 +19,7 @@ import { AheadChapter, BehindChapter, Chapter, ChapterBar, CloseChapter, Reading
 import SkyFacts from "./world/SkyFacts";
 import { skyDataFrom } from "./world/fromReport";
 import { trackJourney, travel, useJourney } from "./world/journeyStore";
+import { clock, visibilityLine, windLine } from "./world/words";
 import { useWorldData, type JourneyData } from "./world/worldData";
 
 const SimpleWeatherComparison = lazy(() => import("./SimpleWeatherComparison"));
@@ -94,6 +95,22 @@ function HeroWeather({ weather, loading, todayIndex, now }: { weather: NepalWeat
     .filter((value): value is number => value !== null)
     .reduce<number | null>((max, value) => max === null ? value : Math.max(max, value), null);
   const summary = weatherSummary({ code: current.weather_code, temperature: heroReading.tempWhole, rainChance: nearTermRainChance, windSpeed });
+  const { observation, station } = weather.station_report;
+  const sky = observation ? skyDataFrom(observation, station) : null;
+  const measured = heroReading.sourceKind === "airport" && observation;
+  // What the temperature belongs to, once the view has come down to where it was measured.
+  const place = (
+    <div className="ch-place">
+      <p className="ch-place-name">Tribhuvan International <span>VNKT</span></p>
+      <p>{measured ? `Measured here at ${clock(parseNptIso(observation.report_time))}` : "No recent reading from here, so this is Open-Meteo's estimate"}</p>
+      <dl>
+        {sky && <div><dt>Wind</dt><dd>{windLine(sky)}</dd></div>}
+        {sky && <div><dt>Visibility</dt><dd>{visibilityLine(sky)}</dd></div>}
+        <div><dt>Above sea level</dt><dd>{Math.round(station.elev_m).toLocaleString("en-GB")} m</dd></div>
+      </dl>
+      <p className="ch-note">Runways, aprons and building outlines are mapped, © OpenStreetMap contributors. Building heights, colours and parked aircraft are illustrative.</p>
+    </div>
+  );
   const modelTime = typeof current.time === "string" && validTime(current.time) ? current.time : null;
 
   const extraFacts: Array<{ label: string; value: string; icon: "cloud" | "gauge" | "eye" }> = [
@@ -105,7 +122,7 @@ function HeroWeather({ weather, loading, todayIndex, now }: { weather: NepalWeat
 
   return (
     <section className="sw-hero" aria-label="Current weather" data-enter={enter ? "" : undefined}>
-      <div className="sw-hero-top" data-world-avoid="">
+      <div className="sw-hero-top" data-world-avoid="" data-early="">
         <div className="sw-location-pill">
           <Icon name="map-pin" size={14} />
           <span>Kathmandu, Nepal</span>
@@ -125,7 +142,7 @@ function HeroWeather({ weather, loading, todayIndex, now }: { weather: NepalWeat
         <div className="sw-hero-primary" data-world-avoid="">
           <div className="sw-temp-row">
             <strong className="sw-temp">{heroReading.tempWhole === null ? "—" : heroReading.tempWhole}<span>°C</span></strong>
-            <div className="sw-condition-badge">
+            <div className="sw-condition-badge" data-early="">
               <span className="wx-icon-badge" data-wx-tone={condition.tone}>
                 <WeatherIcon className="sw-hero-icon" condition={condition.icon} size={32} label={condition.label} night={isNight(new Date(now), weather.location.latitude, weather.location.longitude)} />
               </span>
@@ -139,10 +156,11 @@ function HeroWeather({ weather, loading, todayIndex, now }: { weather: NepalWeat
                 <p className="sw-summary">{summary}</p>
               </div>
             </div>
+            {place}
           </div>
         </div>
 
-        <dl className="sw-visual-metrics" data-world-avoid="">
+        <dl className="sw-visual-metrics" data-world-avoid="" data-early="">
           <div className="sw-vm-item">
             <dt><Icon name="thermometer" size={13} />Feels · High / Low</dt>
             <dd>
@@ -177,7 +195,7 @@ function HeroWeather({ weather, loading, todayIndex, now }: { weather: NepalWeat
       </div>
 
       {!!extraFacts.length && (
-        <details className="sw-more-details" data-world-avoid="">
+        <details className="sw-more-details" data-world-avoid="" data-early="">
           <summary>More conditions</summary>
           <dl className="sw-details-strip">
             {extraFacts.map((item) => (
@@ -251,14 +269,15 @@ export default function SimpleWeather({ active = false, onStatusChange }: { acti
       modelled: c.series.flatMap((q) => (q.forecast_c === null ? [] : [{ ms: q.timeMs, v: q.forecast_c }])),
       pairs: c.consistency.pairs.map((q) => ({ ms: q.ms, obs: q.obs_c, fc: q.forecast_c })),
       hours: upcomingHours(weather).slice(0, 24).map(({ time, index }) => ({
-        ms: parseNptIso(time),
+        ms: parseNptIso(time), condition: weatherCondition(hourly.weather_code?.[index]).label,
         temperature_2m: n(hourly.temperature_2m?.[index]), precipitation_probability: n(hourly.precipitation_probability?.[index]),
         precipitation: n(hourly.precipitation?.[index]), wind_speed_10m: n(hourly.wind_speed_10m?.[index]),
       })),
       days: dailyEntries.map(({ date, index }, i) => ({
-        label: dayLabel(date, i), low: n(weather.forecast.daily.temperature_2m_min?.[index]), high: n(weather.forecast.daily.temperature_2m_max?.[index]),
+        label: dayLabel(date, i), startMs: parseNptIso(`${date}T00:00`), condition: weatherCondition(weather.forecast.daily.weather_code?.[index]).label, low: n(weather.forecast.daily.temperature_2m_min?.[index]), high: n(weather.forecast.daily.temperature_2m_max?.[index]),
         rain: n(weather.forecast.daily.precipitation_probability_max?.[index]),
       })),
+      week: (hourly.time ?? []).flatMap((time, i) => { const ms = parseNptIso(String(time)), v = n(hourly.temperature_2m?.[i]); return v === null || !Number.isFinite(ms) ? [] : [{ ms, v }]; }),
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- sceneKey stands in for the clock
   }, [weather, reportObs, station, dailyEntries, state.weatherError, sceneKey]);
@@ -312,7 +331,7 @@ export default function SimpleWeather({ active = false, onStatusChange }: { acti
       {ready && <ChapterBar />}
       <Chapter id="now" label="Now">
       {state.weatherError && !weather && (
-        <div className="simple-state-gap">
+        <div className="simple-state-gap" data-early="">
           <Notice tone="warn" title="Weather data unavailable">
             {state.weatherError}{" "}
             <button type="button" className="inline-action" onClick={() => void state.reloadWeather()} disabled={state.loading}>
@@ -322,12 +341,12 @@ export default function SimpleWeather({ active = false, onStatusChange }: { acti
         </div>
       )}
       {state.weatherError && weather && (
-        <div className="simple-state-gap">
+        <div className="simple-state-gap" data-early="">
           <Notice tone="warn" title="Refresh unavailable">Showing the last loaded forecast. {state.weatherError}</Notice>
         </div>
       )}
       {weather && forecastAgeMinutes !== null && forecastAgeMinutes > 360 && (
-        <div className="simple-state-gap">
+        <div className="simple-state-gap" data-early="">
           <Notice tone="warn" title="Forecast may be out of date">
             Last retrieved {Math.floor(forecastAgeMinutes / 60)} hours ago.
           </Notice>
@@ -335,7 +354,7 @@ export default function SimpleWeather({ active = false, onStatusChange }: { acti
       )}
 
       {(weather && current) ? <HeroWeather weather={weather} loading={state.loading} todayIndex={todayDailyIndex} now={now} /> : state.loading ? <HeroWeather weather={null} loading todayIndex={0} now={now} /> : null}
-      {weather && <p className="ch-cue" aria-hidden="true"><Icon name="chevron-down" size={14} />Scroll into the valley</p>}
+      {weather && <p className="ch-cue" aria-hidden="true" data-early=""><Icon name="chevron-down" size={14} />Scroll down to the airport</p>}
       </Chapter>
 
       {weather && scene && comparison && (

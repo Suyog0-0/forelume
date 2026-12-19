@@ -104,23 +104,28 @@ export const SKY = /* glsl */ `
 export function createLight(dark: boolean) {
   return {
     uSunAt: { value: new Vector3(0, 1, 0) }, uKey: { value: new Vector3(0, 1, 0) }, uKeyColor: { value: new Vector3(1, 1, 1) }, uAmbient: { value: new Vector3(1, 1, 1) },
-    uExposure: { value: dark ? 0.3 : 0.52 }, uGrade: { value: dark ? new Vector3(0.82, 0.94, 1.14) : new Vector3(1.03, 1, 0.96) }, uNight: { value: 0 },
+    uExposure: { value: 1 }, uGrade: { value: new Vector3() }, uNight: { value: 0 },
+    // The dark theme holds the day back and cools it. Moonlight is already both, so at night the two themes meet.
+    day: { value: dark ? 0.3 : 0.52 }, dayGrade: { value: dark ? new Vector3(0.82, 0.94, 1.14) : new Vector3(1.03, 1, 0.96) },
   };
 }
 export type Light = ReturnType<typeof createLight>;
 const MOON = new Vector3(-0.55, 0.62, 0.5).normalize();
+const NIGHT_EXPOSURE = 0.6, NIGHT_GRADE = new Vector3(0.96, 0.98, 1.05);
 const step01 = (a: number, b: number, v: number) => smooth(Math.min(1, Math.max(0, (v - a) / (b - a))));
 /** Sets the light for a sun standing at `sun` (unit vector; below the horizon is night). */
 export function setLight(light: Light, sun: Vector3) {
   const day = step01(-0.1, 0.12, sun.y), high = step01(0, 0.42, sun.y);
   light.uSunAt.value.copy(sun);
   light.uNight.value = 1 - day;
+  light.uExposure.value = light.day.value + (NIGHT_EXPOSURE - light.day.value) * (1 - day);
+  light.uGrade.value.lerpVectors(light.dayGrade.value, NIGHT_GRADE, 1 - day);
   // A very low sun would leave the land black, so the key light keeps a little height.
   const key = light.uKey.value.set(sun.x, Math.max(sun.y, 0.13), sun.z).normalize().multiplyScalar(day).addScaledVector(MOON, 1 - day);
   if (key.lengthSq() < 1e-4) key.copy(MOON);
   key.normalize();
-  light.uKeyColor.value.set(0.16, 0.22, 0.4).multiplyScalar(1 - day).addScaledVector(new Vector3(3.5, 1.75 + 1.55 * high, 0.8 + 2.05 * high), day);
-  light.uAmbient.value.set(0.05, 0.075, 0.15).multiplyScalar(1 - day).addScaledVector(new Vector3(0.36 + 0.06 * (1 - high), 0.46, 0.62), day * (0.6 + 0.4 * high));
+  light.uKeyColor.value.set(0.30, 0.36, 0.50).multiplyScalar(1 - day).addScaledVector(new Vector3(3.5, 1.75 + 1.55 * high, 0.8 + 2.05 * high), day);
+  light.uAmbient.value.set(0.115, 0.145, 0.215).multiplyScalar(1 - day).addScaledVector(new Vector3(0.36 + 0.06 * (1 - high), 0.46, 0.62), day * (0.6 + 0.4 * high));
 }
 
 const SCREEN = "varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 1.0, 1.0); }";
@@ -152,7 +157,7 @@ const CLOUD_FRAG = /* glsl */ `
   uniform sampler2D uDepth, uNoise; uniform sampler3D uVolume;
   uniform vec3 uEye, uKey, uKeyColor, uAmbient; uniform vec2 uDrift;
   uniform vec4 uDecks[3]; // base, thickness, threshold, opacity
-  uniform int uCount; uniform float uTime, uSpeed, uReach, uFade, uNight;
+  uniform int uCount; uniform float uTime, uSpeed, uReach, uFade, uNight, uParted;
   const float PERIOD = 46.0;
   // The level is named in every read here: neighbouring rays step differently, so the GPU's own choice breaks up along ridges.
   float density(vec3 p, vec4 deck, bool fine) {
@@ -165,7 +170,8 @@ const CLOUD_FRAG = /* glsl */ `
     // Each cloud is a cluster of heads that reach different heights.
     float heads = textureLod(uVolume, vec3(q.x, 3.0, q.y) / 6.5, 0.0).r;
     float top = (0.18 + 0.82 * body) * mix(0.35, 1.15, smoothstep(0.25, 0.75, heads));
-    float d = (0.35 + 0.65 * body) * smoothstep(0.0, 0.12, body) * smoothstep(0.0, 0.09, h) * smoothstep(top, top * 0.35, h) * (1.0 - smoothstep(uReach * 0.7, uReach, length(p.xz)));
+    float d = (0.35 + 0.65 * body) * smoothstep(0.0, 0.12, body) * smoothstep(0.0, 0.09, h) * smoothstep(top, top * 0.35, h) * (1.0 - smoothstep(uReach * 0.7, uReach, length(p.xz))) * (1.0 - uParted * (1.0 - smoothstep(3.5, 8.0, length(p.xz))));
+    if (d <= 0.0) return 0.0;
     float bumps = textureLod(uVolume, vec3(q.x, p.y - uTime * 0.02, q.y) / 3.4, 0.0).r;
     d = clamp((d - (1.0 - bumps) * 0.9 * (0.45 + 0.75 * h)) / 0.34, 0.0, 1.0);
     if (fine && d > 0.0) d = clamp(d - (1.0 - textureLod(uVolume, vec3(q.x, p.y - uTime * 0.05, q.y) / 0.95, 0.0).r) * 0.62 * (1.0 - d * 0.7), 0.0, 1.0);
@@ -263,13 +269,14 @@ export function createAir(o: { light: Light; decks: Deck[]; drift: Vector2; spee
   const skyMat = new ShaderMaterial({ vertexShader: SCREEN, fragmentShader: SKY_FRAG, depthWrite: false, uniforms: { ...inverse, ...o.light, uTime: { value: 0 } } });
   const sky = new Mesh(quad, skyMat);
   sky.frustumCulled = false;
-  sky.renderOrder = -10;
+  // Last of the solid things, at the far plane: only what nothing else covers is worked out.
+  sky.renderOrder = 1;
 
   const cloudMat = new ShaderMaterial({
-    vertexShader: SCREEN, fragmentShader: CLOUD_FRAG, depthTest: false, depthWrite: false, blending: NoBlending, defines: { STEPS: o.small ? 26 : 48 },
+    vertexShader: SCREEN, fragmentShader: CLOUD_FRAG, depthTest: false, depthWrite: false, blending: NoBlending, defines: { STEPS: o.small ? 26 : 36 },
     uniforms: {
       ...inverse, ...o.light, uDepth: { value: null }, uNoise: { value: maps.flat }, uVolume: { value: maps.volume }, uEye: { value: new Vector3() },
-      uDrift: { value: o.drift }, uSpeed: { value: o.speed }, uTime: { value: 0 }, uReach: { value: o.reach }, uFade: { value: 1 }, uCount: { value: o.decks.length },
+      uDrift: { value: o.drift }, uSpeed: { value: o.speed }, uTime: { value: 0 }, uReach: { value: o.reach }, uFade: { value: 1 }, uParted: { value: 0 }, uCount: { value: o.decks.length },
       uDecks: { value: Array.from({ length: 3 }, () => new Vector4(0, 1, 1, 0)) },
     },
   });
@@ -281,8 +288,9 @@ export function createAir(o: { light: Light; decks: Deck[]; drift: Vector2; spee
   const size = new Vector2();
   return {
     sky,
-    /** `fade` 0–1 thins the cloud away from its edges inward, the way real cloud goes. */
-    set(t: number, fade: number) {
+    /** `fade` 0–1 thins the cloud away from its edges inward, the way real cloud goes. `parted` opens it over the airport, so the eye can come down through it. */
+    set(t: number, fade: number, parted = 0) {
+      cloudMat.uniforms.uParted.value = parted;
       skyMat.uniforms.uTime.value = cloudMat.uniforms.uTime.value = t;
       cloudMat.uniforms.uFade.value = Math.min(1, fade * 1.6);
       o.decks.forEach((d, i) => (cloudMat.uniforms.uDecks.value as Vector4[])[i].set(d.base, d.thick, d.threshold + (1 - fade) * 0.22, 1));
@@ -291,7 +299,7 @@ export function createAir(o: { light: Light; decks: Deck[]; drift: Vector2; spee
       renderer.getDrawingBufferSize(size);
       if (main.width !== size.x || main.height !== size.y) {
         main.setSize(size.x, size.y);
-        const k = o.small ? 0.4 : 0.5;
+        const k = 0.4;
         cloud.setSize(Math.max(2, Math.round(size.x * k)), Math.max(2, Math.round(size.y * k)));
       }
       inverse.uInvView.value = camera.matrixWorld;
