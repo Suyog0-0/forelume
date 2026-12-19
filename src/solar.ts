@@ -2,7 +2,7 @@
 // enough to pick a day or night weather icon without another API field.
 const RAD = Math.PI / 180;
 
-export function solarElevationDeg(date: Date, lat: number, lon: number): number {
+export function solarPosition(date: Date, lat: number, lon: number): { elevationDeg: number; azimuthDeg: number } {
   const n = date.getTime() / 86_400_000 + 2440587.5 - 2451545.0;
   const meanLon = (280.46 + 0.9856474 * n) % 360;
   const anomaly = ((357.528 + 0.9856003 * n) % 360) * RAD;
@@ -14,7 +14,13 @@ export function solarElevationDeg(date: Date, lat: number, lon: number): number 
   const hourAngle = (siderealHours * 15 + lon) * RAD - rightAscension;
   const sinElevation =
     Math.sin(lat * RAD) * Math.sin(declination) + Math.cos(lat * RAD) * Math.cos(declination) * Math.cos(hourAngle);
-  return Math.asin(sinElevation) / RAD;
+  // Azimuth clockwise from true north.
+  const azimuth = Math.atan2(-Math.sin(hourAngle), Math.tan(declination) * Math.cos(lat * RAD) - Math.sin(lat * RAD) * Math.cos(hourAngle));
+  return { elevationDeg: Math.asin(sinElevation) / RAD, azimuthDeg: ((azimuth / RAD) % 360 + 360) % 360 };
+}
+
+export function solarElevationDeg(date: Date, lat: number, lon: number): number {
+  return solarPosition(date, lat, lon).elevationDeg;
 }
 
 /** True between sunset and sunrise (sun centre below the standard -0.833° refraction horizon). */

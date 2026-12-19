@@ -15,10 +15,13 @@ import Panel from "./ui/Panel";
 import StatusBadge from "./ui/StatusBadge";
 
 const SimpleWeatherComparison = lazy(() => import("./SimpleWeatherComparison"));
+const SkyView = lazy(() => import("./sky/SkyView"));
 
 export type WeatherApiStatus = "checking" | "connected" | "degraded" | "unavailable";
 
 const STALE_AFTER_MINUTES = 90;
+// The hero's entrance plays once per visit, and only on a direct load (a page switch is already a transition).
+let heroEntrancePlayed = false;
 const n = (value: unknown): number | null => typeof value === "number" && Number.isFinite(value) ? value : null;
 const series = (weather: NepalWeatherResponse | null, name: string): Array<number | string | null> => weather?.forecast.hourly[name] ?? [];
 const upcomingHours = (weather: NepalWeatherResponse | null) => {
@@ -57,6 +60,8 @@ function stationFreshness(ageMinutes: number | null, hasTimestamp: boolean) {
 }
 
 function HeroWeather({ weather, loading, todayIndex, now }: { weather: NepalWeatherResponse | null; loading: boolean; todayIndex: number; now: number }) {
+  const [enter] = useState(() => !heroEntrancePlayed && document.documentElement.dataset.vt !== "page");
+  useEffect(() => { heroEntrancePlayed = true; }, []);
   if (loading && !weather) {
     return (
       <section className="sw-hero sw-hero-loading" aria-label="Current weather">
@@ -93,7 +98,7 @@ function HeroWeather({ weather, loading, todayIndex, now }: { weather: NepalWeat
   ];
 
   return (
-    <section className="sw-hero" aria-label="Current weather">
+    <section className="sw-hero" aria-label="Current weather" data-enter={enter ? "" : undefined}>
       <div className="sw-hero-top">
         <div className="sw-location-pill">
           <Icon name="map-pin" size={14} />
@@ -249,6 +254,12 @@ export default function SimpleWeather({ active = false, onStatusChange }: { acti
       )}
 
       {(weather && current) ? <HeroWeather weather={weather} loading={state.loading} todayIndex={todayDailyIndex} now={now} /> : state.loading ? <HeroWeather weather={null} loading todayIndex={0} now={now} /> : null}
+
+      {weather && reportObs && (
+        <Suspense fallback={null}>
+          <SkyView observation={reportObs} station={weather.station_report.station} ageMinutes={reportAgeMinutes} />
+        </Suspense>
+      )}
 
       {!weather && state.loading && (
         <Panel className="sw-comparison-panel" title="Hourly forecast & source comparison" description="Loading airport observations and upcoming forecast hours.">

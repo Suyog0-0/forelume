@@ -12,4 +12,5 @@ Do not record secrets, connection strings, account identifiers, private raw data
 - [memory-2026-12-04-10-46-24.md](memory-2026-12-04-10-46-24.md) — Local dashboard API connection fix (maintenance)
 - [memory-2026-12-04-11-56-32.md](memory-2026-12-04-11-56-32.md) — Kathmandu report source comparison (feature)
 - [memory-2026-12-06-04-33-58.md](memory-2026-12-06-04-33-58.md) — DHM report availability and comparison table repair (bugfix)
+- [memory-2026-12-18-18-18-46.md](memory-2026-12-18-18-18-46.md) — Chart grammar, chart motion system, Scoreboard dot plot, Operations layers (frontend)
 <!-- MEMORY_INDEX:END -->

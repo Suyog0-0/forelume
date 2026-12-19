@@ -1,4 +1,6 @@
-import type { LatestResponse, NepalWeatherResponse, OpsResponse, StationReportResponse } from "../contracts";
+import { useEffect, useState } from "react";
+import { getHealth, isAbortError } from "../api";
+import type { HealthResponse, LatestResponse, NepalWeatherResponse, OpsResponse, StationReportResponse } from "../contracts";
 import { classifyReportFreshness, formatRelativeMinutes } from "../simpleComparison";
 import { pickNewestObservation } from "../weatherTruth";
 import { ageText, formatNpt } from "../time";
@@ -29,10 +31,20 @@ export default function OpsPanel({
   stationReport?: StationReportResponse | null;
   weather?: NepalWeatherResponse | null;
 }) {
+  const [health, setHealth] = useState<HealthResponse | null>(null);
+  const [healthError, setHealthError] = useState("");
+  useEffect(() => {
+    const controller = new AbortController();
+    getHealth(controller.signal)
+      .then((result) => { setHealth(result); setHealthError(""); })
+      .catch((reason) => { if (!isAbortError(reason)) setHealthError(reason instanceof Error ? reason.message : "Health check failed"); });
+    return () => controller.abort();
+  }, []);
+
   const header = {
     id: "operations",
-    title: "Source & system status",
-    description: "Real-time feed availability, forecast updates, and historical archive sync.",
+    title: "System layers",
+    description: "Each layer can fail on its own: the app, its database, the outside weather sources, the collection jobs, and how recent the data is.",
   };
   if (!ops && !latest && !stationReport) {
     return <Panel {...header}><Skeleton height={150} label="Loading data reliability" /></Panel>;
@@ -114,69 +126,78 @@ export default function OpsPanel({
     : anyRunFailed
       ? { badge: "Failed", tone: "danger", value: "Collection error", detail: "Expand technical logs below for details" }
       : anyIssue || archiveStatus.tone !== "ok"
-        ? { badge: "Delayed", tone: "warn", value: anyIssue ? `${rejectCount} rejected rows` : "Archive behind live", detail: `${number(ops.counts.scored_pairs)} verified pairs stored` }
+        ? { badge: "Delayed", tone: "warn", value: anyIssue ? `${rejectCount} rejected rows` : "Stored reports lag the live feed", detail: `Newest stored report ${ageText(ops.obs_age_minutes)} · ${number(ops.counts.scored_pairs)} verified pairs stored` }
         : { badge: "Healthy", tone: "ok", value: "Operating normally", detail: `${number(ops.counts.scored_pairs)} verified pairs · 0 rejects` };
 
-  const overallTone: Tone =
-    airportStatus.tone === "danger" || pipelineStatus.tone === "danger"
-      ? "danger"
-      : airportStatus.tone === "warn" || forecastStatus.tone === "warn" || archiveStatus.tone === "warn" || pipelineStatus.tone === "warn"
-        ? "warn"
-        : "ok";
-  const overallLabel =
-    overallTone === "ok"
-      ? "All data sources healthy"
-      : pipelineStatus.tone === "danger"
-        ? "Collection issue detected"
-        : airportStatus.tone !== "ok"
-          ? `Airport observations: ${airportStatus.badge.toLowerCase()}`
-          : archiveStatus.tone !== "ok"
-            ? `Historical archive: ${archiveStatus.badge.toLowerCase()}`
-            : "Attention needed";
+  const sources = health?.external_sources ? Object.entries(health.external_sources) : [];
+  const sourcesDown = sources.filter(([, probe]) => probe.status !== "available");
+  const sourceLabel = (key: string) => (key === "aviation_weather_center" ? "NOAA Aviation Weather Center" : key === "open_meteo" ? "Open-Meteo" : readableName(key));
+  type Layer = { name: string; scope: string; badge: string; tone: Tone; value: string; detail: string };
+  const layers: Layer[] = [
+    {
+      name: "App and API",
+      scope: "Forelume's web app and its read-only data API",
+      ...(health
+        ? { badge: "Reachable", tone: "ok" as Tone, value: `API answered in ${health.api.latency_ms} ms`, detail: "Health check request succeeded" }
+        : ops || latest || stationReport
+          ? { badge: healthError ? "Partly reachable" : "Checking", tone: (healthError ? "warn" : "neutral") as Tone, value: "Data requests are answering", detail: healthError ? `Health check: ${healthError}` : "Waiting for the health check" }
+          : { badge: "Unreachable", tone: "danger" as Tone, value: "No API response", detail: healthError || "Requests are failing" }),
+    },
+    {
+      name: "Database",
+      scope: "Neon PostgreSQL archive the API reads from",
+      ...(health
+        ? health.database.status === "connected"
+          ? { badge: "Connected", tone: "ok" as Tone, value: health.database.latency_ms !== undefined ? `Query in ${health.database.latency_ms} ms` : "Query succeeded", detail: "Read-only health query" }
+          : { badge: "Unavailable", tone: "danger" as Tone, value: "Database not answering", detail: health.database.code ? `Error code ${health.database.code}` : "Health query failed" }
+        : ops
+          ? { badge: "Answering", tone: "ok" as Tone, value: "Archive counts loaded", detail: healthError ? "Health check unavailable; archive query succeeded" : "Waiting for the health check" }
+          : { badge: "Checking", tone: "neutral" as Tone, value: "Not yet confirmed", detail: healthError || "Waiting for the health check" }),
+    },
+    {
+      name: "Weather sources",
+      scope: "Outside services Forelume collects from, probed from the server",
+      ...(sources.length
+        ? sourcesDown.length
+          ? { badge: `${sourcesDown.length} of ${sources.length} down`, tone: "warn" as Tone, value: sourcesDown.map(([key, probe]) => `${sourceLabel(key)}${probe.http_status ? ` (HTTP ${probe.http_status})` : probe.error ? ` (${probe.error})` : ""}`).join(", "), detail: "Collection from this source will lag until it recovers" }
+          : { badge: "Available", tone: "ok" as Tone, value: sources.map(([key, probe]) => `${sourceLabel(key)} ${probe.latency_ms} ms`).join(" · "), detail: "Probe results are cached for up to 30 s" }
+        : { badge: health || healthError ? "Unknown" : "Checking", tone: "neutral" as Tone, value: "No probe result", detail: healthError ? "Health check unavailable" : "Waiting for the health check" }),
+    },
+    { name: "Ingestion", scope: "Scheduled jobs that store reports and forecasts", badge: pipelineStatus.badge, tone: pipelineStatus.tone, value: pipelineStatus.value, detail: pipelineStatus.detail },
+    {
+      name: "Data freshness",
+      scope: "How old the newest airport report and model snapshot are",
+      badge: airportStatus.badge === "Available" ? "Current" : airportStatus.badge,
+      tone: airportStatus.tone === "ok" && forecastStatus.tone === "ok" ? "ok" : airportStatus.tone === "danger" ? "danger" : "warn",
+      value: canonicalObs && liveObsAge !== null ? `Airport report ${formatRelativeMinutes(liveObsAge, "just now").toLowerCase()}` : "No airport report yet",
+      detail: `${archiveStatus.detail} · model ${forecastStatus.detail.toLowerCase()}`,
+    },
+  ];
+  const attention = layers.filter((layer) => layer.tone === "danger" || layer.tone === "warn");
+  const layerTone: Tone = attention.some((layer) => layer.tone === "danger") ? "danger" : attention.length ? "warn" : layers.some((layer) => layer.tone === "neutral") ? "neutral" : "ok";
+  const layerLabel = attention.length ? `Attention: ${attention.map((layer) => layer.name).join(", ")}` : layerTone === "neutral" ? "Checking layers" : "All five layers normal";
 
   return (
     <Panel
       {...header}
-      actions={<StatusBadge tone={overallTone}>{overallLabel}</StatusBadge>}
+      actions={<StatusBadge tone={layerTone}>{layerLabel}</StatusBadge>}
       flush
     >
-      <div className="reliability-summary-strip" aria-label="System reliability overview">
-        <div className="reliability-item">
-          <div className="reliability-item-top">
-            <span>Airport observations</span>
-            <StatusBadge tone={airportStatus.tone}>{airportStatus.badge}</StatusBadge>
-          </div>
-          <strong>{airportStatus.value}</strong>
-          <small>{airportStatus.detail}</small>
-        </div>
-
-        <div className="reliability-item">
-          <div className="reliability-item-top">
-            <span>Forecast data</span>
-            <StatusBadge tone={forecastStatus.tone}>{forecastStatus.badge}</StatusBadge>
-          </div>
-          <strong>{forecastStatus.value}</strong>
-          <small>{forecastStatus.detail}</small>
-        </div>
-
-        <div className="reliability-item">
-          <div className="reliability-item-top">
-            <span>Historical archive</span>
-            <StatusBadge tone={archiveStatus.tone}>{archiveStatus.badge}</StatusBadge>
-          </div>
-          <strong>{archiveStatus.value}</strong>
-          <small>{archiveStatus.detail}</small>
-        </div>
-
-        <div className="reliability-item">
-          <div className="reliability-item-top">
-            <span>Data pipeline</span>
-            <StatusBadge tone={pipelineStatus.tone}>{pipelineStatus.badge}</StatusBadge>
-          </div>
-          <strong>{pipelineStatus.value}</strong>
-          <small>{pipelineStatus.detail}</small>
-        </div>
-      </div>
+      <ol className="ops-layers" aria-label="System layers, from the app down to the data">
+        {layers.map((layer) => (
+          <li className={`ops-layer is-${layer.tone}`} key={layer.name}>
+            <div className="ops-layer-name">
+              <strong>{layer.name}</strong>
+              <small>{layer.scope}</small>
+            </div>
+            <StatusBadge tone={layer.tone}>{layer.badge}</StatusBadge>
+            <div className="ops-layer-evidence">
+              <span>{layer.value}</span>
+              <small>{layer.detail}</small>
+            </div>
+          </li>
+        ))}
+      </ol>
 
       {ops && (
         <div className="panel-pad ops-diagnostics">

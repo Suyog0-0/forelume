@@ -2,13 +2,15 @@ import type { AppIconName } from "./components/icons/AppIcon";
 
 export type PageId = "simple" | "detailed" | "live" | "history" | "scoreboard" | "operations";
 
-export const PAGES: Array<{ id: PageId; label: string; short: string; icon: AppIconName }> = [
-  { id: "simple", label: "Simple Weather", short: "Simple", icon: "sun" },
-  { id: "detailed", label: "Detailed Weather", short: "Detail", icon: "wind" },
-  { id: "live", label: "Live Comparison", short: "Compare", icon: "layers" },
-  { id: "history", label: "Historical Analytics", short: "History", icon: "calendar" },
-  { id: "scoreboard", label: "Scoreboard", short: "Scores", icon: "bar-chart" },
-  { id: "operations", label: "Operations", short: "Ops", icon: "database" },
+export type PageGroup = "Weather" | "Verification" | "System";
+
+export const PAGES: Array<{ id: PageId; label: string; short: string; icon: AppIconName; group: PageGroup }> = [
+  { id: "simple", label: "Simple Weather", short: "Simple", icon: "sun", group: "Weather" },
+  { id: "detailed", label: "Detailed Weather", short: "Detail", icon: "wind", group: "Weather" },
+  { id: "live", label: "Live Comparison", short: "Compare", icon: "layers", group: "Weather" },
+  { id: "history", label: "Historical Analytics", short: "History", icon: "calendar", group: "Verification" },
+  { id: "scoreboard", label: "Scoreboard", short: "Scores", icon: "bar-chart", group: "Verification" },
+  { id: "operations", label: "Operations", short: "Ops", icon: "database", group: "System" },
 ];
 
 // Old single-page section anchors keep working as deep links.

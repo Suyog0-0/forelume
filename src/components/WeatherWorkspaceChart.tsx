@@ -2,7 +2,12 @@ import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YA
 import type { AnalysisStation, Variable } from "../contracts";
 import { modelName, seriesName, stationName } from "../displayNames";
 import { formatNpt } from "../time";
+import { useMemo } from "react";
 import { withGapBreaks } from "../chartGaps";
+import { formatTimeTick, nptHourTicks, tickStepHours } from "../chartTime";
+import { niceTicks } from "../chartScale";
+import ChartFrame from "./ui/ChartFrame";
+import { AXIS_LINE, AXIS_TICK, GRID, TOOLTIP } from "./charts/chartStyle";
 
 type Mode = "history" | "forecast" | "locations";
 
@@ -79,22 +84,34 @@ export default function WeatherWorkspaceChart({
   seriesNames,
   stations,
 }: WeatherWorkspaceChartProps) {
+  const rows = useMemo(() => withGapBreaks(chart, MAX_GAP_MS), [chart]);
+  const axis = useMemo(() => {
+    const times = chart.map(timeMs).filter(Number.isFinite);
+    const start = times.length ? Math.min(...times) : 0;
+    const end = times.length ? Math.max(...times) : 0;
+    const keys = mode === "forecast" ? selected.flatMap((icao) => [observedKey(icao), forecastKey(icao, effectiveModel)]) : seriesNames;
+    const values = chart.flatMap((row) => keys.map((key) => row[key])).filter((v): v is number => typeof v === "number" && Number.isFinite(v));
+    const step = tickStepHours(end - start);
+    return { start, end, step, ticks: nptHourTicks(start, end, step), yTicks: values.length ? niceTicks(Math.min(...values), Math.max(...values)) : [] };
+  }, [chart, mode, selected, effectiveModel, seriesNames]);
+  // Same identity → no motion; a new measurement, window or series set crossfades (never morphs).
+  const motionKey = `${mode}|${label}|${effectiveModel}|${selected.join()}|${seriesNames.join()}|${axis.start}|${axis.end}`;
   return (
     <>
       <p className="chart-caption">
         {label} <span>in {unit} · {mode === "forecast" ? `Open-Meteo ${modelName(effectiveModel)} forecast and time-matched station observations · Nepal time` : "Observed conditions · Nepal time"}</span>
       </p>
-      <div className="chart-wrap" role="img" aria-label={`${label} line chart for the selected period, Nepal time; gaps mark missing readings`}>
+      <ChartFrame motionKey={motionKey} label={`${label} line chart for the selected period, Nepal time; gaps mark missing readings`}>
         <ResponsiveContainer width="100%" height="100%">
-          <LineChart data={withGapBreaks(chart, MAX_GAP_MS)} margin={{ left: 0, right: 8, top: 8, bottom: 0 }} accessibilityLayer={false}>
-            <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" vertical={false} />
-            <XAxis dataKey={timeMs} type="number" scale="time" domain={["dataMin", "dataMax"]} tickFormatter={(ms: number) => formatNpt(new Date(ms).toISOString())} minTickGap={68} tickMargin={8} tickLine={false} axisLine={{ stroke: "var(--chart-grid)" }} tick={{ fill: "var(--chart-axis)", fontSize: 11 }} />
-            <YAxis width={46} tickMargin={4} tickLine={false} axisLine={false} tick={{ fill: "var(--chart-axis)", fontSize: 11 }} unit={unit} domain={[(min: number) => Math.floor(min - 2), (max: number) => Math.ceil(max + 2)]} />
+          <LineChart data={rows} margin={{ left: 0, right: 10, top: 8, bottom: 0 }} accessibilityLayer={false}>
+            <CartesianGrid {...GRID} />
+            <XAxis dataKey={timeMs} type="number" scale="time" domain={[axis.start, axis.end]} ticks={axis.ticks} tickFormatter={(ms: number) => formatTimeTick(ms, axis.step)} minTickGap={28} tickMargin={8} tickLine={false} axisLine={AXIS_LINE} tick={AXIS_TICK} />
+            <YAxis width={46} tickMargin={4} tickLine={false} axisLine={false} tick={AXIS_TICK} unit={unit}
+              ticks={axis.yTicks.length ? axis.yTicks : undefined} domain={axis.yTicks.length ? [axis.yTicks[0], axis.yTicks[axis.yTicks.length - 1]] : ["auto", "auto"]} />
             <Tooltip
-              allowEscapeViewBox={{ x: false, y: false }}
-              wrapperStyle={{ zIndex: 12, maxWidth: "calc(100vw - 40px)", pointerEvents: "none" }}
+              {...TOOLTIP}
               content={mode === "forecast" ? <ForecastTooltip unit={unit} /> : undefined}
-              labelFormatter={(value) => `${formatNpt(String(value))} Nepal time`}
+              labelFormatter={(value) => `${formatNpt(new Date(Number(value)).toISOString())} Nepal time`}
               formatter={(value, name) => [value == null ? "No observation" : `${Number(value).toFixed(1)} ${unit}`, typeof name === "string" ? seriesName(name, stations) : name]}
             />
             {mode === "forecast"
@@ -138,7 +155,7 @@ export default function WeatherWorkspaceChart({
             ))}
           </LineChart>
         </ResponsiveContainer>
-      </div>
+      </ChartFrame>
       <ul className="chart-legend" aria-label="Comparison chart series">
         {mode === "forecast"
           ? selected.map((icao) => (
@@ -165,6 +182,7 @@ export default function WeatherWorkspaceChart({
             Open-Meteo · {modelName(effectiveModel)} · {stationName(icao, stations.find((station) => station.icao === icao)?.name)}
           </li>
         ))}
+        {rows.length > chart.length && <li className="legend-note">Breaks in a line are periods with no stored reports; they are never filled in.</li>}
       </ul>
     </>
   );

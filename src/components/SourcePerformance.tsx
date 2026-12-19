@@ -10,6 +10,8 @@ import Panel from "./ui/Panel";
 import Select from "./ui/Select";
 import Skeleton from "./ui/Skeleton";
 import StatusBadge from "./ui/StatusBadge";
+import ChartFrame from "./ui/ChartFrame";
+import { BAR_CURSOR, GRID, TOOLTIP } from "./charts/chartStyle";
 
 type Period = 1 | 7 | 30;
 type Lead = 6 | 12 | 24 | 48;
@@ -37,7 +39,7 @@ function ModelSource({ model, response }: { model: SourceModelSummary; response:
   const hasMetadata = Boolean(model.run_utc && model.available_utc);
 
   return <section className="source-model" aria-label={`${modelName(model.code, model.label)} model analysis`}>
-    <div className="source-model-heading"><div><span className="source-eyebrow">OPEN-METEO · MODEL OUTPUT</span><h3>{modelName(model.code, model.label)}</h3><p>Model data availability and temperature verification · {response.station.icao}</p></div><StatusBadge tone={hasMetadata ? "accent" : "neutral"}>{hasMetadata ? `Run available ${ago(model.source_age_minutes)} ago` : "Run timing unavailable"}</StatusBadge></div>
+    <div className="source-model-heading"><div><h3>{modelName(model.code, model.label)}</h3><p>Model data availability and temperature verification · {response.station.icao}</p></div><StatusBadge tone={hasMetadata ? "accent" : "neutral"}>{hasMetadata ? `Run available ${ago(model.source_age_minutes)} ago` : "Run timing unavailable"}</StatusBadge></div>
     <div className="freshness-values">
       <FreshnessValue label="Model run initialized" value={npt(model.run_utc)} detail="Forecast issue time" />
       <FreshnessValue label="Model data available" value={npt(model.available_utc)} detail={ago(model.source_age_minutes) === "Unavailable" ? "Source age unavailable" : `${ago(model.source_age_minutes)} old`} />
@@ -55,25 +57,25 @@ function ModelSource({ model, response }: { model: SourceModelSummary; response:
     </div>
     {chartSeries.length ? <>
       <div className="source-chart-title"><h4>Forecast versus station observations</h4><span>{response.lead_hours}-hour issue lead · paired within ±{response.tolerance_minutes} min</span></div>
-      <div className="source-chart-wrap" role="img" aria-label="Line chart of forecast versus station observations"><ResponsiveContainer width="100%" height="100%"><LineChart accessibilityLayer={false} data={chartSeries} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
-        <CartesianGrid stroke="var(--chart-grid)" vertical={false} />
+      <ChartFrame className="source-chart-wrap" motionKey={`${model.code}|${response.lead_hours}|${chartSeries.length}`} label="Line chart of archived forecast versus station observations, Nepal time; observations solid, forecast dashed"><ResponsiveContainer width="100%" height="100%"><LineChart accessibilityLayer={false} data={chartSeries} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
+        <CartesianGrid {...GRID} />
         <XAxis dataKey="valid_utc" tickFormatter={formatNpt} minTickGap={48} tick={{ fill: "var(--chart-axis)", fontSize: 11 }} />
         <YAxis width={45} unit="°C" domain={["auto", "auto"]} tick={{ fill: "var(--chart-axis)", fontSize: 11 }} />
-        <Tooltip labelFormatter={(label) => `Valid ${npt(String(label))}`} formatter={(value, name) => [value == null ? "No matched value" : `${Number(value).toFixed(1)} °C`, name === "forecast_c" ? "Forecast" : "Station observation"]} />
+        <Tooltip {...TOOLTIP} labelFormatter={(label) => `Valid ${npt(String(label))}`} formatter={(value, name) => [value == null ? "No matched value" : `${Number(value).toFixed(1)} °C`, name === "forecast_c" ? "Forecast" : "Station observation"]} />
         <Line type="monotone" dataKey="forecast_c" name="Forecast" stroke="var(--series-1)" strokeDasharray="6 4" strokeWidth={2.2} dot={false} activeDot={{ r: 4 }} connectNulls={false} isAnimationActive={false} />
         <Line type="monotone" dataKey="actual_c" name="Station observation" stroke="var(--series-obs)" strokeWidth={2} dot={false} activeDot={{ r: 4 }} connectNulls={false} isAnimationActive={false} />
-      </LineChart></ResponsiveContainer></div>
+      </LineChart></ResponsiveContainer></ChartFrame>
       <ul className="chart-legend"><li><span className="source-line forecast" aria-hidden="true" />Forecast · {modelName(model.code, model.label)}</li><li><span className="source-line observed" aria-hidden="true" />Observed · {stationName(response.station.icao, response.station.name)}</li></ul>
       <p className="source-chart-note">Forecast values use the archived model run selected for each valid time. An observation is plotted only when its report time is within the stated tolerance. Missing observations are left blank.</p>
       {model.metrics.n === 0 && <div className="notice-gap"><Notice title="No time-aligned station observations">Forecast values are present, but no METAR temperature was recorded within ±{response.tolerance_minutes} minutes of their valid times. Accuracy statistics therefore remain unavailable.</Notice></div>}
     </> : <Notice title="No matched forecast and observation pairs">This period and lead time do not contain forecast values paired with a nearby station report. Older snapshots without a stored model initialization time are not included in verification.</Notice>}
     {updates.length > 0 && <div className="source-update-chart">
       <div className="source-chart-title"><h4>Model data availability intervals</h4><span>{cadence}</span></div>
-      <div className="source-chart-wrap compact" role="img" aria-label="Bar chart of model data availability intervals"><ResponsiveContainer width="100%" height="100%"><BarChart accessibilityLayer={false} data={updates} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
-        <CartesianGrid stroke="var(--chart-grid)" vertical={false} /><XAxis dataKey="time" minTickGap={36} tick={{ fill: "var(--chart-axis)", fontSize: 11 }} /><YAxis width={45} unit=" min" tick={{ fill: "var(--chart-axis)", fontSize: 11 }} /><Tooltip labelFormatter={(_, payload) => payload?.[0]?.payload?.title ?? "Availability interval"} formatter={(value) => [`${Number(value).toFixed(0)} min`, "Observed interval"]} />
+      <ChartFrame className="source-chart-wrap compact" motionKey={`${model.code}|${updates.length}`} label="Bar chart of the minutes between successive Open-Meteo model data availability times"><ResponsiveContainer width="100%" height="100%"><BarChart accessibilityLayer={false} data={updates} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
+        <CartesianGrid {...GRID} /><XAxis dataKey="time" minTickGap={36} tick={{ fill: "var(--chart-axis)", fontSize: 11 }} /><YAxis width={45} unit=" min" tick={{ fill: "var(--chart-axis)", fontSize: 11 }} /><Tooltip {...TOOLTIP} cursor={BAR_CURSOR} labelFormatter={(_, payload) => payload?.[0]?.payload?.title ?? "Availability interval"} formatter={(value) => [`${Number(value).toFixed(0)} min`, "Observed interval"]} />
         {model.expected_interval_seconds && <ReferenceLine y={model.expected_interval_seconds / 60} stroke="var(--series-obs)" strokeDasharray="4 4" label={{ value: "Typical", fill: "var(--chart-axis)", fontSize: 10, position: "insideTopRight" }} />}
         <Bar dataKey="interval_minutes" name="Availability interval" fill="var(--series-2)" radius={[3, 3, 0, 0]} isAnimationActive={false} />
-      </BarChart></ResponsiveContainer></div>
+      </BarChart></ResponsiveContainer></ChartFrame>
       <p className="source-chart-note">Intervals compare Open-Meteo's source availability timestamps across runs. They are not measurements of Forelume polling intervals.</p>
     </div>}
   </section>;

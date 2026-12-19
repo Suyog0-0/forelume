@@ -1,11 +1,17 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Area, Bar, BarChart, CartesianGrid, Cell, ComposedChart, Line, ReferenceArea, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Bar, BarChart, CartesianGrid, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { getCachedResponse, getNepalWeather, getStationReport, isAbortError } from "../api";
 import type { LatestResponse, NepalWeatherResponse, StationReportResponse } from "../contracts";
-import { buildSimpleComparison, formatRelativeMinutes, parseNptIso, type ComparisonPoint } from "../simpleComparison";
+import { buildSimpleComparison, formatRelativeMinutes, parseNptIso } from "../simpleComparison";
 import { formatTempPrecise, pickNewestObservation } from "../weatherTruth";
 import { formatNpt, formatNptDetailed } from "../time";
 import AgreementMetric from "./ui/AgreementMetric";
+import ObsForecastChart from "./charts/ObsForecastChart";
+import LegendSwatch from "./charts/LegendSwatch";
+import ChartFrame from "./ui/ChartFrame";
+import { AXIS_LINE, AXIS_TICK, BAR_CURSOR, GRID, TOOLTIP } from "./charts/chartStyle";
+import { formatTimeTick, nptHourTicks, tickStepHours } from "../chartTime";
+import { niceTicks } from "../chartScale";
 import { MetricIcon } from "./icons/AppIcon";
 import Notice from "./ui/Notice";
 import Panel from "./ui/Panel";
@@ -19,41 +25,6 @@ interface LiveComparisonAnalyticsProps {
 }
 
 type AnalyticsChartView = "trend" | "difference";
-
-function LiveChartTooltip({ active, payload }: { active?: boolean; payload?: Array<{ payload?: ComparisonPoint }> }) {
-  if (!active || !payload?.length) return null;
-  const p = payload[0]?.payload;
-  if (!p) return null;
-  return (
-    <div className="chart-tooltip sw-comp-tooltip">
-      <p className="chart-tooltip-title">
-        {formatNpt(p.iso)} NPT <span>· {p.is_future ? "Forecast hour" : "Observed window"}</span>
-      </p>
-      {p.observed_c !== null && (
-        <div className="chart-tooltip-row">
-          <span className="chart-tooltip-obs-dot" aria-hidden="true" />
-          <span>Kathmandu Airport (VNKT)</span>
-          <strong>{p.observed_c.toFixed(1)} °C</strong>
-        </div>
-      )}
-      {p.forecast_c !== null && (
-        <div className="chart-tooltip-row">
-          <span className="chart-tooltip-fc-dot" aria-hidden="true" />
-          <span>Open-Meteo forecast</span>
-          <strong>{p.forecast_c.toFixed(1)} °C</strong>
-        </div>
-      )}
-      {p.observed_c !== null && p.forecast_c !== null && (
-        <div className="chart-tooltip-diff">
-          <span>Difference</span>
-          <strong className={`${p.forecast_c > p.observed_c ? "is-warm" : p.forecast_c < p.observed_c ? "is-cool" : ""}`}>
-            {(p.forecast_c - p.observed_c) > 0 ? "+" : ""}{(p.forecast_c - p.observed_c).toFixed(1)} °C (forecast − airport)
-          </strong>
-        </div>
-      )}
-    </div>
-  );
-}
 
 export default function LiveComparisonAnalytics({ latestArchive }: LiveComparisonAnalyticsProps) {
   const [weather, setWeather] = useState<NepalWeatherResponse | null>(
@@ -118,7 +89,7 @@ export default function LiveComparisonAnalytics({ latestArchive }: LiveCompariso
       .map((item) => ({ ms: parseNptIso(item.report_time), temp: item.temp_c }))
       .filter((item): item is { ms: number; temp: number } => Number.isFinite(item.ms) && typeof item.temp === "number");
 
-    const rows: Array<{ iso: string; label: string; diff: number; obs: number; fc: number }> = [];
+    const rows: Array<{ timeMs: number; iso: string; label: string; diff: number; obs: number; fc: number }> = [];
     for (let i = 0; i < omTimes.length; i++) {
       const fcMs = typeof omTimes[i] === "string" ? parseNptIso(String(omTimes[i])) : Number.NaN;
       const rawFc = omTemps[i];
@@ -132,6 +103,7 @@ export default function LiveComparisonAnalytics({ latestArchive }: LiveCompariso
       if (best) {
         const iso = new Date(fcMs).toISOString();
         rows.push({
+          timeMs: fcMs,
           iso,
           label: formatNpt(iso),
           diff: Number((fcTemp - best.temp).toFixed(1)),
@@ -145,7 +117,13 @@ export default function LiveComparisonAnalytics({ latestArchive }: LiveCompariso
 
   const archiveObs = latestArchive?.observation;
   const archiveAgeMin = latestArchive?.age_minutes ?? null;
-  const firstIso = combined?.series[0]?.iso;
+  const diffRange = useMemo(() => {
+    const end = now;
+    const start = now - 24 * 3_600_000;
+    const step = tickStepHours(end - start);
+    const extent = Math.max(1, ...diffBars.map((row) => Math.abs(row.diff)));
+    return { start, end, step, ticks: nptHourTicks(start, end, step), yTicks: niceTicks(-extent, extent) };
+  }, [diffBars, now]);
 
   const currentDiff = combined?.currentDiff;
   const diffDirection = !currentDiff
@@ -253,7 +231,7 @@ export default function LiveComparisonAnalytics({ latestArchive }: LiveCompariso
                   aria-pressed={showObserved}
                   onClick={() => setShowObserved((v) => !v)}
                 >
-                  <span className="sw-legend-dot is-obs" aria-hidden="true" />
+                  <LegendSwatch kind="obs" />
                   Kathmandu Airport
                 </button>
                 <button
@@ -262,8 +240,8 @@ export default function LiveComparisonAnalytics({ latestArchive }: LiveCompariso
                   aria-pressed={showForecast}
                   onClick={() => setShowForecast((v) => !v)}
                 >
-                  <span className="sw-legend-dot is-fc" aria-hidden="true" />
-                  Open-Meteo
+                  <LegendSwatch kind="fc" />
+                  Open-Meteo model
                 </button>
               </div>
             )}
@@ -271,58 +249,39 @@ export default function LiveComparisonAnalytics({ latestArchive }: LiveCompariso
 
           {/* Primary Concise Chart */}
           {chartView === "trend" ? (
-            <div className="chart-wrap" role="img" aria-label="Line chart of airport observed temperature against the Open-Meteo forecast over the last 24 hours, Nepal time">
-              <ResponsiveContainer width="100%" height="100%">
-                <ComposedChart data={combined.series} margin={{ left: -4, right: 12, top: 8, bottom: 0 }} accessibilityLayer={false}>
-                  <defs>
-                    <linearGradient id="dwFcArea" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="var(--fc-color)" stopOpacity={0.16} />
-                      <stop offset="95%" stopColor="var(--fc-color)" stopOpacity={0.01} />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" vertical={false} />
-                  {firstIso && combined.nowMarkerIso && <ReferenceArea x1={firstIso} x2={combined.nowMarkerIso} fill="var(--obs-tint)" fillOpacity={1} />}
-                  <XAxis dataKey="iso" tickFormatter={(v) => formatNpt(String(v))} minTickGap={68} tickMargin={8} tickLine={false} axisLine={{ stroke: "var(--chart-grid)" }} tick={{ fill: "var(--chart-axis)", fontSize: 11 }} />
-                  <YAxis width={42} unit="°C" tickLine={false} axisLine={false} tick={{ fill: "var(--chart-axis)", fontSize: 11 }} domain={["auto", "auto"]} />
-                  <Tooltip
-                    allowEscapeViewBox={{ x: false, y: false }}
-                    wrapperStyle={{ zIndex: 12, maxWidth: "calc(100vw - 40px)", pointerEvents: "none" }}
-                    content={<LiveChartTooltip />}
-                  />
-                  {combined.nowMarkerIso && (
-                    <ReferenceLine x={combined.nowMarkerIso} stroke="var(--border-strong)" strokeDasharray="4 4" label={{ value: "Now", position: "insideTopLeft", fill: "var(--text-3)", fontSize: 11 }} />
-                  )}
-                  {showForecast && (
-                    <Area type="monotone" dataKey="forecast_c" name="Open-Meteo forecast" stroke="var(--fc-color)" strokeWidth={2} strokeDasharray="6 4" fill="url(#dwFcArea)" dot={false} connectNulls isAnimationActive={false} />
-                  )}
-                  {showObserved && (
-                    <Line type="monotone" dataKey="observed_c" name="Kathmandu Airport (VNKT)" stroke="var(--obs-color)" strokeWidth={2.5} dot={{ r: 2.2, fill: "var(--obs-color)" }} connectNulls={false} isAnimationActive={false} />
-                  )}
-                </ComposedChart>
-              </ResponsiveContainer>
-            </div>
+            <ObsForecastChart
+              series={combined.series}
+              nowMs={now}
+              latestObsIso={combined.latestObsIso}
+              showObserved={showObserved}
+              showForecast={showForecast}
+              revealId="live-trend"
+              label="Temperature over the last 24 hours and the next hours: Kathmandu Airport reports as dots joined while consecutive, the Open-Meteo model as a dashed line, Nepal time"
+            />
           ) : diffBars.length > 0 ? (
-            <div className="chart-wrap" role="img" aria-label="Bar chart of the hourly difference between observed and forecast temperature">
+            <ChartFrame
+              motionKey="difference"
+              revealId="live-difference"
+              label={`Bar chart of the model minus airport temperature for ${diffBars.length} matched hours in the last 24 hours. Bars above zero: model warmer than the airport; below zero: model cooler.`}
+            >
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={diffBars} margin={{ left: -4, right: 12, top: 8, bottom: 0 }} accessibilityLayer={false}>
-                  <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" vertical={false} />
-                  <XAxis dataKey="iso" tickFormatter={(v) => formatNpt(String(v))} minTickGap={68} tickMargin={8} tickLine={false} axisLine={{ stroke: "var(--chart-grid)" }} tick={{ fill: "var(--chart-axis)", fontSize: 11 }} />
-                  <YAxis width={42} unit="°C" tickLine={false} axisLine={false} tick={{ fill: "var(--chart-axis)", fontSize: 11 }} />
+                <BarChart data={diffBars} margin={{ left: -4, right: 14, top: 8, bottom: 0 }} accessibilityLayer={false}>
+                  <CartesianGrid {...GRID} />
+                  <XAxis dataKey="timeMs" type="number" scale="time" domain={[diffRange.start, diffRange.end]} ticks={diffRange.ticks} padding={{ left: 10, right: 10 }}
+                    tickFormatter={(ms: number) => formatTimeTick(ms, diffRange.step)} minTickGap={24} tickMargin={8} tickLine={false} axisLine={AXIS_LINE} tick={AXIS_TICK} />
+                  <YAxis width={44} unit="°C" tickLine={false} axisLine={false} tick={AXIS_TICK} ticks={diffRange.yTicks} domain={[diffRange.yTicks[0], diffRange.yTicks[diffRange.yTicks.length - 1]]} />
                   <ReferenceLine y={0} stroke="var(--border-strong)" />
                   <Tooltip
-                    allowEscapeViewBox={{ x: false, y: false }}
-                    wrapperStyle={{ zIndex: 12, maxWidth: "calc(100vw - 40px)", pointerEvents: "none" }}
-                    labelFormatter={(v) => `${formatNpt(String(v))} NPT`}
-                    formatter={(value) => [`${Number(value) > 0 ? "+" : ""}${Number(value).toFixed(1)} °C`, "Forecast − Airport"]}
+                    {...TOOLTIP}
+                    cursor={BAR_CURSOR}
+                    labelFormatter={(ms) => `${formatNpt(new Date(Number(ms)).toISOString())} NPT`}
+                    formatter={(value) => [`${Number(value) > 0 ? "+" : ""}${Number(value).toFixed(1)} °C`, "Model − airport"]}
                   />
-                  <Bar dataKey="diff" radius={[3, 3, 0, 0]} isAnimationActive={false}>
-                    {diffBars.map((entry) => (
-                      <Cell key={entry.iso} fill={entry.diff >= 0 ? "var(--obs-color)" : "var(--fc-color)"} fillOpacity={0.85} />
-                    ))}
-                  </Bar>
+                  {/* One neutral colour: position above or below zero carries the sign, orange and blue stay reserved for the two sources. */}
+                  <Bar dataKey="diff" fill="var(--text-2)" fillOpacity={0.7} radius={[2, 2, 2, 2]} maxBarSize={16} isAnimationActive={false} />
                 </BarChart>
               </ResponsiveContainer>
-            </div>
+            </ChartFrame>
           ) : (
             <Notice title="No aligned pairs">Not enough recent observations within ±20 minutes of forecast hours to plot differences.</Notice>
           )}

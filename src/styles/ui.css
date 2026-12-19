@@ -393,8 +393,27 @@ summary::-webkit-details-marker { display: none; }
 .chart-tooltip-row strong { color: var(--text); font-variant-numeric: tabular-nums; font-weight: 600; }
 .forecast-tooltip-meta { color: var(--text-3); font-size: 11px; line-height: 1.45; margin-top: 4px; }
 
+/* Chart motion — see ChartFrame.tsx. The sweep clips every series against the whole SVG (view-box),
+   so all lines share one edge moving forward in time instead of each revealing over its own extent. */
+@keyframes chart-sweep {
+  from { clip-path: inset(0 100% 0 0) view-box; }
+  to { clip-path: inset(0 0 0 0) view-box; }
+}
+.chart-frame[data-reveal] :is(.recharts-line, .recharts-area, .recharts-bar-rectangles, .recharts-scatter, .recharts-reference-dot) {
+  animation: chart-sweep 700ms var(--ease-sweep) both;
+}
+/* A newly arrived airport report is marked once with a fading ring, after the sweep has passed it. */
+@keyframes obs-halo {
+  from { opacity: 0.5; transform: scale(1); }
+  to { opacity: 0; transform: scale(2.8); }
+}
+.obs-halo { animation: obs-halo 1200ms var(--ease-out) 500ms both; transform-box: fill-box; transform-origin: center; }
+.recharts-tooltip-cursor { pointer-events: none; }
+
 @media (prefers-reduced-motion: reduce) {
   .spin-icon, .skeleton { animation: none; }
+  .chart-frame[data-reveal] :is(.recharts-line, .recharts-area, .recharts-bar-rectangles, .recharts-scatter, .recharts-reference-dot) { animation: none; }
+  .obs-halo { animation: none; opacity: 0; }
 }
 
 @media (max-width: 720px) {
@@ -410,3 +429,54 @@ summary::-webkit-details-marker { display: none; }
   .data-table th:last-child, .data-table td:last-child { padding-right: var(--space-4); }
   .panel-head, .panel-toolbar, .panel-body { padding-left: var(--space-4); padding-right: var(--space-4); }
 }
+/* ---- View transitions: pages and theme -------------------------------------------------
+   Page switch: the old view steps away in the direction of travel, the new one arrives from
+   the other side; the bar and its active-page mark stay put, and the mark slides between links.
+   Theme switch: the new theme spreads from the toggle. Both are skipped under reduced motion (in JS). */
+html[data-vt="page"] .topbar { view-transition-name: topbar; }
+html[data-vt="page"] .bottomnav { view-transition-name: bottomnav; }
+html[data-vt="page"] .nav-mark-host[aria-current="page"]::after { view-transition-name: nav-mark; }
+html[data-vt="page"]::view-transition-old(root) { animation: vt-page-out 150ms var(--ease-out) both; }
+html[data-vt="page"]::view-transition-new(root) { animation: vt-page-in 260ms var(--ease-out) both; }
+html[data-vt="page"]::view-transition-group(nav-mark) { animation-duration: 280ms; animation-timing-function: var(--ease-in-out); }
+html[data-vt="page"]::view-transition-old(topbar),
+html[data-vt="page"]::view-transition-new(topbar),
+html[data-vt="page"]::view-transition-old(bottomnav),
+html[data-vt="page"]::view-transition-new(bottomnav) { animation-duration: 150ms; }
+@keyframes vt-page-out { to { opacity: 0; transform: translateX(calc(var(--nav-dir, 1) * -10px)); } }
+@keyframes vt-page-in { from { opacity: 0; transform: translateX(calc(var(--nav-dir, 1) * 14px)); } }
+
+html[data-vt="theme"]::view-transition-old(root) { animation: none; }
+html[data-vt="theme"]::view-transition-new(root) { animation: vt-theme 520ms var(--ease-sweep) both; }
+@keyframes vt-theme {
+  from { clip-path: circle(0 at var(--vt-x, 100%) var(--vt-y, 0)); }
+  to { clip-path: circle(var(--vt-r, 150vmax) at var(--vt-x, 100%) var(--vt-y, 0)); }
+}
+
+/* ---- Scroll: panels settle into place as they enter (native scroll timeline, no JS) ---- */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .page .panel {
+      animation: panel-settle linear both;
+      animation-range: entry 0 entry 200px;
+      animation-timeline: view();
+    }
+  }
+}
+@keyframes panel-settle { from { opacity: 0.35; transform: translateY(28px); } }
+
+/* Segmented control: a single thumb slides under the selected option. */
+.segmented.has-thumb { position: relative; }
+.segmented-thumb {
+  background: var(--control-active);
+  border-radius: 6px;
+  box-shadow: var(--shadow-xs);
+  left: 0;
+  pointer-events: none;
+  position: absolute;
+  top: 0;
+}
+.segmented[data-thumb-ready] .segmented-thumb { transition: transform 200ms var(--ease-out), width 200ms var(--ease-out), height 200ms var(--ease-out); }
+.segmented.has-thumb input:checked + span { background: transparent; box-shadow: none; }
+.segmented.has-thumb span { position: relative; z-index: 1; }
+@media (prefers-reduced-motion: reduce) { .segmented[data-thumb-ready] .segmented-thumb { transition: none; } }

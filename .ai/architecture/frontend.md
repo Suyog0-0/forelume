@@ -37,7 +37,20 @@ React 19 + Vite 7 SPA. No client router — navigation is hash-based and mapped 
 
 ## Charts
 
-Recharts (`ComposedChart`, `LineChart`, `BarChart`). Conventions: `var(--chart-grid)`/`var(--chart-axis)` tokens, `formatNpt` tick formatting, `isAnimationActive={false}`, tooltips styled by `.chart-tooltip` classes in `App.css`/`ui.css`, `maxWidth: calc(100vw - 40px)` wrapper to prevent mobile overflow.
+Recharts (`ComposedChart`, `LineChart`, `BarChart`) inside the shared `src/components/ui/ChartFrame.tsx`, which owns the accessible label and all chart motion (see DESIGN.md "Chart grammar and motion"). Shared pieces:
+- `src/components/charts/chartStyle.ts`: axis, grid and tooltip props (tooltip `isAnimationActive: false`, so it follows the pointer exactly).
+- `src/components/charts/ObsForecastChart.tsx`: airport-vs-model temperature chart used by Simple Weather and Live Comparison.
+- `src/components/charts/ScoreDotPlot.tsx`: Scoreboard MAE dot plot (HTML, no SVG) with sample-size encoding.
+- `src/components/charts/LegendSwatch.tsx`: legend keys drawn with the chart's own marks.
+- `src/chartTime.ts` (NPT-aligned time ticks), `src/chartScale.ts` (even value ticks), `src/chartGaps.ts` (`withGapBreaks`, `splitIntoRuns` for sparse series in a shared table).
+Every series keeps `isAnimationActive={false}`; time series use a numeric `scale="time"` axis, never a categorical one.
+
+## 3D sky view and page motion
+
+- `src/components/sky/SkyView.tsx` (lazy, Simple page) loads `three` and `src/assets/vnkt-terrain.json` only when the panel nears the viewport and WebGL2 exists; otherwise its text facts stand alone. `skyScene.ts` renders on demand (no idle loop), pauses off-screen, re-colours on `data-theme` change and disposes everything on unmount.
+- `src/metarSky.ts` parses observed sky groups from `raw_metar` (trend groups ignored); `src/solar.ts` `solarPosition` gives the sun's azimuth for shading.
+- Terrain is regenerated with `node --experimental-strip-types scripts/fetch-terrain.ts` (paced for Open-Meteo's free tier, about 5 minutes).
+- `App.tsx` wraps hash navigation and theme toggling in `document.startViewTransition`, tagged by `html[data-vt]`; CSS in `ui.css`. Skipped when unsupported or under reduced motion.
 
 ## Time
 

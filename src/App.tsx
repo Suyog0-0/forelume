@@ -1,4 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { getLatest, getNepalWeather, getStationReport, getStations } from "./api";
 import { useTheme } from "./theme";
 import ThemeToggle from "./components/ThemeToggle";
@@ -19,6 +20,20 @@ const SimpleWeather = lazy(loadSimpleWeather);
 const DetailedWeather = lazy(loadDetailedWeather);
 
 export type { PageId };
+
+const prefersReducedMotion = () => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/** Runs a DOM-changing update inside a view transition tagged with `kind`, or directly when unsupported or motion is reduced. */
+function withViewTransition(kind: "page" | "theme", update: () => void) {
+  const root = document.documentElement;
+  if (typeof document.startViewTransition !== "function" || prefersReducedMotion()) {
+    update();
+    return;
+  }
+  root.dataset.vt = kind;
+  const transition = document.startViewTransition(update);
+  void transition.finished.finally(() => { if (root.dataset.vt === kind) delete root.dataset.vt; });
+}
 
 if (typeof window !== "undefined") {
   if (pageFromHash(window.location.hash) !== "simple") {
@@ -56,18 +71,19 @@ export default function App() {
     return () => ro.disconnect();
   }, []);
   const apiStatus = experience === "simple" ? simpleApiStatus : detailedError ? "unavailable" : "connected";
+  // Says only what this page's own requests showed; per-layer health lives on the Operations page.
   const apiStatusLabel =
     experience === "simple"
       ? apiStatus === "checking"
-        ? "Checking weather"
+        ? "Loading weather"
         : apiStatus === "connected"
-          ? "Weather data available"
+          ? "Weather data loaded"
           : apiStatus === "degraded"
-            ? "Using last weather data"
-            : "Weather unavailable"
+            ? "Showing saved data"
+            : "Weather data unavailable"
       : apiStatus === "connected"
-        ? "Station API live"
-        : "Station API issue";
+        ? "Data requests OK"
+        : "Data request failed";
 
   const scrollToPageTop = useCallback(() => {
     window.requestAnimationFrame(() =>
@@ -79,9 +95,31 @@ export default function App() {
     setDetailedError(status.error);
   }, []);
 
+  const pageRef = useRef(page);
+  pageRef.current = page;
+
+  useEffect(() => {
+    // Both page bundles are small; fetch the other one while idle so a switch never waits on the network.
+    const idle = window.requestIdleCallback ?? ((cb: () => void) => window.setTimeout(cb, 1500));
+    idle(() => { void loadSimpleWeather(); void loadDetailedWeather(); });
+  }, []);
+
   useEffect(() => {
     const sync = () => {
-      setPage(pageFromHash(window.location.hash));
+      const next = pageFromHash(window.location.hash);
+      if (next === pageRef.current) return;
+      const from = PAGES.findIndex((p) => p.id === pageRef.current);
+      const to = PAGES.findIndex((p) => p.id === next);
+      document.documentElement.style.setProperty("--nav-dir", to >= from ? "1" : "-1");
+      if (typeof document.startViewTransition === "function" && !prefersReducedMotion()) {
+        // The new page starts at the top inside the transition, so the old view slides out as it was seen.
+        withViewTransition("page", () => {
+          flushSync(() => setPage(next));
+          window.scrollTo(0, 0);
+        });
+        return;
+      }
+      setPage(next);
       scrollToPageTop();
     };
     window.addEventListener("hashchange", sync);
@@ -89,8 +127,15 @@ export default function App() {
   }, [scrollToPageTop]);
 
   const navLinks = (className: string, withIcon: boolean) =>
-    PAGES.map((item) => (
-      <a key={item.id} className={className} href={`#${item.id}`} aria-current={page === item.id ? "page" : undefined}>
+    PAGES.map((item, index) => (
+      <a
+        key={item.id}
+        className={`${className} nav-mark-host`}
+        href={`#${item.id}`}
+        aria-current={page === item.id ? "page" : undefined}
+        // Weather · Verification · System: a hairline marks where each group starts.
+        data-group-start={index > 0 && PAGES[index - 1].group !== item.group ? "" : undefined}
+      >
         {withIcon && <NavigationIcon name={item.icon} size={20} />}
         <span>{withIcon ? item.short : item.label}</span>
       </a>
@@ -123,7 +168,22 @@ export default function App() {
               <i aria-hidden="true" />
               <span className="connection-text">{apiStatusLabel}</span>
             </span>
-            <ThemeToggle theme={theme} onToggle={toggleTheme} />
+            <ThemeToggle
+              theme={theme}
+              onToggle={(button) => {
+                const r = button.getBoundingClientRect();
+                const x = r.left + r.width / 2;
+                const y = r.top + r.height / 2;
+                const root = document.documentElement;
+                root.style.setProperty("--vt-x", `${x}px`);
+                root.style.setProperty("--vt-y", `${y}px`);
+                root.style.setProperty("--vt-r", `${Math.hypot(Math.max(x, window.innerWidth - x), Math.max(y, window.innerHeight - y))}px`);
+                withViewTransition("theme", () => {
+                  root.setAttribute("data-theme", theme === "dark" ? "light" : "dark");
+                  flushSync(toggleTheme);
+                });
+              }}
+            />
           </div>
         </div>
         <nav className="tabnav" aria-label="Tablet navigation">{navLinks("tabnav-link", false)}</nav>

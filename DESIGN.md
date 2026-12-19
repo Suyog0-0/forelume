@@ -331,6 +331,41 @@ Larger values use the scale tokens `--text-2xl` (28px) and `--text-3xl` (36px), 
 
 **Skeleton.** A pulsing tone block in `--skeleton` with an 8px radius, used for loading states.
 
+## Chart grammar and motion
+
+Added 2026-12-19. Two instruments, one grammar, applied to every chart:
+
+- **Airport (measured):** discrete reports. Dots joined by a solid `--obs-color` line only while consecutive; a gap of more than 90 min is a visible break, never interpolated. The newest report is a larger dot.
+- **Model (computed):** one continuous dashed `--fc-color` line. No area fill; temperature is not a quantity that accumulates. Hourly totals such as rainfall are bars.
+- **Time is real:** a numeric time axis with ticks on whole Nepal-time hours (`chartTime.ts`) and the date at local midnight. Hours after "now" sit on a faint `--chart-future` field labelled "Model only".
+- **Values are even:** y-axis ticks come from `chartScale.ts`, so gridlines land on round numbers.
+- **Differences are neutral:** model-minus-airport bars use one neutral colour. Their position above or below zero carries the sign, and orange and blue stay reserved for the two sources.
+- **Sample size is visible:** in the Scoreboard dot plot, rows below the ranking threshold are hollow and labelled `n=… · too few to rank`. No "best" badge is shown without enough pairs.
+
+Motion (owned by `ChartFrame`):
+
+| Event | Motion | Why |
+|---|---|---|
+| A chart's first appearance on a page visit | All series sweep in left to right as one edge (`clip-path: inset() view-box`), 700 ms, `--ease-sweep` | Shows the direction time runs. Plays once per chart per visit. |
+| Measurement, window or series toggle | The frame dips to 25 % opacity and returns in 180 ms; data and axes change together | A replacement, never a morph. No in-between line is ever drawn against the wrong axis. |
+| New airport report arrives | One fading ring on the newest dot (1.2 s, after the sweep) | Marks something new without moving any value. |
+| Tooltip | Follows the pointer with no glide | The reading under the pointer is the one shown. |
+| Reduced motion | No sweep, dip or ring; the result appears directly | Respects `prefers-reduced-motion`. |
+
+| Page switch | Old view steps 10 px against the direction of travel and fades (150 ms); new view arrives from the other side (260 ms, `--ease-out`); the active-page mark slides between nav links (280 ms, `--ease-in-out`). Native View Transitions; skipped when unsupported or motion is reduced | Shows which way you moved in the nav order without delaying the page. |
+| Theme switch | The new theme spreads in a circle from the toggle (520 ms, `--ease-sweep`) | Rare action; ties the change to the control that caused it. |
+| Segmented controls | One thumb slides to the selected option (200 ms, `--ease-out`) | The selection moves rather than swaps. |
+| Panels entering on scroll | Native scroll timeline: 28 px rise and fade from 35 % over the first 200 px of entry | Depth while scrolling with no JS and no scroll-jacking; content is never fully hidden. |
+| Simple hero, first load of a visit | Temperature rises 14 px (560 ms), condition 90 ms later, metrics as one block at 160 ms; location and source only fade | One entrance per container; skipped after a page switch and on return visits. |
+
+### The sky over the airport (3D)
+
+The only 3D in Forelume, and it exists because a METAR is already a vertical description of the sky at one point. Real valley terrain (Copernicus DEM GLO-90 via the Open-Meteo Elevation API, baked by `scripts/fetch-terrain.ts`) drawn as a contour-lined survey plate, shaded from the sun's real position at report time. Over it, from the latest report only: cloud layers at their reported bases (puff count follows the okta range), the visibility distance as a ring draped over the ground, and the wind direction as an arrow. Heights are stretched 2.5× and the caption says so. Everything drawn is also listed as text beside the canvas, which is `aria-hidden`.
+
+Motion: on first view per visit the plate surveys outward from the airport while the camera settles (1.6 s); labels fade in after. Scroll tilts the camera from a high to a lower oblique as the panel passes. Drag turns the view (horizontal only, so vertical touch scrolling is untouched); buttons turn it 45°. There is no idle render loop. Reduced motion: no intro, no scroll tilt, no inertia; turns snap.
+
+Rejected deliberately: point-to-point morphing between datasets; bars growing from zero; a tooltip that trails the pointer; a staggered entrance on frequent filter changes.
+
 ## Do's and Don'ts
 
 ### Do:

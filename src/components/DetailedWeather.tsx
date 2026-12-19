@@ -54,8 +54,8 @@ const MASTHEADS: Record<DetailedView, { title: string; lede: string }> = {
     lede: "Latest airport report, raw METAR, and near-term model outlook.",
   },
   live: {
-    title: "Observed sensor vs numerical model.",
-    lede: "Direct temperature gap, 24-hour fluctuation, and trend alignment between VNKT and Open-Meteo.",
+    title: "Measured against modelled.",
+    lede: "Kathmandu airport's reports beside the Open-Meteo model for the same hours, and how far apart the two have been.",
   },
   history: {
     title: "Historical analytics.",
@@ -63,11 +63,11 @@ const MASTHEADS: Record<DetailedView, { title: string; lede: string }> = {
   },
   scoreboard: {
     title: "Forecast verification scoreboard.",
-    lede: "Weather models ranked by error against matched Kathmandu airport observations.",
+    lede: "How far each weather model has been from what Kathmandu airport measured, and how many matched readings stand behind each number.",
   },
   operations: {
-    title: "Ingest & pipeline telemetry.",
-    lede: "Airport report freshness, forecast availability, archive completeness, and collection runs.",
+    title: "System health.",
+    lede: "The app, its database, the outside weather sources, the collection jobs, and data age, each checked on its own so one problem is never mistaken for another.",
   },
 };
 

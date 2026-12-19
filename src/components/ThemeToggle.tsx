@@ -3,7 +3,7 @@ import AppIcon from "./icons/AppIcon";
 
 interface ThemeToggleProps {
   theme: Theme;
-  onToggle: () => void;
+  onToggle: (button: HTMLButtonElement) => void;
 }
 
 export default function ThemeToggle({ theme, onToggle }: ThemeToggleProps) {
@@ -12,7 +12,7 @@ export default function ThemeToggle({ theme, onToggle }: ThemeToggleProps) {
     <button
       type="button"
       className="icon-button"
-      onClick={onToggle}
+      onClick={(event) => onToggle(event.currentTarget)}
       aria-label={dark ? "Switch to light theme" : "Switch to dark theme"}
       title={dark ? "Light theme" : "Dark theme"}
     >

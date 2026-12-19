@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from "react";
-import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { getCachedResponse, getScoreboard, isAbortError } from "../api";
 import type { ScoreboardResponse, ScoreRow, Variable } from "../contracts";
 import Panel from "./ui/Panel";
@@ -10,6 +9,7 @@ import Notice from "./ui/Notice";
 import Skeleton from "./ui/Skeleton";
 import TableWrap from "./ui/TableWrap";
 import { leadBucketName, modelName } from "../displayNames";
+import ScoreDotPlot from "./charts/ScoreDotPlot";
 
 const UNIT: Record<Variable, string> = { temp: "°C", dew: "°C", wind: "kt" };
 const VARIABLE_OPTIONS: { value: Variable; label: string; title: string }[] = [
@@ -20,18 +20,6 @@ const VARIABLE_OPTIONS: { value: Variable; label: string; title: string }[] = [
 const signed = (value: number) => (value > 0 ? `+${value}` : String(value));
 // Below this many matched pairs a lowest-MAE row is noise, not a ranking.
 const MIN_RANK_SAMPLES = 5;
-
-/** Two-line axis tick: model name over its lead-time bucket, so repeated model names stay distinguishable. */
-function ModelLeadTick({ x, y, payload, data }: { x?: number; y?: number; payload?: { index: number }; data: Array<{ model: string; lead: string }> }) {
-  const row = payload ? data[payload.index] : undefined;
-  if (!row || x === undefined || y === undefined) return null;
-  return (
-    <text x={x} y={y + 12} textAnchor="middle" fill="var(--chart-axis)" fontSize={11}>
-      <tspan x={x}>{row.model}</tspan>
-      <tspan x={x} dy={13} fill="var(--chart-axis-subtle)">{row.lead}</tspan>
-    </text>
-  );
-}
 
 export default function Scoreboard({ active: enabled = true }: { active?: boolean }) {
   const [variable, setVariable] = useState<Variable>("temp");
@@ -62,20 +50,6 @@ export default function Scoreboard({ active: enabled = true }: { active?: boolea
   const models = [...new Map((rows ?? []).map((row) => [row.model_code, modelName(row.model_code, row.model_label)])).entries()];
   const findCell = (bucket: string, code: string) => rows?.find((row) => row.lead_bucket === bucket && row.model_code === code);
 
-  const chartData = useMemo(() => {
-    if (!rows?.length) return [];
-    return rows
-      .filter((r) => r.mae !== null)
-      .map((r) => ({
-        label: `${modelName(r.model_code, r.model_label)} · ${leadBucketName(r.lead_bucket)}`,
-        model: modelName(r.model_code, r.model_label),
-        lead: leadBucketName(r.lead_bucket),
-        mae: r.mae,
-        persistence: r.mae_persistence,
-        n: r.n,
-      }));
-  }, [rows]);
-
   const maxSamples = rows ? rows.reduce((m, r) => Math.max(m, r.n), 0) : 0;
   const bestRow = useMemo(() => {
     const scored = (rows ?? []).filter((r): r is ScoreRow & { mae: number } => r.mae !== null && r.n >= MIN_RANK_SAMPLES);
@@ -88,7 +62,7 @@ export default function Scoreboard({ active: enabled = true }: { active?: boolea
       id="skill"
       className="scoreboard"
       title="Forecast performance"
-      description="Ranks forecast models by average error (MAE) against repeating the last airport reading."
+      description="Average error (MAE) per model and lead time, set against simply repeating the last airport report."
       toolbar={
         <>
           <Segmented label="Variable" value={variable} options={VARIABLE_OPTIONS} onChange={setVariable} />
@@ -114,12 +88,6 @@ export default function Scoreboard({ active: enabled = true }: { active?: boolea
       )}
       {!!rows?.length && (
         <>
-          <div className="panel-pad" style={{ paddingBottom: 0 }}>
-            <div className="section-guide" style={{ marginBottom: 0 }}>
-              <span><strong>What this shows</strong> Average forecast error (MAE) across matched airport timestamps. Lower error means the model's forecasts were closer to actual airport observations.</span>
-              <span><strong>Focus on</strong> Lower MAE beating the grey persistence bar, backed by sufficient sample counts.</span>
-            </div>
-          </div>
           {bestRow ? (
             <div className="sb-winner-strip">
               <div className="sb-winner-copy">
@@ -137,44 +105,23 @@ export default function Scoreboard({ active: enabled = true }: { active?: boolea
           ) : (
             <div className="sb-winner-strip">
               <p className="sb-unranked">
-                Not ranked yet: every row has fewer than {MIN_RANK_SAMPLES} matched samples (largest n={maxSamples}). The bars below are directional only.
+                Not ranked yet: every row has fewer than {MIN_RANK_SAMPLES} matched samples (largest n={maxSamples}). The plot below is directional only.
               </p>
             </div>
           )}
-          {maxSamples >= MIN_RANK_SAMPLES && (
-            <div className="sb-method-note">
-              <strong>Method:</strong> MAE = mean absolute error (lower is better). Persistence = repeating the most recent airport observation in the 2 hours prior to forecast snapshot time. Sample count = number of matched forecast-observation pairs within the selected lead time and variable.
-            </div>
-          )}
+          <div className="panel-pad sb-plot-pad">
+            <ScoreDotPlot rows={rows} unit={UNIT[variable]} motionKey={variable} minSamples={MIN_RANK_SAMPLES} />
+          </div>
 
-          {chartData.length > 0 && (
-            <div className="sb-chart-pad" tabIndex={0} role="group" aria-label="Scoreboard chart (scrolls sideways on small screens)">
-              <div
-                className="sb-chart-wrap"
-                // ~88px per bar pair keeps the two-line model/lead ticks from colliding; narrower screens scroll.
-                style={{ minWidth: chartData.length * 88 }}
-                role="img"
-                aria-label={`Bar chart of ${VARIABLE_OPTIONS.find((o) => o.value === variable)?.title.toLowerCase()} error by model and lead time, with the persistence baseline beside each bar. Exact values are in the full model breakdown below.`}
-              >
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={chartData} margin={{ top: 8, right: 12, left: 4, bottom: 18 }} accessibilityLayer={false}>
-                    <CartesianGrid stroke="var(--chart-grid)" strokeDasharray="3 3" vertical={false} />
-                    <XAxis dataKey="label" interval={0} height={36} tickLine={false} axisLine={{ stroke: "var(--chart-grid)" }} tick={<ModelLeadTick data={chartData} />} />
-                    <YAxis width={46} unit={` ${UNIT[variable]}`} tickLine={false} axisLine={false} tick={{ fill: "var(--chart-axis)", fontSize: 11 }} />
-                    <Tooltip
-                      allowEscapeViewBox={{ x: false, y: false }}
-                      wrapperStyle={{ zIndex: 12, maxWidth: "calc(100vw - 40px)", pointerEvents: "none" }}
-                      formatter={(val, name) => [`${Number(val).toFixed(2)} ${UNIT[variable]}`, name === "mae" ? "Model MAE" : "Persistence MAE"]}
-                      labelFormatter={(_, payload) => payload?.[0]?.payload?.label ?? ""}
-                    />
-                    <Legend wrapperStyle={{ fontSize: 11 }} formatter={(v) => (v === "mae" ? "Model MAE" : "Persistence baseline")} />
-                    <Bar dataKey="mae" name="mae" fill="var(--fc-color)" radius={[4, 4, 0, 0]} isAnimationActive={false} />
-                    <Bar dataKey="persistence" name="persistence" fill="var(--border-strong)" radius={[4, 4, 0, 0]} isAnimationActive={false} />
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
+          <div className="panel-pad" style={{ paddingBottom: 0 }}>
+            <div className="section-guide" style={{ marginBottom: 0 }}>
+              <span><strong>What this shows</strong> Average forecast error (MAE) across matched airport timestamps. Lower error means the model's forecasts were closer to actual airport observations.</span>
+              <span><strong>Focus on</strong> Dots left of their grey baseline tick, on solid rows. Hollow rows have too few matched readings to mean much yet.</span>
             </div>
-          )}
+          </div>
+          <div className="sb-method-note">
+            <strong>Method:</strong> MAE = mean absolute error (lower is better). Persistence = repeating the most recent airport observation in the 2 hours prior to forecast snapshot time. n = matched forecast-observation pairs for that model and lead time; rows with fewer than {MIN_RANK_SAMPLES} are shown but not ranked.
+          </div>
 
           <div className="panel-pad sb-disclosure">
             <details className="sw-more-details">
@@ -193,7 +140,8 @@ export default function Scoreboard({ active: enabled = true }: { active?: boolea
                     </thead>
                     {buckets.map((bucket) => {
                       const entries = models.map(([code]) => findCell(bucket, code));
-                      const maes = entries.flatMap((entry) => (entry && entry.mae !== null ? [entry.mae] : []));
+                      // A "best" badge needs at least two rankable rows; small samples are listed but never crowned.
+                      const maes = entries.flatMap((entry) => (entry && entry.mae !== null && entry.n >= MIN_RANK_SAMPLES ? [entry.mae] : []));
                       const best = maes.length > 1 ? Math.min(...maes) : null;
                       return (
                         <tbody key={bucket}>
@@ -204,7 +152,7 @@ export default function Scoreboard({ active: enabled = true }: { active?: boolea
                                 <th scope="row">
                                   <span className="row-title">
                                     {models[index][1]}
-                                    {best !== null && entry.mae === best && (
+                                    {best !== null && entry.mae === best && entry.n >= MIN_RANK_SAMPLES && (
                                       <StatusBadge tone="ok" title="Lowest average absolute error (MAE) at this lead time">
                                         <StatusIcon name="check" size={11} />
                                         Best MAE
