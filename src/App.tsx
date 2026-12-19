@@ -2,6 +2,7 @@ import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react"
 import { flushSync } from "react-dom";
 import { getLatest, getNepalWeather, getStationReport, getStations } from "./api";
 import { useTheme } from "./theme";
+import { useQuietNavigation } from "./navVisibility";
 import ThemeToggle from "./components/ThemeToggle";
 import BrandLogo from "./components/icons/BrandLogo";
 import { NavigationIcon } from "./components/icons/AppIcon";
@@ -60,6 +61,7 @@ export default function App() {
   const [simpleApiStatus, setSimpleApiStatus] = useState<WeatherApiStatus>("checking");
   const [theme, toggleTheme] = useTheme();
   const topbarRef = useRef<HTMLElement | null>(null);
+  useQuietNavigation(page === "simple");
 
   useEffect(() => {
     const el = topbarRef.current;

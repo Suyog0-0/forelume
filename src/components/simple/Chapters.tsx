@@ -1,7 +1,7 @@
 /** The text of the Simple Weather journey. Each chapter stands on the stage beside what it describes. */
 import { useEffect, useRef, type ReactNode } from "react";
 import type { NepalWeatherResponse, Observation } from "../../contracts";
-import { CH, CHAPTERS, chapterOf, hourIndex, pairIndex, REPORT_STEPS, stepOf, widestPair, type Measure, type MeasureId } from "../../journey";
+import { CH, CHAPTERS, chapterOf, chapterStart, hourIndex, pairIndex, REPORT_STEPS, stepOf, widestPair, type Measure, type MeasureId } from "../../journey";
 import { formatRelativeMinutes, parseNptIso, type ComparisonSummary } from "../../simpleComparison";
 import { isNight } from "../../solar";
 import { weatherCondition } from "../../weather";
@@ -31,11 +31,11 @@ export function ChapterBar() {
   return (
     <nav className="ch-bar" aria-label="Sections of this page" data-world-avoid="">
       {CHAPTERS.map((c, i) => (
-        <button key={c.id} type="button" aria-current={here === i ? "step" : undefined} aria-label={c.label} onClick={() => travel(2 * i + (i === CH.readings ? 0.5 : i === CH.report ? 0.1 : 0))}>
+        <button key={c.id} type="button" title={c.label} aria-current={here === i ? "step" : undefined} aria-label={c.label} onClick={() => travel(chapterStart(i))}>
           <span className="ch-bar-track"><i data-fill="" /></span>
-          <span className="ch-bar-label">{c.label}</span>
         </button>
       ))}
+      <span className="ch-bar-label" aria-hidden="true">{CHAPTERS[here].label}</span>
     </nav>
   );
 }
@@ -56,7 +56,7 @@ export function ReportChapter({ observation, sky, measures, ageMinutes }: { obse
       <ol className="ch-steps">
         {rows.map((row, i) => (
           <li key={row.name} data-on={step === i ? "" : undefined}>
-            <button type="button" aria-current={step === i ? "step" : undefined} onClick={() => travel(2 * CH.report + (i + 0.6) / rows.length)}>
+            <button type="button" aria-current={step === i ? "step" : undefined} onClick={() => travel([2.15, 2.5, 3][i])}>
               <span>{row.name}</span>
               <strong>{row.value.map((line) => <span key={line}>{line}</span>)}</strong>
               <small>{row.note}</small>
@@ -64,7 +64,7 @@ export function ReportChapter({ observation, sky, measures, ageMinutes }: { obse
           </li>
         ))}
       </ol>
-      <p className="ch-note">Real terrain, heights stretched 2.5 times. Cloud drift and haze are illustrative.</p>
+      <p className="ch-note">Surveyed terrain, heights stretched 2.5 times. Ground cover, cloud shape and mist are illustrative.</p>
     </Chapter>
   );
 }

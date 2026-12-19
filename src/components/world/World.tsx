@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { PageId } from "../../pages";
 import type { Inspect, Stage } from "./stage";
-import { journey } from "./journeyStore";
+import { journey, useJourney } from "./journeyStore";
 import { onWorldData, readWorldData } from "./worldData";
 
 type Status = "loading" | "ready" | "unsupported" | "error";
@@ -32,7 +32,6 @@ export default function World({ page }: { page: PageId }) {
   const labelsRef = useRef<HTMLDivElement | null>(null);
   const scrimRef = useRef<HTMLDivElement | null>(null);
   const scrimFarRef = useRef<HTMLDivElement | null>(null);
-  const nightRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<Stage | null>(null);
   const syncRef = useRef<(() => void) | null>(null);
   const pageRef = useRef(page);
@@ -44,7 +43,10 @@ export default function World({ page }: { page: PageId }) {
   const [reduced, setReduced] = useState(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   const [scrub, setScrub] = useState<number | null>(null);
   const [hasHistory, setHasHistory] = useState(false);
-  const motion = !paused && !reduced;
+  // Simple Weather shows no scene controls, so a pause set elsewhere must not strand it; it has its own, for the keyboard.
+  const [calm, setCalm] = useState(false);
+  const night = useJourney((s) => s.night);
+  const motion = !reduced && !(page === "simple" ? calm : paused);
   const motionRef = useRef(motion);
   motionRef.current = motion;
 
@@ -67,11 +69,10 @@ export default function World({ page }: { page: PageId }) {
         const stage = createStage({
           canvas: canvasRef.current, host: hostRef.current, labels: labelsRef.current, motion: motionRef.current,
           onSelect: setItem, onBackdrop: setBackdrop, onLost: () => setStatus("error"),
-          onFrame: (side, night) => {
+          onFrame: (side) => {
             const write = (el: HTMLElement | null, v: number) => { const s = v.toFixed(2); if (el && el.style.opacity !== s) el.style.opacity = s; };
             write(scrimRef.current, Math.max(0, side));
             write(scrimFarRef.current, Math.max(0, -side));
-            write(nightRef.current, night);
           },
         });
         stageRef.current = stage;
@@ -121,8 +122,7 @@ export default function World({ page }: { page: PageId }) {
   };
 
   return (
-    <section className="world" ref={hostRef} data-page={page} data-status={status} data-backdrop={backdrop} aria-label="3D view">
-      <div className="world-night" ref={nightRef} aria-hidden="true" />
+    <section className={page === "simple" && night ? "world night" : "world"} ref={hostRef} data-page={page} data-status={status} data-backdrop={backdrop} aria-label="3D view">
       <canvas ref={canvasRef} className="world-canvas" aria-hidden="true" />
       <div className="world-scrim" ref={scrimRef} aria-hidden="true" />
       <div className="world-scrim is-far" ref={scrimFarRef} aria-hidden="true" />
@@ -133,7 +133,7 @@ export default function World({ page }: { page: PageId }) {
             : status === "error" ? "The 3D view stopped. Every value it shows is on the page below."
               : NOTES[page]}
         </p>
-        {status === "ready" && (
+        {status === "ready" && page !== "simple" && (
           <div className="world-controls" role="group" aria-label="3D view controls" data-world-avoid="">
             {page === "history" && hasHistory && (
               <label className="world-scrub">
@@ -149,6 +149,7 @@ export default function World({ page }: { page: PageId }) {
           </div>
         )}
       </div>
+      {status === "ready" && page === "simple" && !reduced && <button type="button" className="world-btn world-calm" aria-pressed={calm} onClick={() => setCalm((v) => !v)}>Still background</button>}
       <div aria-live="polite">
         {item && (
           <div className="world-card" data-world-avoid="">

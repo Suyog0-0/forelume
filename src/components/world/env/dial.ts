@@ -7,13 +7,12 @@
  * Around the circle is the time of day, midnight north and noon south.
  */
 import {
-  BufferGeometry, Color, CylinderGeometry, DoubleSide, Float32BufferAttribute, Group, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial,
-  Quaternion, ShaderMaterial, SphereGeometry, Vector3,
+  BoxGeometry, BufferGeometry, CircleGeometry, Color, CylinderGeometry, DoubleSide, Float32BufferAttribute, Group, InstancedMesh, Matrix4, Mesh,
+  Quaternion, ShaderMaterial, ShadowMaterial, SphereGeometry, Vector3, type Texture,
 } from "three";
-import type { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { CH, clamp01, hourBearing, hourIndex, nearestTurn, pairIndex, presence, ramp, scaleFor, stepOf, unrolled, widestPair, within, type Scale } from "../../../journey";
 import { JOIN_MS, valueAt, type Reading } from "../../../worldMath";
-import { circle, polyline, RAD, segments, solid } from "../kit";
+import { circle, columnOf, glass, lacquer, polyline, RAD, rimOf, segments, solid, studio } from "../kit";
 import { journey, type AheadMetric } from "../journeyStore";
 import type { EnvContext } from "../stage";
 import { clock } from "../words";
@@ -39,56 +38,77 @@ const toY = (s: Scale) => (v: number) => BASE + ((v - s.min) / (s.max - s.min)) 
 
 interface Ribbon { group: Group; show(hours: number, alpha: number): void }
 
-/** A curtain along the circle, unrolled hour by hour away from now. */
-function ribbon(points: Reading[], color: Color, y: (v: number) => number, nowMs: number, dir: 1 | -1, o: { r: number; width: number }): Ribbon {
-  const parts: Array<{ from: Reading; to: Reading; key: number }> = [];
-  for (let i = 1; i < points.length; i += 1) {
-    const a = points[i - 1], b = points[i];
-    if (b.ms - a.ms > JOIN_MS) continue;
-    const steps = Math.max(1, Math.ceil((b.ms - a.ms) / (15 * 60_000)));
-    const at = (k: number): Reading => ({ ms: a.ms + ((b.ms - a.ms) * k) / steps, v: a.v + ((b.v - a.v) * k) / steps });
-    for (let k = 0; k < steps; k += 1) {
-      const from = at(k), to = at(k + 1);
-      parts.push({ from, to, key: dir === 1 ? (to.ms - nowMs) / HOUR : (nowMs - from.ms) / HOUR });
-    }
-  }
-  parts.sort((a, b) => a.key - b.key);
-  const pos: number[] = [], top: number[] = [], index: number[] = [], line: number[] = [];
-  parts.forEach(({ from, to }, i) => {
-    const a = hourBearing(from.ms), b = hourBearing(to.ms);
-    const corners = [onCircle(a, o.r, BASE), onCircle(b, o.r, BASE), onCircle(a, o.r, y(from.v)), onCircle(b, o.r, y(to.v))];
-    for (const c of corners) pos.push(c.x, c.y, c.z);
-    top.push(0, 0, 1, 1);
-    index.push(i * 4, i * 4 + 1, i * 4 + 2, i * 4 + 2, i * 4 + 1, i * 4 + 3);
-    line.push(...corners[2].toArray(), ...corners[3].toArray());
-  });
+/**
+ * A curtain along the circle under a solid rail, unrolled hour by hour away from now.
+ * The top of the rail is the value. The unrolling is cut in the shader, so its edge travels smoothly.
+ */
+function ribbon(points: Reading[], color: Color, y: (v: number) => number, nowMs: number, dir: 1 | -1, r: number, env: Texture): Ribbon {
   const group = new Group();
-  if (!parts.length) return { group, show: () => {} };
-  const geo = new BufferGeometry();
-  geo.setAttribute("position", new Float32BufferAttribute(pos, 3));
-  geo.setAttribute("aTop", new Float32BufferAttribute(top, 1));
-  geo.setIndex(index);
-  const mat = new ShaderMaterial({
-    transparent: true, depthWrite: false, side: DoubleSide,
-    uniforms: { uColor: { value: color }, uAlpha: { value: 1 } },
-    vertexShader: "attribute float aTop; varying float vTop; void main() { vTop = aTop; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
-    fragmentShader: "uniform vec3 uColor; uniform float uAlpha; varying float vTop; void main() { gl_FragColor = vec4(uColor, uAlpha * mix(0.05, 0.34, vTop * vTop));\n#include <colorspace_fragment>\n}",
+  const runs: Reading[][] = [];
+  points.forEach((q, i) => {
+    const before = points[i - 1];
+    if (!before || q.ms - before.ms > JOIN_MS) { runs.push([q]); return; }
+    const steps = Math.max(1, Math.ceil((q.ms - before.ms) / (7.5 * 60_000)));
+    for (let k = 1; k <= steps; k += 1) runs[runs.length - 1].push({ ms: before.ms + ((q.ms - before.ms) * k) / steps, v: before.v + ((q.v - before.v) * k) / steps });
   });
-  const curtain = new Mesh(geo, mat);
+  const R = 0.075, SIDES = 10;
+  const wall = { pos: [] as number[], up: [] as number[], key: [] as number[], index: [] as number[] };
+  const rail = { pos: [] as number[], normal: [] as number[], key: [] as number[], index: [] as number[] };
+  for (const run of runs) {
+    if (run.length < 2) continue;
+    const spot = run.map((q) => onCircle(hourBearing(q.ms), r, y(q.v) - R));
+    run.forEach((q, i) => {
+      const key = (dir * (q.ms - nowMs)) / HOUR, at = spot[i];
+      const n = wall.key.length;
+      wall.pos.push(at.x, BASE, at.z, at.x, at.y, at.z); wall.up.push(0, 1); wall.key.push(key, key);
+      const along = spot[Math.min(run.length - 1, i + 1)].clone().sub(spot[Math.max(0, i - 1)]).normalize();
+      const out = new Vector3(at.x, 0, at.z).normalize(), up = new Vector3().crossVectors(along, out).normalize();
+      if (up.y < 0) up.negate();
+      const ring = rail.key.length;
+      for (let k = 0; k < SIDES; k += 1) {
+        const a = (k / SIDES) * Math.PI * 2, nx = out.clone().multiplyScalar(Math.cos(a)).addScaledVector(up, Math.sin(a));
+        rail.pos.push(at.x + nx.x * R, at.y + nx.y * R, at.z + nx.z * R); rail.normal.push(nx.x, nx.y, nx.z); rail.key.push(key);
+      }
+      if (i === run.length - 1) return;
+      wall.index.push(n, n + 2, n + 1, n + 1, n + 2, n + 3);
+      for (let k = 0; k < SIDES; k += 1) { const c = ring + k, d = ring + ((k + 1) % SIDES); rail.index.push(c, d, c + SIDES, d, d + SIDES, c + SIDES); }
+    });
+  }
+  if (!wall.index.length) return { group, show: () => {} };
+  const uHours = { value: 0 }, uAlpha = { value: 1 };
+  const geo = new BufferGeometry();
+  geo.setAttribute("position", new Float32BufferAttribute(wall.pos, 3));
+  geo.setAttribute("aUp", new Float32BufferAttribute(wall.up, 1));
+  geo.setAttribute("aKey", new Float32BufferAttribute(wall.key, 1));
+  geo.setIndex(wall.index);
+  const curtain = new Mesh(geo, new ShaderMaterial({
+    transparent: true, depthWrite: false, side: DoubleSide, uniforms: { uColor: { value: color }, uAlpha, uHours },
+    vertexShader: "attribute float aUp, aKey; varying float vUp, vKey; void main() { vUp = aUp; vKey = aKey; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
+    // Denser toward the value, with a fine pleat at each whole hour and a bright leading edge while it unrolls.
+    fragmentShader: "uniform vec3 uColor; uniform float uAlpha, uHours; varying float vUp, vKey; void main() { if (vKey > uHours) discard; float w = fwidth(vKey); float pleat = 1.0 - smoothstep(w, w * 2.2, abs(fract(vKey + 0.5) - 0.5)); float lead = exp(-(uHours - vKey) * 7.0) * step(uHours, 23.9); gl_FragColor = vec4(uColor, uAlpha * (mix(0.10, 0.46, vUp * vUp) + 0.16 * pleat + 0.3 * lead));\n#include <colorspace_fragment>\n}",
+  }));
   curtain.renderOrder = 2;
-  const edge: LineSegments2 = segments(line, color, { width: o.width });
+  const tube = new BufferGeometry();
+  tube.setAttribute("position", new Float32BufferAttribute(rail.pos, 3));
+  tube.setAttribute("normal", new Float32BufferAttribute(rail.normal, 3));
+  tube.setAttribute("aKey", new Float32BufferAttribute(rail.key, 1));
+  tube.setIndex(rail.index);
+  const material = lacquer(color, env, { rough: 0.35 });
+  material.side = DoubleSide;
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uHours = uHours;
+    shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\nattribute float aKey; varying float vKey;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvKey = aKey;");
+    shader.fragmentShader = shader.fragmentShader.replace("#include <common>", "#include <common>\nuniform float uHours; varying float vKey;").replace("#include <clipping_planes_fragment>", "#include <clipping_planes_fragment>\nif (vKey > uHours) discard;");
+  };
+  const edge = new Mesh(tube, material);
   edge.renderOrder = 3;
+  edge.frustumCulled = curtain.frustumCulled = false;
   group.add(curtain, edge);
   return {
     group,
     show(hours, alpha) {
-      let count = parts.findIndex((p) => p.key > hours);
-      if (count < 0) count = parts.length;
-      group.visible = count > 0 && alpha > 0.01;
-      geo.setDrawRange(0, count * 6);
-      edge.geometry.instanceCount = count;
-      mat.uniforms.uAlpha.value = alpha;
-      edge.material.opacity = alpha;
+      group.visible = hours > 0.001 && alpha > 0.01;
+      uHours.value = hours; uAlpha.value = alpha; material.opacity = alpha;
     },
   };
 }
@@ -96,6 +116,7 @@ function ribbon(points: Reading[], color: Color, y: (v: number) => number, nowMs
 export function createDial(ctx: EnvContext, data: JourneyData) {
   const p = ctx.palette;
   const group = new Group();
+  const env = studio(ctx.renderer);
   const { nowMs, pairs, hours, days, measures } = data;
   const nowB = hourBearing(nowMs);
   const weekB = nowB + 35 + 360;
@@ -113,14 +134,19 @@ export function createDial(ctx: EnvContext, data: JourneyData) {
   const marks: number[] = [];
   for (let h = 0; h < 24; h += 1) {
     const long = h % 6 === 0;
-    marks.push(...onCircle(h * 15, DIAL_R + 0.3, 0.1).toArray(), ...onCircle(h * 15, DIAL_R + (long ? 1.05 : 0.6), 0.1).toArray());
+    marks.push(...onCircle(h * 15, DIAL_R + (long ? 0.12 : 0.22), BASE + 0.008).toArray(), ...onCircle(h * 15, DIAL_R + 0.38, BASE + 0.008).toArray());
   }
-  const rim = polyline(circle(DIAL_R, BASE, 160), p.ink, { width: 1.6, opacity: 0.7 });
-  const ticks = segments(marks, p.ink, { width: 1.4, opacity: 0.6 });
-  face.add(rim, ticks);
+  const ceramic = lacquer(p.body.clone().multiplyScalar(p.dark ? 1 : 0.62), env, { rough: 0.5, env: 0.5 }), steel = lacquer(p.metal, env, { rough: 0.3, metal: 0.85, env: 1.1 });
+  const rim = rimOf(DIAL_R - 0.42, DIAL_R + 0.42, BASE, ceramic), lip = rimOf(DIAL_R + 0.42, DIAL_R + 0.5, BASE + 0.02, steel);
+  const ticks = segments(marks, p.ink, { width: 1.4, opacity: 0.75 });
+  face.add(rim, lip, ticks);
   group.add(face);
+  // The instrument's shadow on the land, from the same light.
+  const under = new Mesh(new CircleGeometry(12.5, 64), new ShadowMaterial({ opacity: 0.3 }));
+  under.rotation.x = -Math.PI / 2; under.position.y = 0.075; under.receiveShadow = true;
+  group.add(under);
   const faceOn = () => presence(g(), CH.behind, CH.ahead) > 0.5;
-  for (const h of [0, 6, 12, 18]) ctx.label({ text: `${String(h).padStart(2, "0")}:00`, kind: "mute", at: onCircle(h * 15, DIAL_R + 1.7, 0.1), when: faceOn });
+  for (const h of [0, 6, 12, 18]) ctx.label({ text: `${String(h).padStart(2, "0")}:00`, kind: "mute", at: onCircle(h * 15, DIAL_R + 1.25, 0.1), when: faceOn });
 
   /** Rings at round values, named on the viewer's side. */
   const rings = METRICS.map((m) => {
@@ -150,13 +176,20 @@ export function createDial(ctx: EnvContext, data: JourneyData) {
     return [m.id, scaleFor([m.obs, m.fc].filter((v): v is number => v !== null), SMALLEST[m.id])];
   })) as Record<string, Scale>;
   const measure = () => measures.find((m) => m.id === journey.get().measure) ?? measures[0];
+  const full = new CylinderGeometry(0.47, 0.47, TALL, 56, 1, true);
   const post = (color: Color, side: 1 | -1) => {
-    const body = new Mesh(new CylinderGeometry(0.34, 0.34, 1, 40), solid(color, { rough: 0.45, opacity: 0.999 }));
-    body.castShadow = true;
-    const reach = new Mesh(new CylinderGeometry(0.018, 0.018, 1, 8), solid(color, { glow: 0.5 }));
+    const body = columnOf(color, env, 0.36);
+    // A clear tube to the top of the scale: what is empty is as readable as what is filled.
+    const tube = new Mesh(full, glass(p.dark ? p.ink : new Color("#ffffff")));
+    tube.position.y = BASE + TALL / 2; tube.renderOrder = 4;
+    const seat = rimOf(0.02, 0.74, BASE, ceramic, 56), collar = rimOf(0.47, 0.56, BASE + 0.07, steel, 56);
+    seat.castShadow = true;
+    const reach = new Mesh(new CylinderGeometry(0.016, 0.016, 1, 8), solid(color, { glow: 0.5, opacity: 0.999 }));
     reach.quaternion.setFromUnitVectors(new Vector3(0, 1, 0), tangent);
-    posts.add(body, reach);
-    return { body, reach, side, height: 0, at: new Vector3() };
+    const stand = new Group();
+    stand.add(body.group, tube, seat, collar);
+    posts.add(stand, reach);
+    return { body, tube, seat, collar, stand, reach, side, height: 0, at: new Vector3() };
   };
   const obsPost = post(p.obs, 1);
   const fcPost = post(p.fc, -1);
@@ -164,7 +197,7 @@ export function createDial(ctx: EnvContext, data: JourneyData) {
   const spine = polyline([new Vector3(), new Vector3(0, TALL, 0)], p.ink, { width: 1.4, opacity: 0.75 });
   const ladderGroup = new Group();
   ladderGroup.add(ladder, spine);
-  ladderGroup.position.copy(nowAt).addScaledVector(tangent, 2).setY(BASE);
+  ladderGroup.position.copy(nowAt).addScaledVector(tangent, 2.15).setY(BASE);
   ladderGroup.rotation.y = -nowB * RAD;
   posts.add(ladderGroup);
   const readingsOn = () => presence(g(), CH.readings) > 0.5;
@@ -185,14 +218,14 @@ export function createDial(ctx: EnvContext, data: JourneyData) {
   // ---- Last 24 hours -------------------------------------------------------------------------
   const past = <T extends Reading>(list: T[]) => list.filter((q) => q.ms <= nowMs && q.ms >= nowMs - 24 * HOUR);
   const modelNow = valueAt(data.modelled, nowMs);
-  const obsRibbon = ribbon(past(data.observed), p.obs, tempY, nowMs, -1, { r: DIAL_R + 0.02, width: 3 });
-  const fcRibbon = ribbon(modelNow === null ? past(data.modelled) : [...past(data.modelled).filter((q) => q.ms < nowMs), { ms: nowMs, v: modelNow }], p.fc, tempY, nowMs, -1, { r: DIAL_R - 0.02, width: 3 });
+  const obsRibbon = ribbon(past(data.observed), p.obs, tempY, nowMs, -1, DIAL_R + 0.09, env);
+  const fcRibbon = ribbon(modelNow === null ? past(data.modelled) : [...past(data.modelled).filter((q) => q.ms < nowMs), { ms: nowMs, v: modelNow }], p.fc, tempY, nowMs, -1, DIAL_R - 0.09, env);
   group.add(obsRibbon.group, fcRibbon.group);
 
   const zeroY = BASE + TALL * 0.45;
   const perDegree = TALL / (tempScale.max - tempScale.min);
-  const finMat = new MeshStandardMaterial({ color: p.ink, roughness: 0.6, transparent: true, opacity: 0.8 });
-  const fins = new InstancedMesh(new CylinderGeometry(0.06, 0.06, 1, 10), finMat, Math.max(1, pairs.length));
+  const finMat = lacquer(p.ink, env, { rough: 0.4, opacity: 0.8 });
+  const fins = new InstancedMesh(new CylinderGeometry(0.05, 0.05, 1, 14), finMat, Math.max(1, pairs.length));
   fins.frustumCulled = false;
   const zero = polyline(circle(DIAL_R, zeroY, 160), p.ink, { width: 2, opacity: 0 });
   group.add(fins, zero);
@@ -202,21 +235,25 @@ export function createDial(ctx: EnvContext, data: JourneyData) {
 
   // ---- Next 24 hours -------------------------------------------------------------------------
   const ahead = rings.map((r) => {
-    const band = ribbon(hours.filter((h) => h[r.id] !== null).map((h) => ({ ms: h.ms, v: h[r.id]! })), p.fc, r.y, nowMs, 1, { r: DIAL_R, width: 3 });
+    const band = ribbon(hours.filter((h) => h[r.id] !== null).map((h) => ({ ms: h.ms, v: h[r.id]! })), p.fc, r.y, nowMs, 1, DIAL_R, env);
     group.add(band.group);
     return { id: r.id, band, y: r.y, alpha: 0 };
   });
 
   // ---- The hand ------------------------------------------------------------------------------
   const hand = new Group();
-  const arm = polyline([new Vector3(0, 0.12, -0.9), new Vector3(0, 0.12, -DIAL_R)], p.ink, { width: 2 });
-  const staff = polyline([new Vector3(0, BASE, -DIAL_R), new Vector3(0, BASE + TALL + 0.35, -DIAL_R)], p.ink, { width: 1.6, opacity: 0.8 });
-  const bead = (color: Color) => new Mesh(new SphereGeometry(0.2, 24, 16), solid(color, { rough: 0.35, glow: 0.25 }));
+  const arm = new Mesh(new BoxGeometry(0.07, 0.035, DIAL_R - 0.7), steel);
+  arm.position.set(0, BASE + 0.06, -(DIAL_R - 0.7) / 2 - 0.7); arm.castShadow = true;
+  const hub = rimOf(0.34, 0.78, BASE + 0.1, steel, 72);
+  const staffMat = lacquer(p.ink, env, { rough: 0.4 });
+  const staff = new Mesh(new CylinderGeometry(0.018, 0.026, TALL + 0.35, 12), staffMat);
+  staff.position.set(0, BASE + (TALL + 0.35) / 2, -DIAL_R);
+  const bead = (color: Color) => new Mesh(new SphereGeometry(0.2, 40, 28), lacquer(color, env, { rough: 0.22, env: 0.9 }));
   const obsBead = bead(p.obs);
   const fcBead = bead(p.fc);
   const diffBead = bead(p.ink);
   for (const b of [obsBead, fcBead, diffBead]) { b.position.z = -DIAL_R; b.castShadow = true; hand.add(b); }
-  hand.add(arm, staff);
+  hand.add(arm, hub, staff);
   group.add(hand);
   let handB = nowB;
   const handLabel = ctx.label({ text: "", lead: true, at: () => onCircle(handB, DIAL_R, BASE + TALL + 0.45), when: () => presence(g(), CH.behind, CH.ahead) > 0.5 && (inAhead() ? hours.length > 0 : pairs.length > 0) });
@@ -227,16 +264,18 @@ export function createDial(ctx: EnvContext, data: JourneyData) {
   const dayB = (i: number) => weekB - (i - (days.length - 1) / 2) * 11.5;
   const bars = days.map((d, i) => {
     if (d.low === null || d.high === null) return null;
-    const mat = solid(p.fc, { rough: 0.5, opacity: 0.999 });
-    const bar = new Mesh(new CylinderGeometry(0.36, 0.36, 1, 40), mat);
-    bar.castShadow = true;
+    const bar = columnOf(p.fc, env, 0.36), at = onCircle(dayB(i), DIAL_R, 0);
+    const tube = new Mesh(full, glass(p.dark ? p.ink : new Color("#ffffff"))), seat = rimOf(0.02, 0.66, BASE, ceramic, 56);
+    tube.position.set(at.x, BASE + TALL / 2, at.z); tube.renderOrder = 4;
+    seat.position.copy(at); bar.group.position.copy(at);
+    week.add(tube, seat);
     const foot = polyline([onCircle(dayB(i), DIAL_R, 0.08), onCircle(dayB(i), DIAL_R, tempY(d.low))], p.contour, { width: 1.2 });
-    week.add(bar, foot);
+    week.add(bar.group, foot);
     ctx.label({
       text: d.label.split(" ")[0], sub: `${Math.round(d.high)}° / ${Math.round(d.low)}°`, kind: "plain", lead: false, at: onCircle(dayB(i), DIAL_R, tempY(d.high) + 0.2), when: () => presence(g(), CH.week) > 0.6,
       inspect: { id: `day-${i}`, title: d.label, body: `Forecast low ${Math.round(d.low)} °C, high ${Math.round(d.high)} °C${d.rain === null ? "" : `, rain chance ${Math.round(d.rain)}%`}. The bar runs from the low to the high on the same scale as the hours before it.`, zoom: 0.75 },
     });
-    return { bar, foot, mat, low: tempY(d.low), high: tempY(d.high), grow: 0 };
+    return { bar, tube, seat, foot, low: tempY(d.low), high: tempY(d.high), grow: 0 };
   });
 
   // ---- Every frame ---------------------------------------------------------------------------
@@ -271,18 +310,24 @@ export function createDial(ctx: EnvContext, data: JourneyData) {
     const m = measure();
     const y = toY(scales[m.id]);
     for (const [q, v] of [[obsPost, m.obs], [fcPost, m.fc]] as const) {
-      const full = v === null ? 0 : y(v) - BASE;
-      q.height = ease(q.height, full, 7, dt);
-      const h = Math.max(0.001, q.height * (at < 5 ? rise : 1));
+      q.height = ease(q.height, v === null ? 0 : y(v) - BASE, 5, dt);
+      // The stand comes up first, the colour fills it a beat later, and the second source follows the first.
+      const late = q.side === 1 ? 0 : 0.12;
+      const stands = at < 4.4 ? ramp(3.42 + late, 3.95 + late, at) : 1, fills = at < 4.4 ? ramp(3.66 + late, 4.28 + late, at) : 1;
+      const h = Math.max(0.002, q.height * fills), gone = ramp(5, 5.5, at);
       const off = q.side * 0.85 * (1 - closing);
-      q.body.visible = q.reach.visible = v !== null;
-      q.body.position.copy(nowAt).addScaledVector(tangent, off).setY(BASE + h / 2);
-      const thin = at < 5 ? 1 : Math.max(0.05, 1 - closing);
-      q.body.scale.set(thin, h, thin);
-      q.at.copy(q.body.position).setY(BASE + h + 0.05);
-      q.reach.position.copy(nowAt).addScaledVector(tangent, 0).setY(BASE + h);
-      q.reach.scale.y = 2.4 * (1 - closing);
-      q.reach.material.opacity = ramp(0.6, 1, rise);
+      q.body.group.visible = q.reach.visible = v !== null;
+      q.stand.position.copy(nowAt).addScaledVector(tangent, off).setY(0);
+      q.body.set(BASE, BASE + h, at < 5 ? 1 : Math.max(0.12, 1 - closing), v === null ? 0 : 1 - ramp(5.5, 5.75, at));
+      q.tube.scale.set(1, Math.max(0.001, stands * (1 - gone)), 1);
+      q.tube.position.y = BASE + (TALL / 2) * q.tube.scale.y;
+      (q.tube.material as ShaderMaterial).uniforms.uAlpha.value = stands * (1 - gone);
+      q.seat.scale.setScalar(Math.max(0.001, stands * (1 - gone)));
+      q.collar.scale.setScalar(Math.max(0.001, stands * (1 - gone)));
+      q.at.copy(q.stand.position).setY(BASE + h + 0.05);
+      q.reach.position.copy(nowAt).setY(BASE + h);
+      q.reach.scale.y = 2.4 * (1 - closing) * fills;
+      q.reach.material.opacity = ramp(0.6, 1, fills) * (1 - closing);
     }
     const scale = scales[m.id];
     ladder.geometry.instanceCount = scale.ticks.length;
@@ -295,8 +340,11 @@ export function createDial(ctx: EnvContext, data: JourneyData) {
     // Face, rings and ribbons.
     const faceA = presence(at, CH.behind, CH.ahead);
     face.visible = faceA > 0.01;
-    rim.material.opacity = 0.7 * faceA;
-    ticks.material.opacity = 0.6 * faceA;
+    // The rim is drawn outward from under the posts and lies down again when it goes.
+    rim.scale.set(1, Math.max(0.001, faceA), 1); lip.scale.y = rim.scale.y;
+    ceramic.opacity = steel.opacity = Math.max(faceA, rise, presence(at, CH.week));
+    ticks.material.opacity = 0.75 * faceA;
+    under.material.opacity = 0.34 * Math.max(rise, faceA, presence(at, CH.week));
     const ringA = Math.max(presence(at, CH.behind, CH.week), 0);
     for (const r of rings) {
       r.alpha = ease(r.alpha, r.on() ? 1 : 0, 8, dt);
@@ -342,7 +390,7 @@ export function createDial(ctx: EnvContext, data: JourneyData) {
     // The hand names one hour: measured and modelled behind us, modelled only ahead.
     const handA = presence(at, CH.behind, CH.ahead);
     hand.visible = handA > 0.05 && (ahead24 ? hours.length > 0 : pairs.length > 0);
-    arm.material.opacity = staff.material.opacity = handA * 0.85;
+    staffMat.opacity = handA;
     if (hand.visible) {
       if (ahead24) {
         const h = hours[now.index];
@@ -377,13 +425,14 @@ export function createDial(ctx: EnvContext, data: JourneyData) {
       const today = days.length ? stepOf(real, CH.week, days.length) : -1;
       bars.forEach((b, i) => {
         if (!b) return;
-        const up = at < 10 ? clamp01(ramp(9.2 + i * 0.06, 9.55 + i * 0.06, at)) : weekA;
-        const h = Math.max(0.001, (b.high - b.low) * up);
-        b.bar.position.copy(onCircle(dayB(i), DIAL_R, b.low + h / 2));
-        b.grow = ease(b.grow, i === today ? 1 : 0, 9, dt);
-        const w = 0.72 + 0.4 * b.grow;
-        b.bar.scale.set(w, h, w);
-        b.mat.opacity = (0.5 + 0.49 * b.grow) * Math.min(1, up * 3);
+        const up = at < 10 ? clamp01(ramp(9.25 + i * 0.07, 9.62 + i * 0.07, at)) : weekA;
+        b.grow = ease(b.grow, i === today ? 1 : 0, 6, dt);
+        const lift = clamp01(up * 1.5);
+        b.bar.set(b.low, b.low + (b.high - b.low) * ramp(0.25, 1, up), 0.72 + 0.34 * b.grow, (0.62 + 0.38 * b.grow) * lift);
+        b.tube.scale.set(0.8 + 0.2 * b.grow, Math.max(0.001, lift), 0.8 + 0.2 * b.grow);
+        b.tube.position.y = BASE + (TALL / 2) * lift;
+        (b.tube.material as ShaderMaterial).uniforms.uAlpha.value = lift * (0.45 + 0.55 * b.grow);
+        b.seat.scale.set(0.8 + 0.2 * b.grow, Math.max(0.001, lift), 0.8 + 0.2 * b.grow);
         b.foot.material.opacity = 0.8 * up;
       });
     }

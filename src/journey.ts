@@ -1,9 +1,9 @@
 /**
- * The Simple Weather journey, as arithmetic: where scrolling is, what that means for each chapter,
+ * The Simple Weather journey, as arithmetic: where it can rest, how it plays from one rest to the next,
  * and which values stand side by side. No DOM and no WebGL, so it can be tested.
  *
- * Progress `g` runs 0 to 12. Chapter i is pinned from 2i to 2i + 1, and 2i + 1 to 2i + 2 is the
- * stretch where it leaves and the next one arrives.
+ * Progress `g` runs 0 to 12. Chapter i is on stage from 2i to 2i + 1, and 2i + 1 to 2i + 2 is the
+ * stretch where it leaves and the next one arrives. The visitor's scroll chooses a rest; time plays the way there.
  */
 import type { NepalWeatherResponse } from "./contracts";
 import { parseNptIso, type ComparisonSummary } from "./simpleComparison.ts";
@@ -24,25 +24,46 @@ export const REPORT_STEPS = ["cloud", "wind", "visibility"] as const;
 export const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 export const ramp = (from: number, to: number, v: number) => { const t = clamp01((v - from) / (to - from)); return t * t * (3 - 2 * t); };
 
-export interface Span { top: number; height: number }
+/** Where the journey can stand still: the composed views. */
+export const RESTS = [0, 2.15, 2.5, 3, 4.4, 6.55, 7, 8, 8.5, 9, 10.07, 12] as const;
+/** Seconds each stretch between two rests is given, forwards. */
+const STRETCH = [4.2, 3.4, 3.6, 4.9, 6.0, 3.6, 4.4, 6.2, 6.2, 4.7, 4.7] as const;
+/** Scroll this short is a nudge, not an intention. */
+export const NUDGE_PX = 34;
 
-/** Progress for a scroll position. `view` is the height of the pinned stage. */
-export function progressAt(y: number, spans: Span[], view: number): number {
-  if (!spans.length) return 0;
-  for (let i = 0; i < spans.length; i += 1) {
-    const pin = Math.max(1, spans[i].height - view);
-    if (y <= spans[i].top + pin) return 2 * i + clamp01((y - spans[i].top) / pin);
-    const next = spans[i + 1];
-    if (next && y < next.top) return 2 * i + 1 + (y - spans[i].top - pin) / Math.max(1, next.top - spans[i].top - pin);
-  }
-  return 2 * (spans.length - 1) + 1;
+/** The last rest at or before `g`: the one its scroll position belongs to. */
+export const restIndex = (g: number) => RESTS.reduce<number>((best, r, i) => (r <= g + 1e-6 ? i : best), 0);
+/** `steps` rests onward (or back, when negative) from wherever `g` is, including between two rests. */
+export function restFrom(g: number, steps: number): number {
+  if (steps === 0) return g;
+  const i = steps > 0 ? restIndex(g) + steps : RESTS.findIndex((r) => r >= g - 1e-6) + steps;
+  return RESTS[Math.max(0, Math.min(RESTS.length - 1, i))];
+}
+/** How many rests one gesture has earned: the first at once, each further one for a full `span` of scrolling. */
+export const stepsFor = (px: number, span: number) => (Math.abs(px) < NUDGE_PX ? 0 : Math.sign(px) * (1 + Math.floor((Math.abs(px) - NUDGE_PX) / span)));
+
+/** Seconds from a to b. Long trips are played faster, not skipped; going back is quicker than going on. */
+export function playTime(a: number, b: number): number {
+  const lo = Math.min(a, b), hi = Math.max(a, b);
+  const sum = STRETCH.reduce<number>((s, secs, i) => s + secs * clamp01((hi - RESTS[i]) / (RESTS[i + 1] - RESTS[i])) - secs * clamp01((lo - RESTS[i]) / (RESTS[i + 1] - RESTS[i])), 0);
+  const long = sum > 5.6 ? 5.6 + (sum - 5.6) * 0.08 : sum;
+  return Math.max(0.9, long * (b < a ? 0.72 : 1));
 }
 
-/** The scroll position that gives progress `g` inside a chapter's pinned stretch. */
-export function scrollFor(g: number, spans: Span[], view: number): number {
-  const i = Math.min(spans.length - 1, Math.floor(g / 2));
-  const span = spans[i];
-  return span ? span.top + clamp01(g - 2 * i) * Math.max(1, span.height - view) : 0;
+/**
+ * One movement from `from` to `to`, starting at the speed the last one had, so a change of mind bends the
+ * path instead of breaking it. It answers at once, then takes most of its time to settle.
+ */
+export function glide(from: number, speed: number, to: number, secs: number): (t: number) => { g: number; speed: number; done: boolean } {
+  const WARP = 1.35, d = to - from;
+  const kick = 0.7 * d, own = (speed * secs) / WARP;
+  const v = Math.abs(own) > Math.abs(kick) && own * d > 0 ? Math.sign(own) * Math.min(Math.abs(own), Math.abs(d) * 1.8) : own * d < 0 ? own * 0.5 : kick;
+  return (t) => {
+    const u = clamp01(t / secs), w = 1 - (1 - u) ** WARP;
+    const g = from + v * w + (10 * d - 6 * v) * w ** 3 + (-15 * d + 8 * v) * w ** 4 + (6 * d - 3 * v) * w ** 5;
+    const dw = v + 3 * (10 * d - 6 * v) * w ** 2 + 4 * (-15 * d + 8 * v) * w ** 3 + 5 * (6 * d - 3 * v) * w ** 4;
+    return u >= 1 ? { g: to, speed: 0, done: true } : { g: Math.min(12, Math.max(0, g)), speed: (dw * WARP * (1 - u) ** (WARP - 1)) / secs, done: false };
+  };
 }
 
 /** The chapter being read: it changes halfway through the stretch between two. */
@@ -53,17 +74,6 @@ export const within = (g: number, chapter: number) => clamp01(g - 2 * chapter);
 export const presence = (g: number, a: number, b = a) => Math.min(a === 0 ? 1 : ramp(2 * a - 1, 2 * a, g), 1 - ramp(2 * b + 1, 2 * b + 2, g));
 
 export const stepOf = (g: number, chapter: number, steps: number) => Math.min(steps - 1, Math.floor(within(g, chapter) * steps));
-
-/** Reduced motion: the same stops, without travelling between them. */
-export function settled(g: number, hours: number, days: number): number {
-  const c = chapterOf(g);
-  const mid = (steps: number) => 2 * c + (stepOf(g, c, steps) + 0.5) / steps;
-  if (c === CH.report) return mid(REPORT_STEPS.length);
-  if (c === CH.behind) return within(g, c) < 0.5 ? 2 * c + 0.5 : 2 * c + 1;
-  if (c === CH.ahead) return hours > 1 ? 2 * c + Math.round(within(g, c) * (hours - 1)) / (hours - 1) : 2 * c;
-  if (c === CH.week) return days ? mid(days) : 2 * c;
-  return 2 * c;
-}
 
 /** Bearing on the 24-hour dial: midnight north, 06:00 east, noon south, roughly where the sun stands. */
 export const hourBearing = (ms: number) => ((((ms + NPT_MS) % DAY_MS) + DAY_MS) % DAY_MS) / DAY_MS * 360;
@@ -148,8 +158,13 @@ export function measuresNow(weather: NepalWeatherResponse, comparison: Compariso
   ];
 }
 
-/** How far a chapter's text is there: gone early in the crossing, back just before its own stage begins, so the scene has the crossing to itself. */
-export const textAt = (g: number, chapter: number) => ramp(2 * chapter - 0.32, 2 * chapter - 0.04, g) * (1 - ramp(2 * chapter + 1.04, 2 * chapter + 1.36, g));
+/** The first and last progress at which each chapter's text is up. */
+const TEXT: ReadonlyArray<readonly [number, number]> = [[0, 0], [2.15, 3], [4.4, 4.4], [6.55, 7], [8, 9], [10.07, 11], [12, 12]];
+export const chapterStart = (chapter: number) => TEXT[chapter][0];
+/** How far a chapter's text is there, and whether it is on its way in or out: the scene has the middle of each crossing to itself. */
+export const arriving = (g: number, chapter: number) => (chapter === 0 ? 1 : ramp(TEXT[chapter][0] - 0.46, TEXT[chapter][0] - 0.06, g));
+export const leaving = (g: number, chapter: number) => ramp(TEXT[chapter][1] + 0.05, TEXT[chapter][1] + 0.5, g);
+export const textAt = (g: number, chapter: number) => arriving(g, chapter) * (1 - leaving(g, chapter));
 
 // ---- Next 24 hours -------------------------------------------------------------------------
 

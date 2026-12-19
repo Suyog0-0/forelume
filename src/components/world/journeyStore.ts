@@ -1,10 +1,10 @@
 /**
  * Where the visitor is in the Simple Weather journey, shared by the page and the scene.
  * The page's controls write here and both sides read it, so text and 3D cannot disagree.
- * It changes on every scroll event, so components subscribe to a derived primitive, not to all of it.
+ * It changes on every frame of a movement, so components subscribe to a derived primitive, not to all of it.
  */
 import { useSyncExternalStore } from "react";
-import { progressAt, scrollFor, settled, textAt, type MeasureId, type Span } from "../../journey";
+import { arriving, chapterStart, glide, leaving, playTime, ramp, restFrom, restIndex, RESTS, stepsFor, textAt, type MeasureId } from "../../journey";
 
 export type Shown = "both" | "obs" | "fc" | "diff";
 export type AheadMetric = "temperature_2m" | "precipitation_probability" | "precipitation" | "wind_speed_10m";
@@ -14,17 +14,19 @@ export interface JourneyState {
   shown: Shown;
   measure: MeasureId;
   metric: AheadMetric;
-  /** An hour picked by hand. Scrolling on gives the choice back to the scroll position. */
+  /** An hour picked by hand. Moving on gives the choice back to the journey. */
   probeMs: number | null;
-  /** Reduced motion: stops instead of travel. */
+  /** Reduced motion: the same rests, without the way between them. */
   still: boolean;
   /** The free band of the stage per chapter on narrow screens, in px. */
   bands: Array<{ top: number; bottom: number }>;
   /** The browser cannot draw the scene, so the page must stand alone. */
   noScene: boolean;
+  /** It is night in the scene, so whatever lies over it takes the dark colours. */
+  night: boolean;
 }
 
-let state: JourneyState = { g: 0, shown: "both", measure: "temperature", metric: "temperature_2m", probeMs: null, still: false, bands: [], noScene: false };
+let state: JourneyState = { g: 0, shown: "both", measure: "temperature", metric: "temperature_2m", probeMs: null, still: false, bands: [], noScene: false, night: false };
 const listeners = new Set<() => void>();
 
 export const journey = {
@@ -42,68 +44,205 @@ export function useJourney<T extends string | number | boolean | null>(pick: (s:
   return useSyncExternalStore(journey.subscribe, () => pick(state));
 }
 
-let spans: Span[] = [];
-let view = 1;
+// ---- From scroll to movement -----------------------------------------------------------------
+// The stage is pinned, so inside it the scroll position shows nothing by itself: it says which rest the
+// visitor wants. A gesture picks the rest, time plays the way there, and once the hand is off the wheel
+// the scroll position is put where that rest lives. Nothing on screen moves when that happens, so the
+// browser's scroll is never held, slowed or fought.
 
-/** Scroll to a point of the journey, e.g. from the chapter bar or an hour button. */
-export function travel(g: number) {
-  window.scrollTo({ top: Math.ceil(scrollFor(g, spans, view)), behavior: state.still ? "auto" : "smooth" });
+/** Scroll between two rests, in stage heights. Long enough that one flick of a trackpad is one movement. */
+const SPAN = 1.35;
+const QUIET_MS = 150;
+
+let view = 1;
+let goal = 0;
+let speed = 0;
+let move: { at: (t: number) => { g: number; speed: number; done: boolean }; t: number; secs: number; from: number } | null = null;
+let raf = 0;
+let last = 0;
+let synced: number | null = null;
+let onMove: () => void = () => {};
+
+const span = () => view * SPAN;
+const end = () => span() * (RESTS.length - 1);
+const homeOf = (g: number) => Math.round(restIndex(g) * span());
+
+/** True when this scroll position was set by the journey, not by the visitor. */
+export const wasSynced = (y: number) => synced !== null && Math.abs(y - synced) < 2;
+const sync = () => {
+  const y = homeOf(goal);
+  if (window.scrollY > end() + 1 || Math.abs(window.scrollY - y) < 1) return;
+  synced = y;
+  window.scrollTo({ top: y, behavior: "instant" });
+};
+
+const play = (now: number) => {
+  raf = 0;
+  if (!move) return;
+  // Counted in frames shown, so a stall pauses the movement rather than skipping part of it.
+  move.t += last ? Math.min(0.05, (now - last) / 1000) : 1 / 60;
+  last = now;
+  const next = move.at(move.t);
+  speed = next.speed;
+  if (next.done) { move = null; last = 0; }
+  journey.set({ g: next.g });
+  onMove();
+  if (move) raf = requestAnimationFrame(play);
+};
+
+function head(to: number) {
+  if (to === goal && (move || state.g === to)) return;
+  goal = to;
+  journey.set({ probeMs: null });
+  if (state.still) { move = null; speed = 0; journey.set({ g: to }); onMove(); return; }
+  const secs = playTime(state.g, to);
+  move = { at: glide(state.g, speed, to, secs), t: 0, secs, from: state.g };
+  if (!raf) { last = 0; raf = requestAnimationFrame(play); }
 }
 
-/** Follows native scroll over the chapters inside `root`. Returns its cleanup. */
-export function trackJourney(root: HTMLElement, counts: () => { hours: number; days: number }): () => void {
-  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
-  let probeFrom = 0;
-  let lastProbe: number | null = null;
-  const fills = () => root.querySelectorAll<HTMLElement>("[data-fill]");
+/** Go to a point of the journey, e.g. from the chapter bar or an hour button. */
+export function travel(g: number) {
+  head(g);
+  sync();
+}
 
-  const follow = () => {
-    const raw = progressAt(window.scrollY, spans, view);
-    const { hours, days } = counts();
-    const g = reduce.matches ? settled(raw, hours, days) : raw;
-    if (state.probeMs !== lastProbe) { lastProbe = state.probeMs; probeFrom = raw; }
-    const keep = state.probeMs !== null && Math.abs(raw - probeFrom) < 0.06;
-    journey.set({ g, still: reduce.matches, probeMs: keep ? state.probeMs : null });
-    const last = spans.at(-1);
-    // Past the last chapter there is no next one to count toward; its text leaves with the page.
-    const leaving = last ? Math.max(0, (window.scrollY - last.top - last.height + view) / view) : 0;
-    root.querySelectorAll<HTMLElement>(".ch-body").forEach((el, i) => { el.style.opacity = state.noScene ? "" : textAt(i === spans.length - 1 ? raw + leaving : raw, i).toFixed(3); });
-    fills().forEach((el, i) => { el.style.transform = `scaleX(${Math.min(1, Math.max(0, (raw - 2 * i + 0.5) / 2)).toFixed(3)})`; });
-  };
-  const measure = () => {
-    const pins = [...root.querySelectorAll<HTMLElement>("[data-chapter]")];
-    const stage = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--topbar-actual-h")) || 57;
-    const first = pins[0]?.firstElementChild as HTMLElement | null;
-    view = first ? parseFloat(getComputedStyle(first).minHeight) || first.offsetHeight : 1;
-    spans = pins.map((el) => ({ top: el.getBoundingClientRect().top + window.scrollY - stage, height: el.offsetHeight }));
-    const bands = pins.map((el, i) => {
-      const h = el.querySelector<HTMLElement>(".ch-body")?.offsetHeight ?? 0;
-      return i === 0 ? { top: Math.min(h + 20, view - 150), bottom: view - 8 } : { top: 56, bottom: Math.max(190, view - h - 20) };
+/** Plays the journey from native scroll over the pinned stage inside `root`. Returns its cleanup. */
+export function trackJourney(root: HTMLElement): () => void {
+  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const bodies = [...root.querySelectorAll<HTMLElement>(".ch-body")];
+  const fills = [...root.querySelectorAll<HTMLElement>("[data-fill]")];
+  const shown: string[] = [];
+
+  /** Text leaves upward and arrives from below, one line after another, on the same clock as the camera. */
+  const paint = () => {
+    if (state.noScene) return;
+    bodies.forEach((body, i) => {
+      const into = arriving(state.g, i), out = leaving(state.g, i);
+      const key = `${into.toFixed(3)}|${out.toFixed(3)}`;
+      if (shown[i] === key) return;
+      shown[i] = key;
+      // A line React adds while its chapter is away must be away too.
+      body.style.opacity = into > 0 && out < 1 ? "" : "0";
+      const lines = [...body.children] as HTMLElement[];
+      lines.forEach((el, k) => {
+        const lag = Math.min(0.5, k * 0.085);
+        const a = ramp(lag, lag + 0.5, into), b = ramp(lag * 0.5, lag * 0.5 + 0.7, out);
+        el.style.opacity = (a * (1 - b)).toFixed(3);
+        const y = state.still ? 0 : (1 - a) * (34 + k * 6) - b * (26 + k * 3);
+        el.style.transform = Math.abs(y) < 0.05 ? "" : `translate3d(0, ${y.toFixed(2)}px, 0)`;
+      });
     });
-    journey.set({ bands });
-    follow();
+    fills.forEach((el, i) => { el.style.transform = `scaleX(${Math.min(1, Math.max(0, (state.g - 2 * i + 0.5) / 2)).toFixed(3)})`; });
   };
+  onMove = paint;
+
+  let lastY = window.scrollY;
+  let lastAt = 0;
+  let from = lastY;      // where this gesture began
+  let dir = 0;
+  let taken = 0;         // rests this gesture has already been given
+  let spare = 0;         // scrolling done while a movement was still young
+  let touching = false;
+  let wheelLow = 0;
+  let quiet = 0;
+
+  const begin = (y: number) => { from = y; taken = 0; };
+  const onScroll = () => {
+    const y = window.scrollY;
+    if (wasSynced(y)) { lastY = y; from = y; return; }
+    synced = null;
+    const dy = y - lastY, now = performance.now();
+    if (dy === 0) return;
+    const outside = lastY > end() + 1;
+    if (now - lastAt > QUIET_MS || Math.sign(dy) !== dir) { begin(lastY); spare = 0; }
+    dir = Math.sign(dy); lastAt = now; lastY = y;
+    window.clearTimeout(quiet);
+    quiet = window.setTimeout(settle, QUIET_MS);
+
+    if (y >= end() - 1) { head(12); begin(y); return; }
+    if (y <= 0) { head(0); begin(y); return; }
+    // Coming back up out of the page below: land on the last view first.
+    if (outside) { begin(end() - span() * 0.5); return; }
+
+    const steps = stepsFor(y - from, span());
+    if (Math.abs(steps) <= taken) return;
+    const onward = move && Math.sign(goal - move.from) === dir;
+    if (taken === 0 && onward && move && move.t < move.secs * 0.55 && move.t > 0) {
+      // Still the same intention: let the movement finish, unless the scrolling clearly means further.
+      spare += Math.abs(dy);
+      if (spare < span() * 0.55) return;
+      spare = 0;
+    }
+    const add = (Math.abs(steps) - taken) * dir;
+    taken = Math.abs(steps);
+    // Turning round halfway goes back to the rest just left, not the one before it.
+    head(restFrom(move && !onward ? state.g : goal, add));
+  };
+  const settle = () => { if (!touching) { begin(window.scrollY); sync(); } };
+
+  // A fresh flick while the last one is still coasting is a new gesture; scroll events alone cannot tell.
+  const onWheel = (e: WheelEvent) => {
+    const force = Math.abs(e.deltaY);
+    if (force > wheelLow * 2.5 + 18 && performance.now() - lastAt < QUIET_MS && wheelLow > 0) { begin(window.scrollY); wheelLow = force; }
+    wheelLow = performance.now() - lastAt > QUIET_MS ? force : Math.min(wheelLow || force, force);
+  };
+  const onTouch = (e: TouchEvent) => {
+    touching = e.touches.length > 0;
+    if (!touching) { window.clearTimeout(quiet); quiet = window.setTimeout(settle, QUIET_MS * 2); }
+  };
+
+  const measure = () => {
+    const stage = root.querySelector<HTMLElement>(".ch-stage");
+    const was = view;
+    view = Math.max(1, stage?.offsetHeight ?? 1);
+    const nav = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--nav-room")) || 0;
+    const bands = bodies.map((el, i) => (i === 0 ? { top: Math.min(56 + el.offsetHeight + 12, view - 150), bottom: view - nav } : { top: 24, bottom: Math.max(190, view - nav - el.offsetHeight - 24) }));
+    journey.set({ bands });
+    if (was !== view) sync();
+  };
+  const onReduce = () => { journey.set({ still: reduce.matches }); if (reduce.matches && move) { move = null; speed = 0; journey.set({ g: goal }); } shown.length = 0; paint(); };
   // Tabbing can reach a chapter before the scroll does: go straight there, so focus is never on unseen text.
   const onFocus = (e: FocusEvent) => {
     const body = (e.target as Element).closest<HTMLElement>(".ch-body");
     if (!body || state.noScene) return;
-    const i = [...root.querySelectorAll(".ch-body")].indexOf(body);
-    if (textAt(state.still ? progressAt(window.scrollY, spans, view) : state.g, i) < 0.95) window.scrollTo({ top: Math.ceil(scrollFor(2 * i + 0.02, spans, view)), behavior: "instant" });
+    const i = bodies.indexOf(body);
+    if (textAt(state.g, i) > 0.95 && window.scrollY <= end() + 1) return;
+    move = null; speed = 0; goal = chapterStart(i);
+    journey.set({ g: goal, probeMs: null });
+    paint();
+    synced = homeOf(goal);
+    window.scrollTo({ top: synced, behavior: "instant" });
   };
-  root.addEventListener("focusin", onFocus);
+
   const ro = new ResizeObserver(measure);
   ro.observe(root);
-  root.querySelectorAll(".ch-body").forEach((el) => ro.observe(el));
-  window.addEventListener("resize", measure);
-  window.addEventListener("scroll", follow, { passive: true });
-  reduce.addEventListener("change", follow);
+  bodies.forEach((el) => ro.observe(el));
   measure();
+  // Arriving with a scroll position already (reload, back): be there, without playing the way.
+  goal = window.scrollY >= end() - 1 ? 12 : RESTS[Math.max(0, Math.min(RESTS.length - 1, Math.round(window.scrollY / span())))];
+  journey.set({ g: goal, still: reduce.matches });
+  paint();
+  root.addEventListener("focusin", onFocus);
+  window.addEventListener("scroll", onScroll, { passive: true });
+  window.addEventListener("wheel", onWheel, { passive: true });
+  window.addEventListener("touchstart", onTouch, { passive: true });
+  window.addEventListener("touchend", onTouch, { passive: true });
+  window.addEventListener("touchcancel", onTouch, { passive: true });
+  reduce.addEventListener("change", onReduce);
+  const offScene = journey.subscribe(() => { if (state.noScene) bodies.forEach((b) => { b.style.opacity = ""; for (const el of b.children) (el as HTMLElement).style.cssText = ""; }); });
   return () => {
     ro.disconnect();
+    offScene();
+    cancelAnimationFrame(raf);
+    window.clearTimeout(quiet);
+    raf = 0; move = null; speed = 0; goal = 0; last = 0; synced = null; onMove = () => {};
     root.removeEventListener("focusin", onFocus);
-    window.removeEventListener("resize", measure);
-    window.removeEventListener("scroll", follow);
-    reduce.removeEventListener("change", follow);
+    window.removeEventListener("scroll", onScroll);
+    window.removeEventListener("wheel", onWheel);
+    window.removeEventListener("touchstart", onTouch);
+    window.removeEventListener("touchend", onTouch);
+    window.removeEventListener("touchcancel", onTouch);
+    reduce.removeEventListener("change", onReduce);
     journey.set({ g: 0, probeMs: null });
   };
 }

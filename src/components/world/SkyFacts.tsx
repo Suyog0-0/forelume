@@ -25,7 +25,7 @@ export default function SkyFacts({ observation, sky, ageMinutes }: { observation
         <div><dt>Report</dt><dd>{when}{ageMinutes !== null ? `, ${ageMinutes} min ago` : ""}</dd></div>
       </dl>
       <details className="sky-raw"><summary>Raw METAR</summary><code>{observation.raw_metar}</code></details>
-      <p className="sky-credit">Cloud heights are above the airport. Terrain: Copernicus DEM GLO-90 via Open-Meteo. Shading follows the sun's position at report time.</p>
+      <p className="sky-credit">Cloud heights are above the airport. Terrain: NASA SRTM via OpenTopoData. Shading follows the sun's position at report time.</p>
     </Panel>
   );
 }

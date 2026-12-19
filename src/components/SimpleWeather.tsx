@@ -18,7 +18,7 @@ import StatusBadge from "./ui/StatusBadge";
 import { AheadChapter, BehindChapter, Chapter, ChapterBar, CloseChapter, ReadingsChapter, ReportChapter, WeekChapter } from "./simple/Chapters";
 import SkyFacts from "./world/SkyFacts";
 import { skyDataFrom } from "./world/fromReport";
-import { trackJourney, travel } from "./world/journeyStore";
+import { trackJourney, travel, useJourney } from "./world/journeyStore";
 import { useWorldData, type JourneyData } from "./world/worldData";
 
 const SimpleWeatherComparison = lazy(() => import("./SimpleWeatherComparison"));
@@ -265,11 +265,11 @@ export default function SimpleWeather({ active = false, onStatusChange }: { acti
   useWorldData("simple", scene);
 
   const rootRef = useRef<HTMLElement | null>(null);
-  const countsRef = useRef({ hours: 0, days: 0 });
-  countsRef.current = { hours: scene?.hours.length ?? 0, days: scene?.days.length ?? 0 };
-  const ready = Boolean(weather);
-  // Chapters exist only once there is data, so the scroll map is rebuilt when that changes.
-  useEffect(() => (rootRef.current ? trackJourney(rootRef.current, () => countsRef.current) : undefined), [ready]);
+  const ready = Boolean(weather && scene && comparison);
+  const night = useJourney((s) => s.night && !s.noScene);
+  const reported = Boolean(reportObs && scene?.sky);
+  // Chapters exist only once there is data, and the report's is another one without a report, so both start the journey anew.
+  useEffect(() => (rootRef.current && ready ? trackJourney(rootRef.current) : undefined), [ready, reported]);
 
   const dailyList = (activeDay: number) => weather && dailyEntries.length > 0 && (
     <ul className="sw-daily-list" aria-label="Upcoming daily forecast">
@@ -308,7 +308,8 @@ export default function SimpleWeather({ active = false, onStatusChange }: { acti
   return (
     <section className="simple-page" aria-label="Nepal weather" ref={rootRef}>
       <h1 className="visually-hidden">Simple weather</h1>
-      {weather && <ChapterBar />}
+      <div className="ch-track" data-ready={ready ? "" : undefined}><div className={night ? "ch-stage night" : "ch-stage"}>
+      {ready && <ChapterBar />}
       <Chapter id="now" label="Now">
       {state.weatherError && !weather && (
         <div className="simple-state-gap">
@@ -358,6 +359,8 @@ export default function SimpleWeather({ active = false, onStatusChange }: { acti
           <CloseChapter data={scene} comparison={comparison} today={dailyEntries.length ? `${tempLabel(weather.forecast.daily.temperature_2m_min?.[todayDailyIndex])} to ${tempLabel(weather.forecast.daily.temperature_2m_max?.[todayDailyIndex])}` : null} />
         </>
       )}
+
+      </div></div>
 
       <div className="sheet">
       {reportObs && scene?.sky && <SkyFacts observation={reportObs} sky={scene.sky} ageMinutes={reportAgeMinutes} />}

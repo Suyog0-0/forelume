@@ -30,8 +30,6 @@ export interface Pose {
   side?: number;
   /** Free band in px on narrow screens, when the page knows it better than the stage can measure. */
   band?: { top: number; bottom: number };
-  /** 0–1: how far the sky behind the scene has gone to night. */
-  night?: number;
 }
 /** Something a visitor can select. `body` is the same wording the page uses. */
 export interface Inspect { id: string; title: string; body: string; zoom?: number; elev?: number; bearing?: number }
@@ -46,6 +44,10 @@ export interface EnvContext {
   label(o: LabelOpts): LabelHandle;
   /** Bearing the camera is at now, for labels that keep to the viewer's side. */
   bearing(): number;
+  renderer: WebGLRenderer;
+  /** The stage's two lights. An environment with its own time of day sets them; a page change puts them back. */
+  sun: DirectionalLight;
+  fill: HemisphereLight;
 }
 
 export interface Environment {
@@ -63,6 +65,9 @@ export interface Environment {
   journey?: boolean;
   /** Ground height, so the camera never goes under it. */
   ground?(x: number, z: number): number;
+  /** Draws the scene itself instead of the stage's plain pass. */
+  draw?(renderer: WebGLRenderer, scene: Scene, camera: PerspectiveCamera): void;
+  dispose?(): void;
   /** The pointer's place on the ground plane, or null when it has left. */
   point?(at: Vector3 | null): void;
 }
@@ -106,7 +111,7 @@ export function createStage(o: {
   onSelect: (item: Inspect | null) => void;
   onBackdrop: (name: string) => void;
   onLost: () => void;
-  onFrame: (side: number, night: number) => void;
+  onFrame: (side: number) => void;
 }): Stage {
   const { canvas, host, labels } = o;
   const renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: "default" });
@@ -147,6 +152,7 @@ export function createStage(o: {
     hemi.color.set(palette.dark ? "#aebdd2" : "#ffffff");
     sun.intensity = palette.dark ? 2.1 : 2.2;
     sun.color.set(palette.dark ? "#dbe6f5" : "#fff6e6");
+    sun.position.set(-9, 16, 10);
   };
   applyPalette();
 
@@ -188,12 +194,13 @@ export function createStage(o: {
   let factoryNow: EnvFactory | null = null;
   const pointScale = { value: 600 };
   const resolution = { value: new Vector2(1, 1) };
-  const ctx: EnvContext = { get palette() { return palette; }, pointScale, resolution, label: addLabel, bearing: () => cam.bearing };
+  const ctx: EnvContext = { get palette() { return palette; }, pointScale, resolution, label: addLabel, bearing: () => cam.bearing, renderer, sun, fill: hemi };
 
   const mount = (id: PageId, factory: EnvFactory) => {
     const keep = envId === id ? selected : null;
     const focused = document.activeElement instanceof HTMLElement && labels.contains(document.activeElement) ? document.activeElement.textContent : null;
-    if (env) disposeTree(env.group);
+    if (env) { disposeTree(env.group); env.dispose?.(); }
+    applyPalette();
     labels.replaceChildren();
     items = [];
     env = factory(ctx);
@@ -210,7 +217,10 @@ export function createStage(o: {
 
   // ---- Camera ------------------------------------------------------------------------------
   const cam = { bearing: 200, elev: 20, dist: 1, target: new Vector3(), shiftX: 0, shiftY: 0 };
-  let follow = 1;
+  let bank = 0;
+  /** Where the pointer is over the stage, -1 to 1, and where the view has leaned to. */
+  const lean = { x: 0, y: 0, atX: 0, atY: 0 };
+  let touchedAt = 0;
   let yaw = 0;
   let spin = 0;
   let selected: string | null = null;
@@ -266,15 +276,24 @@ export function createStage(o: {
       elev = focus.inspect.elev ?? elev;
       if (focus.inspect.bearing !== undefined) bearing = focus.inspect.bearing + yaw;
     }
-    o.onFrame(pose.side ?? 1, pose.night ?? 0);
+    o.onFrame(pose.side ?? 1);
+    if (env.journey) {
+      // A dragged view drifts back to the composed one by itself, so there is nothing to reset.
+      if (!dragging && !selected && performance.now() - touchedAt > 2200) yaw *= Math.exp(-0.9 * dt);
+      const still = !motion || selected !== null;
+      lean.atX = damp(lean.atX, still ? 0 : lean.x, 2.2, dt); lean.atY = damp(lean.atY, still ? 0 : lean.y, 2.2, dt);
+      bearing += lean.atX * 3; elev += lean.atY * 1.3;
+    }
     const free = band ?? clear;
     const shiftX = wide() ? -width * 0.18 * (pose.side ?? 1) : 0;
     const shiftY = (wide() ? -height * 0.02 : height / 2 - (free.top + free.bottom) / 2) + scroll * height * 0.2;
-    // On a journey the camera belongs to the scrollbar, so it must not trail behind it. After a close-up it eases back first.
-    follow = env.journey && selected === null ? damp(follow, 6, 2.5, dt) : 1;
-    const k = snap ? 1e6 : follow;
+    // Each part of the camera has its own weight: it turns first, then closes in, and settles last.
+    const k = snap ? 1e6 : env.journey && selected === null ? 0.95 : 1;
     const before = cam.bearing + cam.elev + cam.dist + cam.shiftX + cam.shiftY + cam.target.x + cam.target.y + cam.target.z;
+    const was = cam.bearing;
     cam.bearing = damp(cam.bearing, bearing, 4.2 * k, dt);
+    // It leans into a turn, a degree or so, like anything that flies.
+    bank = env.journey && motion && !snap && dt > 0 ? damp(bank, Math.max(-1.6, Math.min(1.6, ((cam.bearing - was) / dt) * 0.035)), 2.5, dt) : 0;
     cam.elev = damp(cam.elev, elev, 4.2 * k, dt);
     cam.dist = damp(cam.dist, dist, 3.2 * k, dt);
     cam.shiftX = damp(cam.shiftX, shiftX, 4.2 * k, dt);
@@ -283,8 +302,9 @@ export function createStage(o: {
     const b = cam.bearing * RAD;
     const e = cam.elev * RAD;
     camera.position.set(cam.target.x + cam.dist * Math.cos(e) * Math.sin(b), cam.target.y + cam.dist * Math.sin(e), cam.target.z - cam.dist * Math.cos(e) * Math.cos(b));
-    if (env.ground) camera.position.y = Math.max(camera.position.y, env.ground(camera.position.x, camera.position.z) + 0.45);
+    if (env.ground) camera.position.y = Math.max(camera.position.y, env.ground(camera.position.x, camera.position.z) + (env.journey ? 1.1 : 0.45));
     camera.lookAt(cam.target);
+    if (bank) camera.rotateZ(bank * RAD);
     camera.setViewOffset(width, height, cam.shiftX, cam.shiftY, width, height);
     const after = cam.bearing + cam.elev + cam.dist + cam.shiftX + cam.shiftY + cam.target.x + cam.target.y + cam.target.z;
     return Math.abs(after - before) > 0.0008 || spin !== 0;
@@ -335,6 +355,7 @@ export function createStage(o: {
   let slow = 0;
   let frames = 0;
   let pointerOver = false;
+  let dragging: { x: number; at: number } | null = null;
 
   const tick = (now: number) => {
     raf = 0;
@@ -363,8 +384,8 @@ export function createStage(o: {
     env?.frame(t, animate ? dt : 0, hold);
     const moving = moveCamera(dt, t, !animate && !dragging);
 
-    renderer.clear();
-    renderer.render(scene, camera);
+    if (env?.draw) env.draw(renderer, scene, camera);
+    else { renderer.clear(); renderer.render(scene, camera); }
     if (mist > 0) {
       mistMat.uniforms.uMist.value = mist;
       mistMat.uniforms.uTime.value = t;
@@ -383,7 +404,6 @@ export function createStage(o: {
   const wake = () => { if (!raf) raf = requestAnimationFrame(tick); };
 
   // ---- Input -------------------------------------------------------------------------------
-  let dragging: { x: number; at: number } | null = null;
   const ray = new Vector3();
   const ground = new Vector3();
   const pointAt = (e: PointerEvent) => {
@@ -393,10 +413,11 @@ export function createStage(o: {
     env.point(ray.y < -1e-4 ? ground.copy(camera.position).addScaledVector(ray, -camera.position.y / ray.y) : null);
     wake();
   };
-  const onLeave = (e: PointerEvent) => { if (e.pointerType === "mouse") env?.point?.(null); };
+  const onLeave = (e: PointerEvent) => { if (e.pointerType === "mouse") { env?.point?.(null); lean.x = lean.y = 0; } };
   const onDown = (e: PointerEvent) => {
     pointAt(e); dragging = { x: e.clientX, at: performance.now() }; spin = 0; canvas.setPointerCapture(e.pointerId); };
   const onMove = (e: PointerEvent) => {
+    if (e.pointerType === "mouse") { const b = canvas.getBoundingClientRect(); lean.x = ((e.clientX - b.left) / b.width) * 2 - 1; lean.y = ((e.clientY - b.top) / b.height) * 2 - 1; }
     if (!dragging) { pointAt(e); return; }
     const now = performance.now();
     const dx = (e.clientX - dragging.x) * -0.28;
@@ -408,6 +429,7 @@ export function createStage(o: {
   const onUp = (e: PointerEvent) => {
     if (dragging && performance.now() - dragging.at > 90) spin = 0;
     dragging = null;
+    touchedAt = performance.now();
     if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
     wake();
   };
@@ -434,7 +456,7 @@ export function createStage(o: {
       yaw *= Math.exp(-moved / 450);
       if (selected === null) selectedAt = window.scrollY;
       else if (Math.abs(window.scrollY - selectedAt) > 80) select(null);
-      const sheet = document.querySelector(".sheet");
+      const sheet = document.querySelector(".simple-page .sheet"); // not the next page's, while this scene is still leaving
       onScreen = !sheet || sheet.getBoundingClientRect().top > host.getBoundingClientRect().top + 1;
       if (onScreen) wake();
       return;
@@ -477,8 +499,9 @@ export function createStage(o: {
   onScroll();
 
   return {
-    veil() { veiled = true; pending = null; select(null); wake(); },
+    veil() { onScreen = true; veiled = true; pending = null; select(null); wake(); },
     show(id, factory) {
+      onScreen = true;
       veiled = false;
       if (envId === id && !pending) { wake(); return; }
       scrubbed = null;
@@ -513,7 +536,7 @@ export function createStage(o: {
       labels.removeEventListener("pointerover", onOver);
       labels.removeEventListener("pointerout", onOver);
       labels.removeEventListener("focusin", wake);
-      if (env) disposeTree(env.group);
+      if (env) { disposeTree(env.group); env.dispose?.(); }
       disposeTree(mistScene);
       sun.shadow.map?.dispose();
       renderer.dispose();

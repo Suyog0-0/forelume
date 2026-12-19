@@ -1,21 +1,44 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { chapterOf, hourBearing, nearestTurn, pairAt, presence, progressAt, scaleFor, scrollFor, settled, unrolled, widestPair } from "../src/journey.ts";
+import { CHAPTERS, chapterOf, glide, hourBearing, nearestTurn, pairAt, playTime, presence, RESTS, restFrom, restIndex, scaleFor, stepsFor, textAt, unrolled, widestPair } from "../src/journey.ts";
 
-const view = 800;
-const spans = [{ top: 0, height: 1000 }, { top: 1000, height: 2400 }, { top: 3400, height: 800 }];
-
-test("progressAt pins each chapter, then travels to the next", () => {
-  assert.equal(progressAt(0, spans, view), 0);
-  assert.equal(progressAt(200, spans, view), 1);
-  assert.equal(progressAt(600, spans, view), 1.5);
-  assert.equal(progressAt(1000, spans, view), 2);
-  assert.equal(progressAt(1800, spans, view), 2.5);
-  assert.equal(progressAt(3400, spans, view), 4);
+test("one gesture earns one rest, and only a long one earns more", () => {
+  assert.equal(stepsFor(10, 900), 0);
+  assert.equal(stepsFor(40, 900), 1);
+  assert.equal(stepsFor(900, 900), 1);
+  assert.equal(stepsFor(-1900, 900), -3);
 });
 
-test("scrollFor undoes progressAt inside a pinned chapter", () => {
-  for (const g of [0.25, 2, 2.4, 2.9]) assert.ok(Math.abs(progressAt(scrollFor(g, spans, view), spans, view) - g) < 1e-9);
+test("restFrom moves by rests from anywhere, including between two", () => {
+  assert.equal(restFrom(0, 1), 2.15);
+  assert.equal(restFrom(1, 1), 2.15);
+  assert.equal(restFrom(1, -1), 0);
+  assert.equal(restFrom(8.3, 1), 8.5);
+  assert.equal(restFrom(8.3, -1), 8);
+  assert.equal(restFrom(12, 1), 12);
+  assert.equal(restFrom(0, -1), 0);
+  assert.equal(RESTS[restIndex(8.3)], 8);
+});
+
+test("a movement always arrives, never jumps, and keeps its speed when redirected", () => {
+  const go = glide(0, 0, 2.15, 3);
+  let last = 0;
+  for (let t = 0; t <= 3; t += 1 / 60) { const { g } = go(t); assert.ok(g >= last - 1e-9 && g - last < 0.08); last = g; }
+  assert.deepEqual(go(3), { g: 2.15, speed: 0, done: true });
+  const half = go(1);
+  const back = glide(half.g, half.speed, 0, 2);
+  assert.ok(back(1 / 60).g > half.g - 0.02);
+  assert.equal(back(2).g, 0);
+});
+
+test("long trips are shortened, and going back is quicker", () => {
+  assert.ok(playTime(0, 12) < 10);
+  assert.ok(playTime(3, 4.4) > playTime(4.4, 3));
+});
+
+test("no two chapters show text at once, and each is fully there at its rests", () => {
+  for (let g = 0; g <= 12; g += 0.01) assert.ok(CHAPTERS.filter((_, i) => textAt(g, i) > 0.02).length <= 1, `two at ${g}`);
+  for (const r of RESTS) assert.equal(textAt(r, chapterOf(r)), 1);
 });
 
 test("a chapter is present while pinned and gone once the next is pinned", () => {
@@ -25,12 +48,6 @@ test("a chapter is present while pinned and gone once the next is pinned", () =>
   assert.equal(presence(0, 0, 1), 1);
   assert.equal(chapterOf(3.4), 1);
   assert.equal(chapterOf(3.6), 2);
-});
-
-test("settled only ever stops at a chapter's own steps", () => {
-  assert.equal(settled(3.7, 24, 8), 4);
-  assert.equal(settled(2.1, 24, 8), 2 + 0.5 / 3);
-  assert.equal(settled(8.5, 25, 8), 8.5);
 });
 
 test("the dial puts Nepal midnight north and noon south", () => {
