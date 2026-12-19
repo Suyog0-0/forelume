@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { getHealth, isAbortError } from "../api";
 import type { HealthResponse, LatestResponse, NepalWeatherResponse, OpsResponse, StationReportResponse } from "../contracts";
 import { classifyReportFreshness, formatRelativeMinutes } from "../simpleComparison";
@@ -8,6 +8,7 @@ import Panel from "./ui/Panel";
 import StatusBadge from "./ui/StatusBadge";
 import Skeleton from "./ui/Skeleton";
 import TableWrap from "./ui/TableWrap";
+import { useWorldData, type OpsData, type OpsNode } from "./world/worldData";
 import { operationName, readableName, statusName } from "../displayNames";
 
 type Tone = "ok" | "danger" | "warn" | "neutral";
@@ -18,6 +19,13 @@ function ageSinceIso(iso: string | null | undefined, nowMs: number): number | nu
   if (!iso) return null;
   const ms = Date.parse(iso);
   return Number.isFinite(ms) ? Math.max(0, Math.round((nowMs - ms) / 60_000)) : null;
+}
+
+/** Hands the panel's own verdicts to the 3D view, so the two can never disagree. */
+function OpsScene({ data }: { data: OpsData }) {
+  const key = JSON.stringify(data);
+  useWorldData("operations", useMemo(() => JSON.parse(key) as OpsData, [key]));
+  return null;
 }
 
 export default function OpsPanel({
@@ -173,6 +181,19 @@ export default function OpsPanel({
       detail: `${archiveStatus.detail} · model ${forecastStatus.detail.toLowerCase()}`,
     },
   ];
+  const probe = (key: string): OpsNode => {
+    const found = health?.external_sources?.[key];
+    if (!found) return { tone: "neutral", badge: healthError ? "Unknown" : "Checking", value: "No probe result", detail: healthError ? "Health check unavailable" : "Waiting for the health check" };
+    return found.status === "available"
+      ? { tone: "ok", badge: "Available", value: `Answered in ${found.latency_ms} ms`, detail: "Probed from the server" }
+      : { tone: "danger", badge: "Not answering", value: found.http_status ? `HTTP ${found.http_status}` : found.error ?? "Probe failed", detail: "Collection from this source will lag until it recovers" };
+  };
+  const [app, database, , ingestion, freshness] = layers;
+  const scene: OpsData = {
+    app, database, ingestion, freshness,
+    awc: probe("aviation_weather_center"), openMeteo: probe("open_meteo"),
+    stored24h: ops?.observations_24h ?? null, expected24h: ops?.expected_24h ?? null,
+  };
   const attention = layers.filter((layer) => layer.tone === "danger" || layer.tone === "warn");
   const layerTone: Tone = attention.some((layer) => layer.tone === "danger") ? "danger" : attention.length ? "warn" : layers.some((layer) => layer.tone === "neutral") ? "neutral" : "ok";
   const layerLabel = attention.length ? `Attention: ${attention.map((layer) => layer.name).join(", ")}` : layerTone === "neutral" ? "Checking layers" : "All five layers normal";
@@ -183,6 +204,7 @@ export default function OpsPanel({
       actions={<StatusBadge tone={layerTone}>{layerLabel}</StatusBadge>}
       flush
     >
+      <OpsScene data={scene} />
       <ol className="ops-layers" aria-label="System layers, from the app down to the data">
         {layers.map((layer) => (
           <li className={`ops-layer is-${layer.tone}`} key={layer.name}>

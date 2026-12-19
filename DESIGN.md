@@ -358,11 +358,30 @@ Motion (owned by `ChartFrame`):
 | Panels entering on scroll | Native scroll timeline: 28 px rise and fade from 35 % over the first 200 px of entry | Depth while scrolling with no JS and no scroll-jacking; content is never fully hidden. |
 | Simple hero, first load of a visit | Temperature rises 14 px (560 ms), condition 90 ms later, metrics as one block at 160 ms; location and source only fade | One entrance per container; skipped after a page switch and on return visits. |
 
-### The sky over the airport (3D)
+### The world (3D on every page)
 
-The only 3D in Forelume, and it exists because a METAR is already a vertical description of the sky at one point. Real valley terrain (Copernicus DEM GLO-90 via the Open-Meteo Elevation API, baked by `scripts/fetch-terrain.ts`) drawn as a contour-lined survey plate, shaded from the sun's real position at report time. Over it, from the latest report only: cloud layers at their reported bases (puff count follows the okta range), the visibility distance as a ring draped over the ground, and the wind direction as an arrow. Heights are stretched 2.5× and the caption says so. Everything drawn is also listed as text beside the canvas, which is `aria-hidden`.
+One persistent WebGL stage sits under the top bar. Page text stands on it as HTML and the page's panels scroll up over it. Each page has its own environment, built from the values that page already shows:
 
-Motion: on first view per visit the plate surveys outward from the airport while the camera settles (1.6 s); labels fade in after. Scroll tilts the camera from a high to a lower oblique as the panel passes. Drag turns the view (horizontal only, so vertical touch scrolling is untouched); buttons turn it 45°. There is no idle render loop. Reduced motion: no intro, no scroll tilt, no inertia; turns snap.
+- **Simple, the valley:** real terrain (Copernicus DEM GLO-90), cloud decks at their reported bases, wind, visibility ring. The whole page is one scroll through it (see below).
+- **Detailed, the column:** the air above the runway to scale, cloud bases, estimated condensation level, forecast dial.
+- **Live, the deck:** measured and modelled lines joined by slats; a steeper slat is a bigger error.
+- **Historical, the archive:** one ridge per Nepal day, with breaks where no report was stored.
+- **Scoreboard, the instrument:** arm length is mean error, the collar is persistence, beads are samples, thin arms have few samples.
+- **Operations, the pipeline:** the real route from source to screen; parts move only while their layer reports working.
+
+Rules:
+
+- Orange is measured, blue is modelled, everything else is neutral. Geometry carries data; motion that is not data is named as illustrative in the stage note.
+- Every environment keeps moving while visible. Motion eases when something is hovered, focused or selected. Under reduced motion, or when paused, the scene is still and redraws only on change.
+- Scroll moves the camera on native scroll. Drag turns the view; vertical swipes always scroll. Turn, Reset and Pause are buttons; labels that open details are real buttons.
+- Page changes pass through mist (340 ms in, 950 ms settle). Missing data gives an empty scene that says so, never placeholder values. Without WebGL2 the page stands alone.
+
+**The Simple journey.** Seven chapters, each a tall section with a sticky pin: Now, Report, Compare, Last 24 h, Next 24 h, Week, In short. Scroll drives camera, land, light and data; it is never held or redirected.
+
+- From Compare to Week the land lies flat, so height only ever means a value. Every scale includes zero and prints its ticks. Both sources stand on the same circle, so the space between them is the difference.
+- Around the dial is the time of day, midnight north and noon south. In the next 24 hours the light and the sun follow the real sun at the hour shown.
+- Text leaves early in a crossing and returns just before its stage, so the scene has the crossing to itself. Every value in 3D is also in HTML beside it.
+- Reduced motion replaces travel with stops and holds the camera still. Without WebGL2 the chapters become an ordinary two-column page.
 
 Rejected deliberately: point-to-point morphing between datasets; bars growing from zero; a tooltip that trails the pointer; a staggered entrance on frequent filter changes.
 

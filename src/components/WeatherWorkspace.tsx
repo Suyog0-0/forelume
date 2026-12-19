@@ -9,6 +9,7 @@ import Notice from "./ui/Notice";
 import Segmented from "./ui/Segmented";
 import Select from "./ui/Select";
 import Skeleton from "./ui/Skeleton";
+import { useWorldData, type HistoryData } from "./world/worldData";
 
 const WeatherWorkspaceChart = lazy(() => import("./WeatherWorkspaceChart"));
 
@@ -101,6 +102,19 @@ export default function WeatherWorkspace({ stations, active: activeExperience = 
 
   const modelOptions = [...new Map((data?.series ?? []).filter((point) => point.model_code).map((point) => [point.model_code!, point.model_label ?? point.model_code!])).entries()];
   const effectiveModel = modelOptions.some(([code]) => code === forecastModel) ? forecastModel : modelOptions[0]?.[0] ?? forecastModel;
+  const scene = useMemo<HistoryData | null | undefined>(() => {
+    if (!data) return error || rangeInvalid ? null : undefined;
+    const points = data.series.flatMap((q) => {
+      if (q.icao !== selected[0] || q.series === "Previous year") return [];
+      if (data.mode === "forecast" && q.model_code !== effectiveModel) return [];
+      const v = data.mode === "forecast" ? q.actual : q.value;
+      const t = data.mode === "forecast" ? q.actual_t : q.t;
+      return typeof v === "number" && Number.isFinite(v) && t ? [{ ms: Date.parse(t), v }] : [];
+    });
+    return { label: `Airport ${labels[data.variable].toLowerCase()}`, unit: units[data.variable], points };
+  }, [data, error, rangeInvalid, selected, effectiveModel]);
+  useWorldData("history", scene);
+
   const chart = useMemo(() => {
     const rows = new Map<string, Record<string, string | number | null>>();
     const getRow = (timestamp: string) => {

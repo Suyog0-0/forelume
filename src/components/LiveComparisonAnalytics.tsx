@@ -19,6 +19,7 @@ import RefreshControl from "./ui/RefreshControl";
 import Skeleton from "./ui/Skeleton";
 import SourceTelemetry from "./ui/SourceTelemetry";
 import StatusBadge from "./ui/StatusBadge";
+import { useWorldData, type LiveData } from "./world/worldData";
 
 interface LiveComparisonAnalyticsProps {
   latestArchive: LatestResponse | null;
@@ -80,6 +81,16 @@ export default function LiveComparisonAnalytics({ latestArchive }: LiveCompariso
     const merged: NepalWeatherResponse = { ...weather, station_report: { ...mergedReport } };
     return buildSimpleComparison(merged, now);
   }, [weather, report, latestArchive, now]);
+
+  const scene = useMemo<LiveData | null | undefined>(() => {
+    if (!combined) return error ? null : undefined;
+    return {
+      nowMs: now,
+      observed: combined.series.flatMap((q) => (q.observed_c === null ? [] : [{ ms: q.timeMs, v: q.observed_c }])),
+      forecast: combined.series.flatMap((q) => (q.forecast_c === null ? [] : [{ ms: q.timeMs, v: q.forecast_c }])),
+    };
+  }, [combined, error, now]);
+  useWorldData("live", scene);
 
   const diffBars = useMemo(() => {
     if (!combined || !report?.history?.length || !weather) return [];

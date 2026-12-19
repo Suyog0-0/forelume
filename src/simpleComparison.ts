@@ -48,6 +48,8 @@ export interface ComparisonSummary {
     mean_signed_diff_c: number | null;
     within_2c_pct: number | null;
     period_hours: number;
+    /** The matched hours behind these figures, oldest first. */
+    pairs: Array<{ ms: number; obs_c: number; forecast_c: number }>;
   };
   latestObsIso: string | null;
   nowMarkerIso: string;
@@ -221,6 +223,7 @@ export function buildSimpleComparison(weather: NepalWeatherResponse, nowMs = Dat
   // Consistency over past 24h: match each past forecast hour with nearest AWC observation within ±20 min
   const absDiffs: number[] = [];
   const signedDiffs: number[] = [];
+  const pairs: ComparisonSummary["consistency"]["pairs"] = [];
   const usedObs = new Set<string>();
   for (const fc of forecastPoints) {
     if (fc.ms > nowMs + 15 * 60_000) continue;
@@ -237,6 +240,7 @@ export function buildSimpleComparison(weather: NepalWeatherResponse, nowMs = Dat
       const signed = fc.temp - bestObs.temp;
       signedDiffs.push(signed);
       absDiffs.push(Math.abs(signed));
+      pairs.push({ ms: fc.ms, obs_c: bestObs.temp, forecast_c: fc.temp });
     }
   }
 
@@ -262,6 +266,7 @@ export function buildSimpleComparison(weather: NepalWeatherResponse, nowMs = Dat
       mean_signed_diff_c: meanSigned,
       within_2c_pct: within2c,
       period_hours: 24,
+      pairs,
     },
     latestObsIso: latestObsIsoValid,
     nowMarkerIso: nowMarker?.iso ?? new Date(nowMs).toISOString(),

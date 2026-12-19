@@ -1,0 +1,162 @@
+import { useEffect, useRef, useState } from "react";
+import type { PageId } from "../../pages";
+import type { Inspect, Stage } from "./stage";
+import { journey } from "./journeyStore";
+import { onWorldData, readWorldData } from "./worldData";
+
+type Status = "loading" | "ready" | "unsupported" | "error";
+const MOTION_KEY = "forelume:scene-motion";
+
+/** What in each view is measured and what is not. Shown with the scene, always. */
+const NOTES: Record<PageId, string> = {
+  simple: "", // each chapter carries its own note
+  detailed: "Heights are to scale. The moving ring is a guide, not a sounding.",
+  live: "Each slat joins a measurement to the model at that moment. The steeper it tilts, the bigger the error.",
+  history: "One ridge per day, midnight to midnight, newest in front. Breaks are reports that were never stored.",
+  scoreboard: "Arm length is average error: shorter is better. The turning is not data.",
+  operations: "Parts move only while their layer reports working. Packets show the route, not live traffic.",
+};
+
+const supportsWebGL2 = () => {
+  try { return Boolean(document.createElement("canvas").getContext("webgl2")); } catch { return false; }
+};
+const storedPause = () => { try { return localStorage.getItem(MOTION_KEY) === "paused"; } catch { return false; } };
+
+function Glyph({ d }: { d: string }) {
+  return <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d={d} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>;
+}
+
+export default function World({ page }: { page: PageId }) {
+  const hostRef = useRef<HTMLDivElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const labelsRef = useRef<HTMLDivElement | null>(null);
+  const scrimRef = useRef<HTMLDivElement | null>(null);
+  const scrimFarRef = useRef<HTMLDivElement | null>(null);
+  const nightRef = useRef<HTMLDivElement | null>(null);
+  const stageRef = useRef<Stage | null>(null);
+  const syncRef = useRef<(() => void) | null>(null);
+  const pageRef = useRef(page);
+  pageRef.current = page;
+  const [status, setStatus] = useState<Status>("loading");
+  const [item, setItem] = useState<Inspect | null>(null);
+  const [backdrop, setBackdrop] = useState("");
+  const [paused, setPaused] = useState(storedPause);
+  const [reduced, setReduced] = useState(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  const [scrub, setScrub] = useState<number | null>(null);
+  const [hasHistory, setHasHistory] = useState(false);
+  const motion = !paused && !reduced;
+  const motionRef = useRef(motion);
+  motionRef.current = motion;
+
+  useEffect(() => {
+    const query = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const onChange = () => setReduced(query.matches);
+    query.addEventListener("change", onChange);
+    return () => query.removeEventListener("change", onChange);
+  }, []);
+
+  useEffect(() => {
+    if (!supportsWebGL2()) { setStatus("unsupported"); return; }
+    let cancelled = false;
+    let off = () => {};
+    let offJourney = () => {};
+    let patience = 0;
+    import("./scenes")
+      .then(({ createStage, environmentFor }) => {
+        if (cancelled || !canvasRef.current || !hostRef.current || !labelsRef.current) return;
+        const stage = createStage({
+          canvas: canvasRef.current, host: hostRef.current, labels: labelsRef.current, motion: motionRef.current,
+          onSelect: setItem, onBackdrop: setBackdrop, onLost: () => setStatus("error"),
+          onFrame: (side, night) => {
+            const write = (el: HTMLElement | null, v: number) => { const s = v.toFixed(2); if (el && el.style.opacity !== s) el.style.opacity = s; };
+            write(scrimRef.current, Math.max(0, side));
+            write(scrimFarRef.current, Math.max(0, -side));
+            write(nightRef.current, night);
+          },
+        });
+        stageRef.current = stage;
+        const sync = () => {
+          const id = pageRef.current;
+          window.clearTimeout(patience);
+          if (readWorldData(id) === undefined) {
+            stage.veil();
+            // Nothing after a fair wait: show the scene unlit rather than mist without end. Late data still fills it in.
+            patience = window.setTimeout(() => { if (pageRef.current === id) stage.show(id, environmentFor(id)); }, 7000);
+          } else stage.show(id, environmentFor(id));
+        };
+        syncRef.current = sync;
+        off = onWorldData((id) => {
+          if (id === "history") setHasHistory(Boolean(readWorldData("history")?.points.length));
+          if (id !== pageRef.current) return;
+          stage.refresh(id, environmentFor(id));
+          sync();
+        });
+        offJourney = journey.subscribe(() => { if (pageRef.current === "simple") stage.nudge(); });
+        setHasHistory(Boolean(readWorldData("history")?.points.length));
+        sync();
+        setStatus("ready");
+      })
+      .catch(() => { if (!cancelled) setStatus("error"); });
+    return () => {
+      cancelled = true;
+      window.clearTimeout(patience);
+      off();
+      offJourney();
+      stageRef.current?.dispose();
+      stageRef.current = null;
+      syncRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => { journey.set({ noScene: status === "unsupported" || status === "error" }); }, [status]);
+  useEffect(() => { setScrub(null); syncRef.current?.(); }, [page]);
+  useEffect(() => { stageRef.current?.setMotion(motion); }, [motion]);
+  useEffect(() => { stageRef.current?.scrub(scrub); }, [scrub]);
+
+  const togglePause = () => {
+    setPaused((was) => {
+      try { localStorage.setItem(MOTION_KEY, was ? "playing" : "paused"); } catch { /* preference is session-only */ }
+      return !was;
+    });
+  };
+
+  return (
+    <section className="world" ref={hostRef} data-page={page} data-status={status} data-backdrop={backdrop} aria-label="3D view">
+      <div className="world-night" ref={nightRef} aria-hidden="true" />
+      <canvas ref={canvasRef} className="world-canvas" aria-hidden="true" />
+      <div className="world-scrim" ref={scrimRef} aria-hidden="true" />
+      <div className="world-scrim is-far" ref={scrimFarRef} aria-hidden="true" />
+      <div className="world-labels" ref={labelsRef} role="group" aria-label="Things to inspect in the 3D view" />
+      <div className="world-foot">
+        <p className="world-note" data-world-avoid="">
+          {status === "unsupported" ? "This browser can't draw the 3D view. Every value it shows is on the page below."
+            : status === "error" ? "The 3D view stopped. Every value it shows is on the page below."
+              : NOTES[page]}
+        </p>
+        {status === "ready" && (
+          <div className="world-controls" role="group" aria-label="3D view controls" data-world-avoid="">
+            {page === "history" && hasHistory && (
+              <label className="world-scrub">
+                <span>Walk the archive</span>
+                <input type="range" min={0} max={1000} step={1} value={Math.round((scrub ?? 0) * 1000)} aria-valuetext={scrub === null ? "Playing on its own" : `${Math.round(scrub * 100)}% through the range`} onChange={(e) => setScrub(Number(e.target.value) / 1000)} />
+                {scrub !== null && motion && <button type="button" className="world-btn" onClick={() => setScrub(null)}>Play</button>}
+              </label>
+            )}
+            <button type="button" className="world-btn" onClick={() => stageRef.current?.turn(-40)} aria-label="Turn view left"><Glyph d="M6 3 2.5 6.5 6 10M3 6.5h6.5a4 4 0 0 1 0 8H8" /></button>
+            <button type="button" className="world-btn" onClick={() => stageRef.current?.reset()}>Reset</button>
+            <button type="button" className="world-btn" onClick={() => stageRef.current?.turn(40)} aria-label="Turn view right"><Glyph d="M10 3l3.5 3.5L10 10M13 6.5H6.5a4 4 0 0 0 0 8H8" /></button>
+            {!reduced && <button type="button" className="world-btn" onClick={togglePause} aria-label={paused ? "Play scene motion" : "Pause scene motion"}><Glyph d={paused ? "M5 3v10l8-5z" : "M5.5 3.5v9M10.5 3.5v9"} /></button>}
+          </div>
+        )}
+      </div>
+      <div aria-live="polite">
+        {item && (
+          <div className="world-card" data-world-avoid="">
+            <div><strong>{item.title}</strong><button type="button" className="world-btn" onClick={() => stageRef.current?.select(null)} aria-label="Close details"><Glyph d="M4 4l8 8M12 4l-8 8" /></button></div>
+            <p>{item.body}</p>
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}

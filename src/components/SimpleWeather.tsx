@@ -1,9 +1,10 @@
-import { Suspense, lazy, useEffect, useMemo, useState } from "react";
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import type { NepalWeatherResponse, Observation } from "../contracts";
 import { formatNpt, formatNptDetailed } from "../time";
 import { useNepalWeather } from "../useNepalWeather";
 import { weatherCondition, weatherSummary } from "../weather";
-import { formatRelativeMinutes, nptDateKey, parseNptIso } from "../simpleComparison";
+import { CH, measuresNow } from "../journey";
+import { buildSimpleComparison, formatRelativeMinutes, nptDateKey, parseNptIso } from "../simpleComparison";
 import { resolveCanonicalHeroReading } from "../weatherTruth";
 import { isNight } from "../solar";
 import Icon from "./ui/Icon";
@@ -12,10 +13,15 @@ import WeatherIcon from "./icons/WeatherIcon";
 import Notice from "./ui/Notice";
 import Skeleton from "./ui/Skeleton";
 import Panel from "./ui/Panel";
+import DeferredSection from "./ui/DeferredSection";
 import StatusBadge from "./ui/StatusBadge";
+import { AheadChapter, BehindChapter, Chapter, ChapterBar, CloseChapter, ReadingsChapter, ReportChapter, WeekChapter } from "./simple/Chapters";
+import SkyFacts from "./world/SkyFacts";
+import { skyDataFrom } from "./world/fromReport";
+import { trackJourney, travel } from "./world/journeyStore";
+import { useWorldData, type JourneyData } from "./world/worldData";
 
 const SimpleWeatherComparison = lazy(() => import("./SimpleWeatherComparison"));
-const SkyView = lazy(() => import("./sky/SkyView"));
 
 export type WeatherApiStatus = "checking" | "connected" | "degraded" | "unavailable";
 
@@ -99,7 +105,7 @@ function HeroWeather({ weather, loading, todayIndex, now }: { weather: NepalWeat
 
   return (
     <section className="sw-hero" aria-label="Current weather" data-enter={enter ? "" : undefined}>
-      <div className="sw-hero-top">
+      <div className="sw-hero-top" data-world-avoid="">
         <div className="sw-location-pill">
           <Icon name="map-pin" size={14} />
           <span>Kathmandu, Nepal</span>
@@ -116,7 +122,7 @@ function HeroWeather({ weather, loading, todayIndex, now }: { weather: NepalWeat
       </div>
 
       <div className="sw-hero-grid">
-        <div className="sw-hero-primary">
+        <div className="sw-hero-primary" data-world-avoid="">
           <div className="sw-temp-row">
             <strong className="sw-temp">{heroReading.tempWhole === null ? "—" : heroReading.tempWhole}<span>°C</span></strong>
             <div className="sw-condition-badge">
@@ -136,7 +142,7 @@ function HeroWeather({ weather, loading, todayIndex, now }: { weather: NepalWeat
           </div>
         </div>
 
-        <dl className="sw-visual-metrics">
+        <dl className="sw-visual-metrics" data-world-avoid="">
           <div className="sw-vm-item">
             <dt><Icon name="thermometer" size={13} />Feels · High / Low</dt>
             <dd>
@@ -171,7 +177,7 @@ function HeroWeather({ weather, loading, todayIndex, now }: { weather: NepalWeat
       </div>
 
       {!!extraFacts.length && (
-        <details className="sw-more-details">
+        <details className="sw-more-details" data-world-avoid="">
           <summary>More conditions</summary>
           <dl className="sw-details-strip">
             {extraFacts.map((item) => (
@@ -227,9 +233,83 @@ export default function SimpleWeather({ active = false, onStatusChange }: { acti
     ? Math.max(0, Math.floor((now - parseNptIso(reportObs.report_time)) / 60_000))
     : weather?.station_report.age_minutes ?? null;
 
+  const station = weather?.station_report.station;
+  const comparison = useMemo(() => (weather ? buildSimpleComparison(weather, now) : null), [weather, now]);
+  // The scene keeps one "now" for ten minutes at a time, so the minute clock does not rebuild it.
+  const sceneKey = Math.floor(now / 600_000);
+  const scene = useMemo<JourneyData | null | undefined>(() => {
+    if (!weather) return state.weatherError ? null : undefined;
+    const nowMs = Date.now();
+    const c = buildSimpleComparison(weather, nowMs);
+    const hourly = weather.forecast.hourly;
+    const { location } = weather;
+    return {
+      sky: reportObs && station ? skyDataFrom(reportObs, station) : null,
+      lat: location.latitude, lon: location.longitude, nowMs,
+      measures: measuresNow(weather, c),
+      observed: c.series.flatMap((q) => (q.observed_c === null ? [] : [{ ms: q.timeMs, v: q.observed_c }])),
+      modelled: c.series.flatMap((q) => (q.forecast_c === null ? [] : [{ ms: q.timeMs, v: q.forecast_c }])),
+      pairs: c.consistency.pairs.map((q) => ({ ms: q.ms, obs: q.obs_c, fc: q.forecast_c })),
+      hours: upcomingHours(weather).slice(0, 24).map(({ time, index }) => ({
+        ms: parseNptIso(time),
+        temperature_2m: n(hourly.temperature_2m?.[index]), precipitation_probability: n(hourly.precipitation_probability?.[index]),
+        precipitation: n(hourly.precipitation?.[index]), wind_speed_10m: n(hourly.wind_speed_10m?.[index]),
+      })),
+      days: dailyEntries.map(({ date, index }, i) => ({
+        label: dayLabel(date, i), low: n(weather.forecast.daily.temperature_2m_min?.[index]), high: n(weather.forecast.daily.temperature_2m_max?.[index]),
+        rain: n(weather.forecast.daily.precipitation_probability_max?.[index]),
+      })),
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- sceneKey stands in for the clock
+  }, [weather, reportObs, station, dailyEntries, state.weatherError, sceneKey]);
+  useWorldData("simple", scene);
+
+  const rootRef = useRef<HTMLElement | null>(null);
+  const countsRef = useRef({ hours: 0, days: 0 });
+  countsRef.current = { hours: scene?.hours.length ?? 0, days: scene?.days.length ?? 0 };
+  const ready = Boolean(weather);
+  // Chapters exist only once there is data, so the scroll map is rebuilt when that changes.
+  useEffect(() => (rootRef.current ? trackJourney(rootRef.current, () => countsRef.current) : undefined), [ready]);
+
+  const dailyList = (activeDay: number) => weather && dailyEntries.length > 0 && (
+    <ul className="sw-daily-list" aria-label="Upcoming daily forecast">
+      {dailyEntries.map(({ date, index }, displayIndex) => {
+        const condition = weatherCondition(weather.forecast.daily.weather_code?.[index]);
+        const lowVal = n(weather.forecast.daily.temperature_2m_min?.[index]);
+        const highVal = n(weather.forecast.daily.temperature_2m_max?.[index]);
+        const chance = n(weather.forecast.daily.precipitation_probability_max?.[index]);
+        const startPct = lowVal !== null ? Math.max(0, Math.min(100, ((lowVal - weeklyRange.low) / weeklyRange.span) * 100)) : 0;
+        const widthPct = lowVal !== null && highVal !== null ? Math.max(8, ((highVal - lowVal) / weeklyRange.span) * 100) : 25;
+        return (
+          <li className="sw-day-row" key={date} data-on={displayIndex === activeDay ? "" : undefined}>
+            <button type="button" className="sw-day-date" aria-current={displayIndex === activeDay ? "true" : undefined} onClick={() => travel(2 * CH.week + (displayIndex + 0.5) / dailyEntries.length)}><time dateTime={date}>{dayLabel(date, displayIndex)}</time></button>
+            <span className="sw-day-cond">
+              <span className="wx-mini-badge" data-wx-tone={condition.tone}>
+                <WeatherIcon className="day-icon" condition={condition.icon} size={17} label={condition.label} />
+              </span>
+              <span>{condition.label}</span>
+            </span>
+            <span className="sw-day-rain">
+              {chance !== null ? <><Icon name="droplet" size={12} />{Math.round(chance)}%</> : "—"}
+            </span>
+            <div className="sw-day-temps" aria-label={`Low ${tempLabel(lowVal)}, high ${tempLabel(highVal)}`}>
+              <span className="sw-temp-low">{tempLabel(lowVal)}</span>
+              <span className="sw-temp-bar" aria-hidden="true">
+                <i style={{ left: `${startPct}%`, width: `${Math.min(100 - startPct, widthPct)}%` }} />
+              </span>
+              <span className="sw-temp-high">{tempLabel(highVal)}</span>
+            </div>
+          </li>
+        );
+      })}
+    </ul>
+  );
+
   return (
-    <section className="simple-page" aria-label="Nepal weather">
+    <section className="simple-page" aria-label="Nepal weather" ref={rootRef}>
       <h1 className="visually-hidden">Simple weather</h1>
+      {weather && <ChapterBar />}
+      <Chapter id="now" label="Now">
       {state.weatherError && !weather && (
         <div className="simple-state-gap">
           <Notice tone="warn" title="Weather data unavailable">
@@ -254,25 +334,40 @@ export default function SimpleWeather({ active = false, onStatusChange }: { acti
       )}
 
       {(weather && current) ? <HeroWeather weather={weather} loading={state.loading} todayIndex={todayDailyIndex} now={now} /> : state.loading ? <HeroWeather weather={null} loading todayIndex={0} now={now} /> : null}
+      {weather && <p className="ch-cue" aria-hidden="true"><Icon name="chevron-down" size={14} />Scroll into the valley</p>}
+      </Chapter>
 
-      {weather && reportObs && (
-        <Suspense fallback={null}>
-          <SkyView observation={reportObs} station={weather.station_report.station} ageMinutes={reportAgeMinutes} />
-        </Suspense>
+      {weather && scene && comparison && (
+        <>
+          {reportObs && scene.sky
+            ? <ReportChapter observation={reportObs} sky={scene.sky} measures={scene.measures} ageMinutes={comparison.latestObs?.age_minutes ?? reportAgeMinutes} />
+            : <Chapter id="report" side="right"><h2>What the airport sees</h2><p className="ch-lead">There is no airport report right now, so only the terrain is drawn.</p></Chapter>}
+          <ReadingsChapter
+            measures={scene.measures}
+            comparison={comparison}
+            unavailable={weather.station_report.status === "unavailable" && comparison.latestObs?.temp_c != null}
+            refreshing={state.reportRefreshing}
+            refreshError={state.reportRefreshError}
+            onRefresh={state.refreshStationReport}
+          />
+          <BehindChapter data={scene} comparison={comparison} />
+          <AheadChapter data={scene} weather={weather} />
+          <WeekChapter count={dailyEntries.length}>
+            {(activeDay) => dailyList(activeDay)}
+          </WeekChapter>
+          <CloseChapter data={scene} comparison={comparison} today={dailyEntries.length ? `${tempLabel(weather.forecast.daily.temperature_2m_min?.[todayDailyIndex])} to ${tempLabel(weather.forecast.daily.temperature_2m_max?.[todayDailyIndex])}` : null} />
+        </>
       )}
 
-      {!weather && state.loading && (
-        <Panel className="sw-comparison-panel" title="Hourly forecast & source comparison" description="Loading airport observations and upcoming forecast hours.">
-          <Skeleton height={340} label="Loading comparison and hourly forecast" />
-        </Panel>
-      )}
+      <div className="sheet">
+      {reportObs && scene?.sky && <SkyFacts observation={reportObs} sky={scene.sky} ageMinutes={reportAgeMinutes} />}
 
       {weather && (
         <>
-          {/* Combined Source Comparison + Hourly Forecast right at the top */}
+          <DeferredSection title="Exact values and timestamps" minHeight={420}>
           <Suspense
             fallback={
-              <Panel className="sw-comparison-panel" title="Hourly forecast & source comparison" description="Live Kathmandu Airport observations alongside upcoming forecast hours.">
+              <Panel className="sw-comparison-panel" title="Exact values and timestamps">
                 <Skeleton height={340} label="Loading comparison and hourly forecast" />
               </Panel>
             }
@@ -285,49 +380,7 @@ export default function SimpleWeather({ active = false, onStatusChange }: { acti
               onRefreshReport={state.refreshStationReport}
             />
           </Suspense>
-
-          {/* Compact 7-Day Outlook */}
-          <Panel
-            className="simple-daily-panel"
-            title="Upcoming days"
-            description={dailyEntries.length ? `${dailyEntries.length}-day outlook · Nepal time` : "Daily forecast unavailable"}
-          >
-            {dailyEntries.length ? (
-              <ul className="sw-daily-list" aria-label="Upcoming daily forecast">
-                {dailyEntries.map(({ date, index }, displayIndex) => {
-                  const condition = weatherCondition(weather.forecast.daily.weather_code?.[index]);
-                  const lowVal = n(weather.forecast.daily.temperature_2m_min?.[index]);
-                  const highVal = n(weather.forecast.daily.temperature_2m_max?.[index]);
-                  const chance = n(weather.forecast.daily.precipitation_probability_max?.[index]);
-                  const startPct = lowVal !== null ? Math.max(0, Math.min(100, ((lowVal - weeklyRange.low) / weeklyRange.span) * 100)) : 0;
-                  const widthPct = lowVal !== null && highVal !== null ? Math.max(8, ((highVal - lowVal) / weeklyRange.span) * 100) : 25;
-                  return (
-                    <li className="sw-day-row" key={date}>
-                      <time className="sw-day-date" dateTime={date}>{dayLabel(date, displayIndex)}</time>
-                      <span className="sw-day-cond">
-                        <span className="wx-mini-badge" data-wx-tone={condition.tone}>
-                          <WeatherIcon className="day-icon" condition={condition.icon} size={17} label={condition.label} />
-                        </span>
-                        <span>{condition.label}</span>
-                      </span>
-                      <span className="sw-day-rain">
-                        {chance !== null ? <><Icon name="droplet" size={12} />{Math.round(chance)}%</> : "—"}
-                      </span>
-                      <div className="sw-day-temps" aria-label={`Low ${tempLabel(lowVal)}, high ${tempLabel(highVal)}`}>
-                        <span className="sw-temp-low">{tempLabel(lowVal)}</span>
-                        <span className="sw-temp-bar" aria-hidden="true">
-                          <i style={{ left: `${startPct}%`, width: `${Math.min(100 - startPct, widthPct)}%` }} />
-                        </span>
-                        <span className="sw-temp-high">{tempLabel(highVal)}</span>
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
-            ) : (
-              <Notice title="Daily forecast unavailable">No daily outlook values were returned.</Notice>
-            )}
-          </Panel>
+          </DeferredSection>
 
           {/* Progressive Disclosure for Full Station & Source Details */}
           <details
@@ -368,6 +421,7 @@ export default function SimpleWeather({ active = false, onStatusChange }: { acti
           </details>
         </>
       )}
+      </div>
     </section>
   );
 }

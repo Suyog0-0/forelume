@@ -436,8 +436,15 @@ summary::-webkit-details-marker { display: none; }
 html[data-vt="page"] .topbar { view-transition-name: topbar; }
 html[data-vt="page"] .bottomnav { view-transition-name: bottomnav; }
 html[data-vt="page"] .nav-mark-host[aria-current="page"]::after { view-transition-name: nav-mark; }
-html[data-vt="page"]::view-transition-old(root) { animation: vt-page-out 150ms var(--ease-out) both; }
-html[data-vt="page"]::view-transition-new(root) { animation: vt-page-in 260ms var(--ease-out) both; }
+/* The 3D world is its own layer: no snapshot of it ever shows, so its canvas keeps running while the text changes. */
+html[data-vt="page"] .world { view-transition-name: world; }
+html[data-vt="page"] .page { view-transition-name: page; }
+html[data-vt="page"]::view-transition-group(world),
+html[data-vt="page"]::view-transition-group(page) { animation: none; }
+html[data-vt="page"]::view-transition-old(world) { display: none; }
+html[data-vt="page"]::view-transition-new(world) { animation: none; }
+html[data-vt="page"]::view-transition-old(page) { animation: vt-page-out 150ms var(--ease-out) both; }
+html[data-vt="page"]::view-transition-new(page) { animation: vt-page-in 260ms var(--ease-out) both; }
 html[data-vt="page"]::view-transition-group(nav-mark) { animation-duration: 280ms; animation-timing-function: var(--ease-in-out); }
 html[data-vt="page"]::view-transition-old(topbar),
 html[data-vt="page"]::view-transition-new(topbar),
@@ -472,11 +479,12 @@ html[data-vt="theme"]::view-transition-new(root) { animation: vt-theme 520ms var
   border-radius: 6px;
   box-shadow: var(--shadow-xs);
   left: 0;
+  padding: 0;
   pointer-events: none;
   position: absolute;
   top: 0;
 }
 .segmented[data-thumb-ready] .segmented-thumb { transition: transform 200ms var(--ease-out), width 200ms var(--ease-out), height 200ms var(--ease-out); }
 .segmented.has-thumb input:checked + span { background: transparent; box-shadow: none; }
-.segmented.has-thumb span { position: relative; z-index: 1; }
+.segmented.has-thumb label span { position: relative; z-index: 1; }
 @media (prefers-reduced-motion: reduce) { .segmented[data-thumb-ready] .segmented-thumb { transition: none; } }

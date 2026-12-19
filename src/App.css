@@ -1787,104 +1787,13 @@
 
 .chart-legend .legend-note { color: var(--text-3); flex-basis: 100%; }
 
-/* ---- The sky over the airport (3D) ---------------------------------------------------- */
-.sky-layout { display: grid; gap: var(--space-5); grid-template-columns: minmax(0, 1fr) 260px; }
-.sky-stage {
-  aspect-ratio: 16 / 9;
-  container-type: inline-size;
-  background: var(--surface);
-  border-radius: var(--radius-md, 8px);
-  overflow: hidden;
-  position: relative;
-}
-.sky-canvas { cursor: grab; display: block; height: 100%; touch-action: pan-y; width: 100%; }
-.sky-canvas:active { cursor: grabbing; }
-.sky-labels { inset: 0; pointer-events: none; position: absolute; }
-.sky-label {
-  background: color-mix(in srgb, var(--surface) 88%, transparent);
-  border: 1px solid var(--border-subtle);
-  border-radius: 4px;
-  color: var(--text-2);
-  font-size: var(--text-xs);
-  left: 0;
-  line-height: 1.25;
-  padding: 2px 6px;
-  position: absolute;
-  top: 0;
-  translate: -50% calc(-100% - 6px);
-  white-space: nowrap;
-  will-change: transform;
-}
-.sky-label small { color: var(--text-3); display: block; font-size: 10px; }
-.sky-label.is-obs { border-color: var(--obs-border); color: var(--obs-color); }
-.sky-label.is-cloud { color: var(--text); }
-.sky-label.is-compass { background: none; border: 0; color: var(--text-3); font-weight: 600; translate: -50% -50%; }
-.sky-label.is-mute { color: var(--text-3); }
-.sky-labels[data-reveal] .sky-label { animation: sky-label-in 360ms var(--ease-out) both; animation-delay: 1150ms; }
-.sky-labels[data-reveal] .sky-label:nth-child(2) { animation-delay: 1210ms; }
-.sky-labels[data-reveal] .sky-label:nth-child(3) { animation-delay: 1260ms; }
-.sky-labels[data-reveal] .sky-label:nth-child(n + 4) { animation-delay: 1300ms; }
-@keyframes sky-label-in { from { opacity: 0; } }
-.sky-stage-note {
-  color: var(--text-3);
-  font-size: var(--text-sm);
-  inset: 0;
-  margin: 0;
-  padding: var(--space-5);
-  place-content: center;
-  position: absolute;
-  text-align: center;
-  display: grid;
-}
-.sky-controls {
-  background: color-mix(in srgb, var(--surface) 90%, transparent);
-  border: 1px solid var(--border-subtle);
-  border-radius: 999px;
-  bottom: var(--space-3);
-  display: flex;
-  gap: 2px;
-  padding: 3px;
-  position: absolute;
-  right: var(--space-3);
-}
-.sky-btn {
-  align-items: center;
-  background: none;
-  border: 0;
-  border-radius: 999px;
-  color: var(--text-2);
-  cursor: pointer;
-  display: inline-flex;
-  font: inherit;
-  font-size: var(--text-xs);
-  justify-content: center;
-  min-height: 32px;
-  min-width: 32px;
-  padding: 0 10px;
-  transition: background-color 150ms ease, color 150ms ease, transform 140ms var(--ease-out);
-}
-.sky-btn:active { transform: scale(0.95); }
-.sky-btn:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 1px; }
-@media (hover: hover) and (pointer: fine) { .sky-btn:hover { background: var(--surface-2); color: var(--text); } }
-.sky-facts { display: grid; gap: var(--space-4); align-content: start; margin: 0; }
+/* ---- The sky over the airport, in words ------------------------------------------------ */
+.sky-facts { display: grid; gap: var(--space-5); grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); margin: 0 0 var(--space-4); }
 .sky-facts dt { color: var(--text-3); font-size: var(--text-xs); margin-bottom: 2px; }
 .sky-facts dd { color: var(--text); font-size: var(--text-sm); margin: 0; }
 .sky-raw summary { color: var(--text-3); cursor: pointer; font-size: var(--text-xs); }
 .sky-raw code { color: var(--text-2); display: block; font-size: 11px; line-height: 1.5; margin-top: var(--space-2); overflow-wrap: anywhere; }
 .sky-credit { color: var(--text-3); font-size: var(--text-xs); margin: var(--space-4) 0 0; max-width: 72ch; }
-@media (max-width: 860px) {
-  .sky-layout { grid-template-columns: 1fr; }
-  .sky-stage { aspect-ratio: 4 / 3; }
-  .sky-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .sky-facts .sky-raw { grid-column: 1 / -1; }
-}
-@media (prefers-reduced-motion: reduce) { .sky-labels[data-reveal] .sky-label { animation: none; } }
-/* Small stages keep the cloud and airport labels; wind and visibility are read from the glyph key. */
-@container (max-width: 560px) { .sky-label.is-detail { display: none; } }
-.sky-glyph { fill: none; height: 8px; margin-right: 6px; stroke: var(--obs-color); stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.5; vertical-align: 1px; width: 20px; }
-@media (max-width: 560px) {
-  .sky-controls { bottom: var(--space-2); right: var(--space-2); }
-}
 
 /* Active-page mark drawn as its own element so a page switch can slide it between links. */
 .nav-mark-host { position: relative; }

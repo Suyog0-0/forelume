@@ -2,18 +2,14 @@ import { useMemo, useState } from "react";
 import { Bar, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import type { NepalWeatherResponse } from "../contracts";
 import { buildSimpleComparison, formatRelativeMinutes, parseNptIso } from "../simpleComparison";
-import { formatTempPrecise } from "../weatherTruth";
-import { isNight } from "../solar";
 import { formatNpt, formatNptDetailed } from "../time";
-import { weatherCondition } from "../weather";
 import AgreementMetric from "./ui/AgreementMetric";
 import ObsForecastChart from "./charts/ObsForecastChart";
 import LegendSwatch from "./charts/LegendSwatch";
 import ChartFrame from "./ui/ChartFrame";
 import { AXIS_LINE, AXIS_TICK, GRID, TOOLTIP } from "./charts/chartStyle";
 import { formatTimeTick, nptHourTicks, tickStepHours } from "../chartTime";
-import { MetricIcon, StatusIcon } from "./icons/AppIcon";
-import WeatherIcon from "./icons/WeatherIcon";
+import { StatusIcon } from "./icons/AppIcon";
 import Notice from "./ui/Notice";
 import Panel from "./ui/Panel";
 import RefreshControl from "./ui/RefreshControl";
@@ -21,7 +17,6 @@ import Skeleton from "./ui/Skeleton";
 import StatusBadge from "./ui/StatusBadge";
 
 type HubMetric = "temperature_comparison" | "precipitation_probability" | "precipitation" | "wind_speed_10m";
-type InspectSource = "obs" | "fc" | "all" | null;
 
 const HUB_METRICS: Array<{ value: HubMetric; label: string; unit: string }> = [
   { value: "temperature_comparison", label: "Temperature", unit: "°C" },
@@ -39,16 +34,6 @@ interface SimpleWeatherComparisonProps {
 }
 
 const n = (value: unknown): number | null => (typeof value === "number" && Number.isFinite(value) ? value : null);
-const tempLabel = (value: unknown) => (n(value) === null ? "—" : `${Math.round(n(value)!)}°`);
-const hourCardLabel = (value: unknown, index: number) => {
-  if (typeof value !== "string") return "—";
-  if (index === 0) return "Now";
-  return new Date(parseNptIso(value)).toLocaleString("en-GB", {
-    timeZone: "Asia/Kathmandu",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-};
 
 export default function SimpleWeatherComparison({
   weather,
@@ -60,7 +45,6 @@ export default function SimpleWeatherComparison({
   const [metric, setMetric] = useState<HubMetric>("temperature_comparison");
   const [showObserved, setShowObserved] = useState(true);
   const [showForecast, setShowForecast] = useState(true);
-  const [expanded, setExpanded] = useState<InspectSource>(null);
 
   const comparison = useMemo(() => buildSimpleComparison(weather, now), [weather, now]);
   const { series, latestObs, forecastInfo, currentDiff, consistency, latestObsIso } = comparison;
@@ -93,20 +77,8 @@ export default function SimpleWeatherComparison({
   const activeMetric = HUB_METRICS.find((m) => m.value === metric) ?? HUB_METRICS[0];
 
   const obsAvailable = Boolean(latestObs && latestObs.temp_c !== null);
-  const obsStale = Boolean(latestObs && latestObs.age_minutes > 90);
   const obsTemporarilyUnavailable = weather.station_report.status === "unavailable" && obsAvailable;
-  const fcAvailable = currentDiff ? true : forecastInfo.temp_c !== null;
   const fcStale = forecastInfo.retrieval_age_minutes > 240;
-
-  const displayedObsTemp = currentDiff ? currentDiff.obs_temp_c : latestObs?.temp_c ?? null;
-  const displayedFcTemp = currentDiff ? currentDiff.forecast_temp_c : forecastInfo.temp_c;
-  const diffDir: "warmer" | "cooler" | "equal" | "unavailable" = !currentDiff
-    ? "unavailable"
-    : Math.abs(currentDiff.diff_c) < 0.1
-      ? "equal"
-      : currentDiff.diff_c > 0
-        ? "warmer"
-        : "cooler";
 
   const timeGapLabel = (() => {
     if (!currentDiff) return null;
@@ -117,15 +89,12 @@ export default function SimpleWeatherComparison({
       : `Observation is ${Math.abs(deltaMin)} min newer than forecast hour`;
   })();
 
-  const toggleSource = (source: "obs" | "fc" | "all") => {
-    setExpanded((cur) => (cur === source ? null : source));
-  };
-
   return (
     <Panel
       id="weather-data-comparison"
       className="sw-comparison-panel"
-      title="Airport vs Open-Meteo"
+      title="Exact values and timestamps"
+      description="The same readings as the 3D comparison, as a flat chart."
       actions={
         <div className="report-actions">
           {latestObs && (
@@ -143,93 +112,8 @@ export default function SimpleWeatherComparison({
         </div>
       }
     >
-      {/* Source Comparison Cards */}
-      <div className="sw-calm-compare">
-        <div className="sw-calm-grid">
-          <button
-            type="button"
-            className={`sw-source-btn is-obs${expanded === "obs" ? " is-expanded" : ""}`}
-            aria-expanded={expanded === "obs"}
-            onClick={() => toggleSource("obs")}
-          >
-            <div className="sw-source-btn-head">
-              <span className="sw-source-pill-dot is-obs" aria-hidden="true" />
-              <span className="sw-source-btn-title">Kathmandu Airport</span>
-              <MetricIcon name="chevron-down" size={14} className="sw-disclosure-chevron" />
-            </div>
-            <strong className="sw-source-btn-temp">
-              {displayedObsTemp !== null ? formatTempPrecise(displayedObsTemp) : reportRefreshing ? "…" : "Unavailable"}
-            </strong>
-            <span className="sw-source-btn-sub">
-              {obsAvailable ? `Actual observation · ${formatRelativeMinutes(latestObs!.age_minutes, "Just now")}` : "No recent station reading"}
-            </span>
-          </button>
-
-          <div className="sw-calm-delta" aria-live="polite">
-            {currentDiff ? (
-              <div className={`sw-calm-delta-pill is-${diffDir}`}>
-                {diffDir === "warmer" && <MetricIcon name="trending-up" size={16} />}
-                {diffDir === "cooler" && <MetricIcon name="trending-down" size={16} />}
-                <div className="sw-calm-delta-copy">
-                  <strong>
-                    {diffDir === "equal" ? "0.0°C difference" : `${currentDiff.abs_diff_c.toFixed(1)}°C difference`}
-                  </strong>
-                  <span>
-                    {diffDir === "equal" ? "Sources match" : diffDir === "warmer" ? "Forecast warmer" : "Forecast cooler"}
-                  </span>
-                </div>
-              </div>
-            ) : (
-              <div className="sw-calm-delta-pill is-unavailable">
-                <strong>—</strong>
-                <span>{!obsAvailable || !fcAvailable ? "Waiting for source" : "Not time-aligned"}</span>
-              </div>
-            )}
-          </div>
-
-          <button
-            type="button"
-            className={`sw-source-btn is-fc${expanded === "fc" ? " is-expanded" : ""}`}
-            aria-expanded={expanded === "fc"}
-            onClick={() => toggleSource("fc")}
-          >
-            <div className="sw-source-btn-head">
-              <span className="sw-source-pill-dot is-fc" aria-hidden="true" />
-              <span className="sw-source-btn-title">Open-Meteo</span>
-              <MetricIcon name="chevron-down" size={14} className="sw-disclosure-chevron" />
-            </div>
-            <strong className="sw-source-btn-temp">
-              {displayedFcTemp !== null ? formatTempPrecise(displayedFcTemp) : "Unavailable"}
-            </strong>
-            <span className="sw-source-btn-sub">
-              {fcAvailable ? (fcStale ? "Forecast · Delayed" : "Forecast · Available") : "Forecast unavailable"}
-            </span>
-          </button>
-        </div>
-
-        <div className="sw-calm-foot">
-          <span className="sw-calm-meta-line">
-            {consistency.within_2c_pct !== null
-              ? `24h agreement: ${consistency.within_2c_pct}% within ±2°C (${consistency.matched_count} matched hrs)`
-              : "Tap either source to inspect timestamps and freshness."}
-          </span>
-          <button
-            type="button"
-            className="sw-details-toggle"
-            aria-expanded={expanded !== null}
-            onClick={() => toggleSource(expanded ? expanded : "all")}
-          >
-            <span>{expanded ? "Hide details" : "Inspect timestamps"}</span>
-            <MetricIcon name="chevron-down" size={13} className={expanded ? "is-rotated" : undefined} />
-          </button>
-        </div>
-      </div>
-
-      {/* Expanded source details drawer */}
-      {expanded !== null && (
-        <div className="sw-source-drawer" role="region" aria-label="Source timestamp and freshness details">
+      <div className="sw-source-drawer" role="region" aria-label="Source timestamp and freshness details">
           <div className="sw-drawer-grid">
-            {(expanded === "obs" || expanded === "all") && (
               <div className="sw-drawer-block">
                 <div className="sw-drawer-title">
                   <span className="sw-source-pill-dot is-obs" aria-hidden="true" />
@@ -257,14 +141,12 @@ export default function SimpleWeatherComparison({
                   </div>
                 </dl>
               </div>
-            )}
 
-            {(expanded === "fc" || expanded === "all") && (
               <div className="sw-drawer-block">
                 <div className="sw-drawer-title">
                   <span className="sw-source-pill-dot is-fc" aria-hidden="true" />
                   <strong>Open-Meteo Forecast</strong>
-                  <StatusBadge tone={fcStale ? "warn" : "accent"}>fcStale ? "Delayed" : "Available"</StatusBadge>
+                  <StatusBadge tone={fcStale ? "warn" : "accent"}>{fcStale ? "Delayed" : "Available"}</StatusBadge>
                 </div>
                 <dl className="sw-drawer-dl">
                   <div>
@@ -291,7 +173,6 @@ export default function SimpleWeatherComparison({
                   </div>
                 </dl>
               </div>
-            )}
           </div>
 
           <div className="sw-drawer-bottom">
@@ -307,14 +188,6 @@ export default function SimpleWeatherComparison({
             />
           </div>
         </div>
-      )}
-
-      {obsStale && latestObs && (
-        <p className="sw-stale-callout">
-          <StatusIcon name="alert" size={15} />
-          Airport report is from {formatRelativeMinutes(latestObs.age_minutes)} and may not reflect current conditions.
-        </p>
-      )}
 
       {/* Hourly Forecast & Comparison Chart */}
       <div className="sw-comp-chart-head">
@@ -403,34 +276,6 @@ export default function SimpleWeatherComparison({
         ) : (
           <Notice title="No hourly model data">Open-Meteo did not return this measurement for the coming hours.</Notice>
         )
-      )}
-
-      {/* Compact Hourly Strip */}
-      {forecastHours.length > 0 && (
-        <div className="sw-hub-hours-wrap">
-          <div className="simple-hours" aria-label="Next 24 hours forecast">
-            {forecastHours.map(({ time, index }, idx) => {
-              const condition = weatherCondition(weather.forecast.hourly.weather_code?.[index]);
-              const chance = n(weather.forecast.hourly.precipitation_probability?.[index]);
-              return (
-                <article className={`simple-hour${idx === 0 ? " is-now" : ""}`} key={time}>
-                  <time dateTime={time}>{hourCardLabel(time, idx)}</time>
-                  <span className="wx-mini-badge" data-wx-tone={condition.tone}>
-                    <WeatherIcon condition={condition.icon} size={18} label={condition.label} night={isNight(new Date(parseNptIso(time)), weather.location.latitude, weather.location.longitude)} />
-                  </span>
-                  <strong>{tempLabel(weather.forecast.hourly.temperature_2m?.[index])}</strong>
-                  <span className="hour-condition" data-wx-tone={condition.tone}>{condition.label}</span>
-                  {chance !== null && (
-                    <span className="hour-rain">
-                      <MetricIcon name="droplet" size={11} />
-                      {Math.round(chance)}%
-                    </span>
-                  )}
-                </article>
-              );
-            })}
-          </div>
-        </div>
       )}
     </Panel>
   );

@@ -45,12 +45,19 @@ Recharts (`ComposedChart`, `LineChart`, `BarChart`) inside the shared `src/compo
 - `src/chartTime.ts` (NPT-aligned time ticks), `src/chartScale.ts` (even value ticks), `src/chartGaps.ts` (`withGapBreaks`, `splitIntoRuns` for sparse series in a shared table).
 Every series keeps `isAnimationActive={false}`; time series use a numeric `scale="time"` axis, never a categorical one.
 
-## 3D sky view and page motion
+## 3D world and page motion
 
-- `src/components/sky/SkyView.tsx` (lazy, Simple page) loads `three` and `src/assets/vnkt-terrain.json` only when the panel nears the viewport and WebGL2 exists; otherwise its text facts stand alone. `skyScene.ts` renders on demand (no idle loop), pauses off-screen, re-colours on `data-theme` change and disposes everything on unmount.
-- `src/metarSky.ts` parses observed sky groups from `raw_metar` (trend groups ignored); `src/solar.ts` `solarPosition` gives the sun's azimuth for shading.
+- `src/components/world/World.tsx` mounts once in `App.tsx`, outside the routed page. It lazy-loads `scenes.ts` (three.js, terrain and all environments) only when WebGL2 exists.
+- Pages publish what they already render with `useWorldData(id, data)` (`worldData.ts`): `undefined` is loading, `null` is nothing to show. The world never fetches. After 7 s of loading it shows the empty scene instead of mist.
+- `stage.ts` owns the renderer, camera, labels, mist and frame loop. The loop runs only while the stage is on screen, the tab is visible and motion is on; pixel ratio is capped and steps down when frames are slow.
+- `env/*.ts` hold one environment per page, each an `Environment { group, radius, pose(scroll, narrow), frame(t, dt, hold) }`. Give every new geometry, material and texture to the group so `disposeTree` can free it.
+- `.stage-copy` is page text over the stage; `.sheet` is the opaque content that scrolls over it. Mark text with `data-world-avoid` to keep labels and, on narrow screens, the scene clear of it.
+- **Simple's scroll journey:** `src/journey.ts` (pure, tested) maps scroll to progress `g` (chapter i is pinned from 2i to 2i+1, then crosses to the next) and holds scales, matched hours and the "now" measures. `components/world/journeyStore.ts` follows native scroll and shares `g`, the chosen source, measure, metric and hour between page and scene; subscribe with `useJourney(pick)` returning a primitive. `components/simple/Chapters.tsx` is the text, `env/valley.ts` the land, camera keys and light, `env/dial.ts` the 3D comparison. The scene's "now" moves every 10 minutes so the minute clock does not rebuild it.
+- `src/worldMath.ts` has the tested helpers (`valueAt`, `ridgesByDay`). `src/metarSky.ts` parses sky groups from `raw_metar`; `src/solar.ts` gives the sun's azimuth.
 - Terrain is regenerated with `node --experimental-strip-types scripts/fetch-terrain.ts` (paced for Open-Meteo's free tier, about 5 minutes).
+- `src/components/world/SkyFacts.tsx` gives the Simple page's report in words, so nothing depends on the canvas.
 - `App.tsx` wraps hash navigation and theme toggling in `document.startViewTransition`, tagged by `html[data-vt]`; CSS in `ui.css`. Skipped when unsupported or under reduced motion.
+- Page switches use View Transitions; the world has its own layer there so the canvas stays live.
 
 ## Time
 

@@ -10,6 +10,7 @@ import Skeleton from "./ui/Skeleton";
 import TableWrap from "./ui/TableWrap";
 import { leadBucketName, modelName } from "../displayNames";
 import ScoreDotPlot from "./charts/ScoreDotPlot";
+import { useWorldData, type ScoreData } from "./world/worldData";
 
 const UNIT: Record<Variable, string> = { temp: "°C", dew: "°C", wind: "kt" };
 const VARIABLE_OPTIONS: { value: Variable; label: string; title: string }[] = [
@@ -24,6 +25,7 @@ const MIN_RANK_SAMPLES = 5;
 export default function Scoreboard({ active: enabled = true }: { active?: boolean }) {
   const [variable, setVariable] = useState<Variable>("temp");
   const [rows, setRows] = useState<ScoreRow[] | null>(null);
+  const [rowsFor, setRowsFor] = useState<Variable>("temp");
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
 
@@ -33,6 +35,7 @@ export default function Scoreboard({ active: enabled = true }: { active?: boolea
     const cached = getCachedResponse<ScoreboardResponse>(path);
     if (cached) {
       setRows(cached.data.rows);
+      setRowsFor(variable);
       setError("");
       if (cached.isFresh) return;
     } else {
@@ -41,10 +44,24 @@ export default function Scoreboard({ active: enabled = true }: { active?: boolea
     setError("");
     const controller = new AbortController();
     getScoreboard(variable, controller.signal)
-      .then((result) => { setRows(result.rows); setError(""); })
+      .then((result) => { setRows(result.rows); setRowsFor(variable); setError(""); })
       .catch((reason) => { if (!isAbortError(reason)) setError("Could not load the scoreboard."); });
     return () => controller.abort();
   }, [enabled, variable, attempt]);
+
+  const scene = useMemo<ScoreData | null | undefined>(() => {
+    if (rows === null) return error ? null : undefined;
+    if (rowsFor !== variable) return undefined;
+    return {
+      unit: UNIT[variable],
+      variable,
+      arms: rows
+        .filter((row): row is ScoreRow & { mae: number } => row.mae !== null)
+        .sort((a, b) => a.lead_bucket.localeCompare(b.lead_bucket) || a.model_code.localeCompare(b.model_code))
+        .map((row) => ({ code: row.model_code, label: modelName(row.model_code, row.model_label), bucket: row.lead_bucket, bucketLabel: leadBucketName(row.lead_bucket), n: row.n, mae: row.mae, persistence: row.mae_persistence, ranked: row.n >= MIN_RANK_SAMPLES })),
+    };
+  }, [rows, rowsFor, variable, error]);
+  useWorldData("scoreboard", scene);
 
   const buckets = [...new Set((rows ?? []).map((row) => row.lead_bucket))].sort();
   const models = [...new Map((rows ?? []).map((row) => [row.model_code, modelName(row.model_code, row.model_label)])).entries()];

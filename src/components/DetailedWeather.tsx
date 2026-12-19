@@ -10,6 +10,9 @@ import WeatherWorkspace from "./WeatherWorkspace";
 import { NavigationIcon } from "./icons/AppIcon";
 import Panel from "./ui/Panel";
 import Skeleton from "./ui/Skeleton";
+import { skyDataFrom } from "./world/fromReport";
+import { useWorldData, type ColumnData } from "./world/worldData";
+import { parseNptIso } from "../simpleComparison";
 
 const CompareChart = lazy(() => import("./CompareChart"));
 const Scoreboard = lazy(() => import("./Scoreboard"));
@@ -212,15 +215,35 @@ export default function DetailedWeather({
     return { obsTemp, obsNote, diffValue, diffNote, diffTone, modelValue, modelNote, opsValue, opsNote, opsTone };
   }, [stationReport, latest, weather, scoreboard, ops]);
 
+  const airColumn = useMemo<ColumnData | null | undefined>(() => {
+    const obs = pickNewestObservation(stationReport?.observation, latest?.observation);
+    if (!obs) return latest || error ? null : undefined;
+    const code = latest?.next_hours.find((q) => q.temp_c !== null)?.code;
+    const hours = (latest?.next_hours ?? []).filter((q): q is typeof q & { temp_c: number } => q.code === code && q.temp_c !== null);
+    return {
+      ...skyDataFrom(obs, stationReport?.station ?? latest?.station ?? { lat: 27.6981, lon: 85.3592, elev_m: 1338 }),
+      tempC: obs.temp_c,
+      dewC: obs.dewpoint_c,
+      pressureHpa: obs.pressure_hpa,
+      reportMs: parseNptIso(obs.report_time),
+      forecast: hours.length ? { label: modelName(hours[0].code, hours[0].label), points: hours.map((q) => ({ ms: Date.parse(q.valid_utc), tempC: q.temp_c })) } : null,
+    };
+  }, [stationReport, latest, error]);
+  useWorldData("detailed", airColumn);
+
   const head = MASTHEADS[view];
 
   return (
     <div id="detailed" className="dw-page" data-view={view}>
-      {error && <div className="banner" role="alert">{error}</div>}
-      <header className="masthead" id="top">
-        <h1>{head.title}</h1>
-        <p>{head.lede}</p>
-      </header>
+      <div className="stage-copy">
+        <header className="masthead" id="top" data-world-avoid="">
+          <h1>{head.title}</h1>
+          <p>{head.lede}</p>
+          {error && <div className="banner" role="alert">{error}</div>}
+        </header>
+      </div>
+
+      <div className="sheet">
 
       {view === "detailed" && (
         <>
@@ -313,6 +336,7 @@ export default function DetailedWeather({
       <footer className="footer">
         <p>Observations from <a href="https://aviationweather.gov/" target="_blank" rel="noopener noreferrer">NOAA Aviation Weather Center</a> and <a href="https://dhm.gov.np/mfd/" target="_blank" rel="noopener noreferrer">DHM Nepal</a>. Forecasts from <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a> (CC BY 4.0).</p>
       </footer>
+      </div>
     </div>
   );
 }

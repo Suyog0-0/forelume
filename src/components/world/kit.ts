@@ -1,0 +1,267 @@
+/** Shared materials, shaders and geometry for the world's environments. */
+import {
+  BufferGeometry,
+  Color,
+  DoubleSide,
+  FrontSide,
+  Float32BufferAttribute,
+  InstancedBufferAttribute,
+  InstancedBufferGeometry,
+  Mesh,
+  MeshStandardMaterial,
+  Points,
+  ShaderMaterial,
+  Vector2,
+  Vector3,
+  type Material,
+  type Object3D,
+} from "three";
+import { Line2 } from "three/examples/jsm/lines/Line2.js";
+import { LineGeometry } from "three/examples/jsm/lines/LineGeometry.js";
+import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
+import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
+import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
+
+export const RAD = Math.PI / 180;
+export const FT_TO_KM = 0.0003048;
+
+export interface Palette {
+  dark: boolean;
+  bg: Color; body: Color; metal: Color; ink: Color; floor: Color; contour: Color;
+  low: Color; high: Color; cloudLit: Color; cloudShade: Color;
+  obs: Color; fc: Color; ok: Color; warn: Color; danger: Color;
+}
+
+export function readPalette(): Palette {
+  const root = document.documentElement;
+  const dark = root.dataset.theme === "dark";
+  const css = getComputedStyle(root);
+  const token = (name: string, fallback: string) => new Color().setStyle(css.getPropertyValue(name).trim() || fallback);
+  return {
+    dark,
+    bg: token("--bg", dark ? "#0b0f17" : "#f7f5f0"),
+    // Neutral instrument materials: orange stays the airport's, blue stays the model's.
+    body: new Color(dark ? "#3a4559" : "#f1ece1"),
+    metal: new Color(dark ? "#8d9aad" : "#8b857b"),
+    ink: new Color(dark ? "#d5dce5" : "#3b3a37"),
+    floor: new Color(dark ? "#182030" : "#e9e3d6"),
+    contour: new Color(dark ? "#6d7d95" : "#988d7f"),
+    low: new Color(dark ? "#1b2432" : "#e6dfd0"),
+    high: new Color(dark ? "#5d6d84" : "#a4977f"),
+    cloudLit: new Color(dark ? "#c3cddb" : "#ffffff"),
+    cloudShade: new Color(dark ? "#3c485b" : "#b6b1a8"),
+    obs: token("--obs-color", "#c2410c"),
+    fc: token("--fc-color", "#1d4ed8"),
+    ok: token("--ok", "#15803d"),
+    warn: token("--warn", "#b45309"),
+    danger: token("--danger", "#b91c1c"),
+  };
+}
+
+/** Deterministic PRNG, so nothing reshuffles when data refreshes. */
+export function seeded(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export const NOISE = /* glsl */ `
+  float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+  float noise(vec2 p) {
+    vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+  }
+  float fbm(vec2 p) { return noise(p) * 0.55 + noise(p * 2.1 + 7.3) * 0.29 + noise(p * 4.3 + 1.7) * 0.16; }
+`;
+
+export function solid(color: Color, opts: { rough?: number; metal?: number; opacity?: number; glow?: number } = {}): MeshStandardMaterial {
+  const opacity = opts.opacity ?? 1;
+  return new MeshStandardMaterial({
+    color, roughness: opts.rough ?? 0.62, metalness: opts.metal ?? 0.05,
+    transparent: opacity < 1, opacity, depthWrite: opacity >= 1, side: opacity < 1 ? DoubleSide : FrontSide,
+    emissive: color, emissiveIntensity: opts.glow ?? 0,
+  });
+}
+
+type LineOpts = { width?: number; opacity?: number; dash?: [number, number] };
+const lineMaterial = (color: Color, o: LineOpts) => new LineMaterial({
+  color, linewidth: o.width ?? 1.5, transparent: true, opacity: o.opacity ?? 1,
+  dashed: Boolean(o.dash), dashSize: o.dash?.[0] ?? 1, gapSize: o.dash?.[1] ?? 1,
+});
+
+/** A line with a width in CSS pixels. */
+export function polyline(points: Vector3[], color: Color, o: LineOpts = {}): Line2 {
+  const geo = new LineGeometry();
+  geo.setPositions(points.flatMap((p) => [p.x, p.y, p.z]));
+  const l = new Line2(geo, lineMaterial(color, o));
+  if (o.dash) l.computeLineDistances();
+  return l;
+}
+
+/** Disconnected segments: [x1,y1,z1,x2,y2,z2, …]. */
+export function segments(flat: number[], color: Color, o: LineOpts = {}): LineSegments2 {
+  const geo = new LineSegmentsGeometry();
+  geo.setPositions(flat);
+  const l = new LineSegments2(geo, lineMaterial(color, o));
+  if (o.dash) l.computeLineDistances();
+  return l;
+}
+
+export function circle(radius: number, y: number, steps = 96): Vector3[] {
+  return Array.from({ length: steps + 1 }, (_, k) => {
+    const a = (k / steps) * Math.PI * 2;
+    return new Vector3(Math.cos(a) * radius, y, Math.sin(a) * radius);
+  });
+}
+
+export function disposeTree(root: Object3D): void {
+  root.traverse((o) => {
+    const mesh = o as Object3D & { geometry?: BufferGeometry; material?: Material | Material[] };
+    mesh.geometry?.dispose();
+    if (Array.isArray(mesh.material)) mesh.material.forEach((m) => m.dispose());
+    else mesh.material?.dispose();
+  });
+  root.removeFromParent();
+}
+
+// ---- Cloud -------------------------------------------------------------------------------
+
+const CLOUD_VERT = /* glsl */ `
+  attribute float aSize; attribute float aSeed;
+  uniform float uTime, uScale, uRadius, uSpeed, uStretch; uniform vec2 uDrift;
+  varying float vSeed, vEdge;
+  void main() {
+    vec3 p = position;
+    // The deck slides along the reported wind and wraps at its rim, where puffs have faded out.
+    vec2 side = vec2(-uDrift.y, uDrift.x);
+    float across = dot(p.xz, side);
+    float along = mod(dot(p.xz, uDrift) + uTime * uSpeed + uRadius, 2.0 * uRadius) - uRadius;
+    p.xz = uDrift * along + side * across;
+    p.y += sin(uTime * 0.22 + aSeed * 6.28) * 0.05 * uStretch;
+    vEdge = 1.0 - smoothstep(0.62, 1.0, length(p.xz) / uRadius);
+    vSeed = aSeed;
+    vec4 mv = modelViewMatrix * vec4(p, 1.0);
+    vEdge *= smoothstep(aSize * 0.8, aSize * 2.2, -mv.z); // a puff the camera passes through thins out
+    gl_PointSize = aSize * (1.0 + 0.06 * sin(uTime * 0.3 + aSeed * 12.0)) * uScale / -mv.z;
+    gl_Position = projectionMatrix * mv;
+  }
+`;
+const CLOUD_FRAG = /* glsl */ `
+  uniform vec3 uLit, uShade; uniform float uTime, uOpacity;
+  varying float vSeed, vEdge;
+  ${NOISE}
+  void main() {
+    vec2 q = gl_PointCoord - 0.5;
+    float n = fbm(gl_PointCoord * 3.2 + vSeed * 40.0 + vec2(uTime * 0.02, 0.0));
+    float d = smoothstep(0.5, 0.08, length(q) + (n - 0.5) * 0.34);
+    float a = d * vEdge * uOpacity;
+    if (a < 0.012) discard;
+    float light = smoothstep(0.42, -0.4, q.y + (n - 0.5) * 0.5);
+    gl_FragColor = vec4(mix(uShade, uLit, light), a);
+    #include <colorspace_fragment>
+  }
+`;
+
+export interface CloudDeck { points: Points; uniforms: ShaderMaterial["uniforms"] }
+
+/** A deck of cloud at height y. Only the number of clusters carries data: the reported cover. */
+export function cloudDeck(o: { y: number; radius: number; cover: number; seed: number; puff: number; thickness: number; drift: Vector2; speed: number; scale: { value: number }; palette: Palette }): CloudDeck {
+  const rand = seeded(o.seed);
+  const clusters = Math.max(3, Math.round(95 * o.cover));
+  const pos: number[] = [], size: number[] = [], seeds: number[] = [];
+  for (let c = 0; c < clusters; c += 1) {
+    const r = o.radius * Math.sqrt(rand());
+    const a = rand() * Math.PI * 2;
+    const members = 4 + Math.floor(rand() * 4);
+    for (let k = 0; k < members; k += 1) {
+      const g = Math.sqrt(-2 * Math.log(Math.max(1e-6, rand()))) * o.puff * 0.42;
+      const t = rand() * Math.PI * 2;
+      pos.push(Math.cos(a) * r + Math.cos(t) * g, o.y + rand() * o.thickness, Math.sin(a) * r + Math.sin(t) * g);
+      size.push(o.puff * (0.7 + rand() * 0.8));
+      seeds.push(rand());
+    }
+  }
+  const geo = new BufferGeometry();
+  geo.setAttribute("position", new Float32BufferAttribute(pos, 3));
+  geo.setAttribute("aSize", new Float32BufferAttribute(size, 1));
+  geo.setAttribute("aSeed", new Float32BufferAttribute(seeds, 1));
+  const mat = new ShaderMaterial({
+    vertexShader: CLOUD_VERT, fragmentShader: CLOUD_FRAG, transparent: true, depthWrite: false,
+    uniforms: {
+      uTime: { value: 0 }, uScale: o.scale, uRadius: { value: o.radius }, uSpeed: { value: o.speed }, uDrift: { value: o.drift },
+      uStretch: { value: o.thickness }, uLit: { value: o.palette.cloudLit }, uShade: { value: o.palette.cloudShade }, uOpacity: { value: o.palette.dark ? 0.5 : 0.62 },
+    },
+  });
+  const points = new Points(geo, mat);
+  points.frustumCulled = false;
+  points.renderOrder = 4;
+  return { points, uniforms: mat.uniforms };
+}
+
+// ---- Wind --------------------------------------------------------------------------------
+
+const WIND_VERT = /* glsl */ `
+  attribute vec3 aBase; attribute vec2 aSeed;
+  uniform vec3 uDir; uniform float uTime, uSpeed, uSpan, uLen, uWidth, uWobble; uniform vec2 uRes;
+  varying float vAlpha; varying float vSide;
+  vec3 at(float s) {
+    vec3 p = aBase + uDir * s;
+    p.y += sin(s * 0.55 + aSeed.x * 6.28 + uTime * 0.4) * uWobble;
+    return p;
+  }
+  void main() {
+    float s = mod(aSeed.x * uSpan + uTime * uSpeed * (0.8 + 0.4 * aSeed.y), uSpan) - uSpan * 0.5;
+    vec4 head = projectionMatrix * modelViewMatrix * vec4(at(s), 1.0);
+    vec4 tail = projectionMatrix * modelViewMatrix * vec4(at(s - uLen), 1.0);
+    vec2 d = (head.xy / head.w - tail.xy / tail.w) * uRes;
+    vec2 n = length(d) > 0.001 ? normalize(vec2(-d.y, d.x)) : vec2(0.0, 1.0);
+    vec4 p = mix(tail, head, position.x);
+    p.xy += n * position.y * uWidth / uRes * 2.0 * p.w * position.x;
+    vAlpha = position.x * (1.0 - smoothstep(0.3, 0.5, abs(s) / uSpan));
+    vSide = position.y;
+    gl_Position = p;
+  }
+`;
+const WIND_FRAG = /* glsl */ `
+  uniform vec3 uColor; uniform float uOpacity; varying float vAlpha; varying float vSide;
+  void main() {
+    gl_FragColor = vec4(uColor, vAlpha * uOpacity * (1.0 - vSide * vSide));
+    #include <colorspace_fragment>
+  }
+`;
+
+/** Streaks that travel the way the reported wind blows; speed scales with the reported speed. */
+export function windField(o: { towardDeg: number; speed: number; count: number; radius: number; yMin: number; yMax: number; length: number; width: number; wobble: number; seed: number; res: { value: Vector2 }; color: Color; opacity: number }): { mesh: Mesh; uniforms: ShaderMaterial["uniforms"] } {
+  const b = o.towardDeg * RAD;
+  const dir = new Vector3(Math.sin(b), 0, -Math.cos(b));
+  const side = new Vector3(-dir.z, 0, dir.x);
+  const rand = seeded(o.seed);
+  const base: number[] = [], seeds: number[] = [];
+  for (let i = 0; i < o.count; i += 1) {
+    const across = (rand() * 2 - 1) * o.radius;
+    base.push(side.x * across, o.yMin + rand() * (o.yMax - o.yMin), side.z * across);
+    seeds.push(rand(), rand());
+  }
+  const geo = new InstancedBufferGeometry();
+  geo.setAttribute("position", new Float32BufferAttribute([0, -1, 0, 1, -1, 0, 1, 1, 0, 0, 1, 0], 3));
+  geo.setIndex([0, 1, 2, 0, 2, 3]);
+  geo.setAttribute("aBase", new InstancedBufferAttribute(new Float32Array(base), 3));
+  geo.setAttribute("aSeed", new InstancedBufferAttribute(new Float32Array(seeds), 2));
+  geo.instanceCount = o.count;
+  const mat = new ShaderMaterial({
+    vertexShader: WIND_VERT, fragmentShader: WIND_FRAG, transparent: true, depthWrite: false, side: DoubleSide,
+    uniforms: {
+      uTime: { value: 0 }, uDir: { value: dir }, uSpeed: { value: o.speed }, uSpan: { value: o.radius * 2 }, uLen: { value: o.length },
+      uWidth: { value: o.width }, uWobble: { value: o.wobble }, uRes: o.res, uColor: { value: o.color }, uOpacity: { value: o.opacity },
+    },
+  });
+  const mesh = new Mesh(geo, mat);
+  mesh.frustumCulled = false;
+  mesh.renderOrder = 5;
+  return { mesh, uniforms: mat.uniforms };
+}

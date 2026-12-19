@@ -1,0 +1,240 @@
+/** The text of the Simple Weather journey. Each chapter stands on the stage beside what it describes. */
+import { useEffect, useRef, type ReactNode } from "react";
+import type { NepalWeatherResponse, Observation } from "../../contracts";
+import { CH, CHAPTERS, chapterOf, hourIndex, pairIndex, REPORT_STEPS, stepOf, widestPair, type Measure, type MeasureId } from "../../journey";
+import { formatRelativeMinutes, parseNptIso, type ComparisonSummary } from "../../simpleComparison";
+import { isNight } from "../../solar";
+import { weatherCondition } from "../../weather";
+import WeatherIcon from "../icons/WeatherIcon";
+import RefreshControl from "../ui/RefreshControl";
+import Segmented from "../ui/Segmented";
+import StatusBadge from "../ui/StatusBadge";
+import { journey, travel, useJourney, type AheadMetric, type Shown } from "../world/journeyStore";
+import { clock, skyLines, visibilityLine, windLine } from "../world/words";
+import type { JourneyData, SkyData } from "../world/worldData";
+
+const signed = (v: number, digits: number) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v).toFixed(digits)}`;
+
+export function Chapter({ id, side = "left", label, children }: { id: keyof typeof CH; side?: "left" | "right"; label?: string; children: ReactNode }) {
+  const index = CH[id];
+  const active = useJourney((s) => s.noScene || chapterOf(s.g) === index);
+  return (
+    <section className={`ch ch-${id}`} data-chapter={id} data-side={side} data-active={active ? "" : undefined} aria-label={label}>
+      <div className="ch-pin"><div className="ch-body" data-world-avoid="">{children}</div></div>
+    </section>
+  );
+}
+
+/** Where you are in the journey, and the way to anywhere else in it. */
+export function ChapterBar() {
+  const here = useJourney((s) => chapterOf(s.g));
+  return (
+    <nav className="ch-bar" aria-label="Sections of this page" data-world-avoid="">
+      {CHAPTERS.map((c, i) => (
+        <button key={c.id} type="button" aria-current={here === i ? "step" : undefined} aria-label={c.label} onClick={() => travel(2 * i + (i === CH.readings ? 0.5 : i === CH.report ? 0.1 : 0))}>
+          <span className="ch-bar-track"><i data-fill="" /></span>
+          <span className="ch-bar-label">{c.label}</span>
+        </button>
+      ))}
+    </nav>
+  );
+}
+
+export function ReportChapter({ observation, sky, measures, ageMinutes }: { observation: Observation; sky: SkyData; measures: Measure[]; ageMinutes: number | null }) {
+  const step = useJourney((s) => stepOf(s.g, CH.report, REPORT_STEPS.length));
+  const model = measures.find((m) => m.id === "visibility")?.fc ?? null;
+  const steady = sky.windKmh !== null && sky.windKmh > 0 && !sky.windVariable && sky.windFromDeg !== null;
+  const rows = [
+    { name: "Cloud", value: skyLines(sky.sky), note: sky.sky.kind === "layers" ? "The ring on the mast marks that height above the airport." : "Nothing is drawn overhead because the report gives no cloud height." },
+    { name: "Wind", value: [windLine(sky)], note: steady ? "The streaks run the way it blows, faster when it is stronger." : "With no steady direction, no streaks are drawn." },
+    { name: "Visibility", value: [visibilityLine(sky)], note: `The orange ring lies on the ground at that distance.${model === null ? "" : ` Open-Meteo estimates ${model.toFixed(1)} km.`}` },
+  ];
+  return (
+    <Chapter id="report" side="right">
+      <h2>What the airport sees</h2>
+      <p className="ch-lead">The {clock(parseNptIso(observation.report_time))} report from Tribhuvan International{ageMinutes === null ? "" : `, ${formatRelativeMinutes(ageMinutes).toLowerCase()}`}.</p>
+      <ol className="ch-steps">
+        {rows.map((row, i) => (
+          <li key={row.name} data-on={step === i ? "" : undefined}>
+            <button type="button" aria-current={step === i ? "step" : undefined} onClick={() => travel(2 * CH.report + (i + 0.6) / rows.length)}>
+              <span>{row.name}</span>
+              <strong>{row.value.map((line) => <span key={line}>{line}</span>)}</strong>
+              <small>{row.note}</small>
+            </button>
+          </li>
+        ))}
+      </ol>
+      <p className="ch-note">Real terrain, heights stretched 2.5 times. Cloud drift and haze are illustrative.</p>
+    </Chapter>
+  );
+}
+
+const COMPARE_WORDS: Record<MeasureId, [string, string]> = { temperature: ["warmer", "cooler"], wind: ["stronger", "lighter"], visibility: ["further", "shorter"] };
+
+function verdict(m: Measure): string {
+  if (m.diff !== null) {
+    if (Math.abs(m.diff) < 10 ** -m.digits) return "Both give the same value";
+    return `Open-Meteo is ${Math.abs(m.diff).toFixed(m.digits)} ${m.unit} ${COMPARE_WORDS[m.id][m.diff > 0 ? 0 : 1]}`;
+  }
+  if (m.obs === null || m.fc === null) return m.obs === null ? "No airport reading to compare" : "No model value to compare";
+  return m.atLeast ? "The report only gives a minimum, so there is no exact difference" : "The two times are too far apart to compare";
+}
+
+export function ReadingsChapter({ measures, comparison, unavailable, refreshing, refreshError, onRefresh }: {
+  measures: Measure[]; comparison: ComparisonSummary; unavailable: boolean; refreshing: boolean; refreshError: string; onRefresh: () => void;
+}) {
+  const id = useJourney((s) => s.measure);
+  const m = measures.find((x) => x.id === id) ?? measures[0];
+  const { latestObs, forecastInfo } = comparison;
+  const show = (v: number | null, digits: number) => (v === null ? "—" : v.toFixed(digits));
+  return (
+    <Chapter id="readings">
+      <h2>Measured and modelled, now</h2>
+      <p className="ch-verdict" aria-live="polite">{verdict(m)}</p>
+      <dl className="ch-pair">
+        <div className="is-obs">
+          <dt>Airport, measured</dt>
+          <dd>{m.atLeast && m.obs !== null ? "≥ " : ""}{show(m.obs, m.digits)}<span>{m.unit}</span></dd>
+          <dd className="ch-when">{m.obsMs === null ? "No recent reading" : `${clock(m.obsMs)} report`}</dd>
+        </div>
+        <div className="is-fc">
+          <dt>Open-Meteo, modelled</dt>
+          <dd>{show(m.fc, m.digits)}<span>{m.unit}</span></dd>
+          <dd className="ch-when">{m.fcMs === null ? "Time not given" : `for ${clock(m.fcMs)}`}</dd>
+        </div>
+      </dl>
+      <Segmented label="Compare" value={id} options={measures.map((x) => ({ value: x.id, label: x.label, title: `Compare ${x.label.toLowerCase()}` }))} onChange={(v) => journey.set({ measure: v })} />
+      <div className="ch-fresh">
+        {latestObs && (
+          <StatusBadge tone={unavailable ? "warn" : latestObs.freshness.tone}>
+            {unavailable ? "Last reading retained" : `Airport: ${formatRelativeMinutes(latestObs.age_minutes, "Just reported")}`}
+          </StatusBadge>
+        )}
+        <RefreshControl refreshing={refreshing} onRefresh={onRefresh} lastUpdatedAt={latestObs?.retrieved_at ?? forecastInfo.retrieved_at} error={refreshError} compact />
+      </div>
+      {latestObs && latestObs.age_minutes > 90 && <p className="ch-warn">The airport report is from {formatRelativeMinutes(latestObs.age_minutes)} and may not reflect conditions now.</p>}
+      <p className="ch-note">The land now lies flat, so height means only the value. Both posts share one scale that starts at zero.</p>
+    </Chapter>
+  );
+}
+
+const SHOWN: Array<{ value: Shown; label: string; title: string }> = [
+  { value: "both", label: "Both", title: "Both sources" }, { value: "obs", label: "Airport", title: "Airport only" }, { value: "fc", label: "Open-Meteo", title: "Open-Meteo only" }, { value: "diff", label: "Difference", title: "Difference between them" },
+];
+
+export function BehindChapter({ data, comparison }: { data: JourneyData; comparison: ComparisonSummary }) {
+  const { pairs, nowMs } = data;
+  const shown = useJourney((s) => s.shown);
+  const index = useJourney((s) => pairIndex(s.g, pairs, nowMs, s.probeMs));
+  const pair = pairs[index];
+  const { within_2c_pct: pct, matched_count: count, mean_abs_diff_c: mean } = comparison.consistency;
+  const diff = pair ? Number((pair.fc - pair.obs).toFixed(1)) : 0;
+  return (
+    <Chapter id="behind">
+      <h2>The last 24 hours</h2>
+      {pair ? (
+        <>
+          <p className="ch-lead">{index === widestPair(pairs) ? "The widest difference of the day. " : ""}At {clock(pair.ms)} Open-Meteo was {diff === 0 ? "the same as the airport" : `${Math.abs(diff).toFixed(1)} °C ${diff > 0 ? "warmer" : "cooler"}`}.</p>
+          <dl className="ch-pair">
+            <div className="is-obs"><dt>Airport</dt><dd>{pair.obs.toFixed(0)}<span>°C</span></dd></div>
+            <div className="is-fc"><dt>Open-Meteo</dt><dd>{pair.fc.toFixed(1)}<span>°C</span></dd></div>
+            <div><dt>Difference</dt><dd>{signed(diff, 1)}<span>°C</span></dd></div>
+          </dl>
+          <label className="ch-hour">
+            <span>Hour</span>
+            <input type="range" min={0} max={pairs.length - 1} step={1} value={index} aria-valuetext={`${clock(pair.ms)}: airport ${pair.obs} °C, Open-Meteo ${pair.fc.toFixed(1)} °C`} onChange={(e) => journey.set({ probeMs: pairs[Number(e.target.value)].ms })} />
+            <output>{clock(pair.ms)}</output>
+          </label>
+          <div className="ch-scene-only"><Segmented label="Show" value={shown} options={SHOWN} onChange={(v) => journey.set({ shown: v })} /></div>
+        </>
+      ) : <p className="ch-lead">There are no matched airport and model hours for the last day yet.</p>}
+      {pct !== null && mean !== null && <p className="ch-stat"><strong>{pct}%</strong> of {count} matched hours were within 2 °C. The typical difference was {mean.toFixed(1)} °C.</p>}
+      <p className="ch-note">Midnight is north and noon is south. Point at the ring to read any hour.</p>
+    </Chapter>
+  );
+}
+
+const METRICS: Array<{ value: AheadMetric; label: string; title: string }> = [
+  { value: "temperature_2m", label: "Temperature", title: "Temperature in °C" }, { value: "precipitation_probability", label: "Rain chance", title: "Rain chance in percent" }, { value: "precipitation", label: "Rainfall", title: "Rainfall in mm" }, { value: "wind_speed_10m", label: "Wind", title: "Wind speed in km/h" },
+];
+
+export function AheadChapter({ data, weather }: { data: JourneyData; weather: NepalWeatherResponse }) {
+  const { hours } = data;
+  const metric = useJourney((s) => s.metric);
+  const index = useJourney((s) => hourIndex(s.g, hours, s.probeMs));
+  const strip = useRef<HTMLDivElement | null>(null);
+  const codes = weather.forecast.hourly.weather_code ?? [];
+  const times = weather.forecast.hourly.time ?? [];
+  const codeAt = (ms: number) => codes[times.findIndex((t) => parseNptIso(String(t)) === ms)];
+  const look = (ms: number) => ({ condition: weatherCondition(codeAt(ms)), night: isNight(new Date(ms), weather.location.latitude, weather.location.longitude) });
+
+  useEffect(() => {
+    const el = strip.current;
+    const on = el?.children[index] as HTMLElement | undefined;
+    if (el && on) el.scrollTo({ left: on.offsetLeft - el.clientWidth / 2 + on.offsetWidth / 2, behavior: "auto" });
+  }, [index]);
+
+  const hour = hours[index];
+  if (!hour) return <Chapter id="ahead" side="right"><h2>The next 24 hours</h2><p className="ch-lead">No hourly forecast was returned.</p></Chapter>;
+  const { condition, night } = look(hour.ms);
+  const value = (v: number | null, digits: number, unit: string) => (v === null ? "—" : `${v.toFixed(digits)} ${unit}`);
+  return (
+    <Chapter id="ahead" side="right">
+      <h2>The next 24 hours</h2>
+      <div className="ch-read">
+        <WeatherIcon condition={condition.icon} size={40} label={condition.label} night={night} />
+        <div>
+          <p>{clock(hour.ms)}, {condition.label.toLowerCase()}</p>
+          <strong>{hour.temperature_2m === null ? "—" : hour.temperature_2m.toFixed(1)}<span>°C</span></strong>
+        </div>
+      </div>
+      <dl className="ch-facts">
+        <div><dt>Rain chance</dt><dd>{value(hour.precipitation_probability, 0, "%")}</dd></div>
+        <div><dt>Rainfall</dt><dd>{value(hour.precipitation, 1, "mm")}</dd></div>
+        <div><dt>Wind</dt><dd>{value(hour.wind_speed_10m, 0, "km/h")}</dd></div>
+      </dl>
+      <div className="ch-hours" ref={strip} role="group" aria-label="Next 24 hours, hour by hour">
+        {hours.map((h, i) => {
+          const l = look(h.ms);
+          return (
+            <button key={h.ms} type="button" aria-current={i === index ? "true" : undefined} aria-label={`${clock(h.ms)}, ${l.condition.label}, ${value(h.temperature_2m, 0, "°C")}, rain chance ${value(h.precipitation_probability, 0, "%")}`} onClick={() => travel(2 * CH.ahead + i / Math.max(1, hours.length - 1))}>
+              <time>{clock(h.ms)}</time>
+              <WeatherIcon condition={l.condition.icon} size={18} night={l.night} />
+              <b>{h.temperature_2m === null ? "—" : `${Math.round(h.temperature_2m)}°`}</b>
+            </button>
+          );
+        })}
+      </div>
+      <div className="ch-scene-only"><Segmented label="Ring shows" value={metric} options={METRICS} onChange={(v) => journey.set({ metric: v })} /></div>
+      <p className="ch-note">Only the model can speak for these hours. The light follows the real sun at each one.</p>
+    </Chapter>
+  );
+}
+
+export function WeekChapter({ count, children }: { count: number; children: (active: number) => ReactNode }) {
+  const active = useJourney((s) => (count ? stepOf(s.g, CH.week, count) : -1));
+  return (
+    <Chapter id="week">
+      <h2>Upcoming days</h2>
+      <p className="ch-lead">{count ? `Open-Meteo's outlook for ${count} days. Each bar runs from the day's low to its high.` : "No daily outlook values were returned."}</p>
+      {children(active)}
+    </Chapter>
+  );
+}
+
+export function CloseChapter({ data, comparison, today }: { data: JourneyData; comparison: ComparisonSummary; today: string | null }) {
+  const t = data.measures.find((m) => m.id === "temperature");
+  const { within_2c_pct: pct, matched_count: count } = comparison.consistency;
+  return (
+    <Chapter id="close">
+      <h2>In short</h2>
+      <dl className="ch-sum">
+        <div className="is-obs"><dt>Measured at the airport</dt><dd>{t?.obs == null ? "No reading" : `${t.obs.toFixed(1)} °C`}</dd></div>
+        <div className="is-fc"><dt>Modelled for the same hour</dt><dd>{t?.fc == null ? "No value" : `${t.fc.toFixed(1)} °C`}</dd></div>
+        {pct !== null && <div><dt>Agreement over the last day</dt><dd>{pct}% within 2 °C, {count} hours</dd></div>}
+        {today && <div><dt>Forecast for today</dt><dd>{today}</dd></div>}
+      </dl>
+      <p className="ch-note">Scroll on for exact values, charts, timestamps and the raw report.</p>
+    </Chapter>
+  );
+}

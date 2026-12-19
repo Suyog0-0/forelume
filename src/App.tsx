@@ -7,12 +7,14 @@ import BrandLogo from "./components/icons/BrandLogo";
 import { NavigationIcon } from "./components/icons/AppIcon";
 import { PAGES, pageFromHash, type PageId } from "./pages";
 import Skeleton from "./components/ui/Skeleton";
+import World from "./components/world/World";
 import type { WeatherApiStatus } from "./components/SimpleWeather";
 import type { DetailedStatus } from "./components/DetailedWeather";
 import "./styles/tokens.css";
 import "./styles/base.css";
 import "./styles/ui.css";
 import "./App.css";
+import "./styles/world.css";
 
 const loadSimpleWeather = () => import("./components/SimpleWeather");
 const loadDetailedWeather = () => import("./components/DetailedWeather");
@@ -32,6 +34,8 @@ function withViewTransition(kind: "page" | "theme", update: () => void) {
   }
   root.dataset.vt = kind;
   const transition = document.startViewTransition(update);
+  // A newer switch skips this one; that is expected, not an error.
+  transition.ready.catch(() => undefined);
   void transition.finished.finally(() => { if (root.dataset.vt === kind) delete root.dataset.vt; });
 }
 
@@ -189,6 +193,7 @@ export default function App() {
         <nav className="tabnav" aria-label="Tablet navigation">{navLinks("tabnav-link", false)}</nav>
       </header>
 
+      <World page={page} />
       <main className="page" id="main">
         <Suspense
           fallback={
