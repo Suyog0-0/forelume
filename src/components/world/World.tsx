@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { PageId } from "../../pages";
-import { onOpen, viewDrawn } from "../../boot";
+import { arrived, onOpen, viewDrawn } from "../../boot";
 import type { Inspect, Stage } from "./stage";
 import { panelAt, ramp } from "../../journey";
 import { bandNow, journey, useJourney } from "./journeyStore";
@@ -89,6 +89,7 @@ export default function World({ page }: { page: PageId }) {
           },
         });
         stageRef.current = stage;
+        arrived("scene");
         offOpen = onOpen(() => stage.open());
         sceneIndex.set({ pick: (id) => stage.select(id) });
         const sync = () => {
@@ -130,6 +131,7 @@ export default function World({ page }: { page: PageId }) {
     const none = status === "unsupported" || status === "error";
     journey.set({ noScene: none });
     if (!none) return;
+    arrived("scene");
     // Nothing to draw, so the opening waits only for the page's own words.
     if (readWorldData(pageRef.current) !== undefined) { viewDrawn(); return; }
     const off = onWorldData((id) => { if (id === pageRef.current) viewDrawn(); });

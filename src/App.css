@@ -1,91 +1,7 @@
 /* Page layout and feature-specific styles. Tokens live in styles/tokens.css, primitives in styles/ui.css. */
 
-/* ---------- Top bar — Stitch observatory app shell ---------- */
-.topbar {
-  background: var(--surface);
-  border-bottom: 1px solid var(--border-subtle);
-  position: sticky;
-  top: 0;
-  z-index: 20;
-}
-.topbar-inner {
-  align-items: center;
-  display: flex;
-  gap: var(--space-4);
-  height: 56px;
-  margin: 0 auto;
-  max-width: var(--content-max, 1360px);
-  padding: 0 max(var(--space-4), env(safe-area-inset-right)) 0 max(var(--space-4), env(safe-area-inset-left));
-}
-.brand {
-  align-items: center;
-  color: var(--text);
-  display: inline-flex;
-  font-family: var(--font-display);
-  font-size: var(--text-lg, 1.125rem);
-  font-weight: 500;
-  gap: 8px;
-  letter-spacing: -0.2px;
-  flex: 0 0 auto;
-}
-.forelume-logo {
-  align-items: center;
-  display: inline-flex;
-  gap: 10px;
-}
-.forelume-mark { display: block; flex: 0 0 auto; }
-.brand-wordmark { letter-spacing: -0.03em; }
 .forelume-ui-icon,
 .forelume-wx-icon { display: block; flex: 0 0 auto; }
-
-/* Stitch underline-tab navigation */
-.topnav {
-  align-items: stretch;
-  align-self: stretch;
-  display: inline-flex;
-  gap: var(--space-1);
-}
-.topnav a {
-  align-items: center;
-  border-bottom: 2px solid transparent;
-  color: var(--text-2);
-  display: inline-flex;
-  font-size: var(--text-sm, 0.8125rem);
-  font-weight: 500;
-  gap: 6px;
-  padding: 0 12px;
-  transition: color var(--duration-fast) var(--ease);
-  white-space: nowrap;
-}
-.topnav a svg { display: none; }
-.topnav a[data-group-start], .tabnav a[data-group-start] { margin-left: 13px; position: relative; }
-.topnav a[data-group-start]::before, .tabnav a[data-group-start]::before {
-  background: var(--border); content: ""; height: 16px; left: -8px; position: absolute; top: 50%; transform: translateY(-50%); width: 1px;
-}
-@media (hover: hover) and (pointer: fine) { .topnav a:hover { color: var(--text); } }
-.topnav a[aria-current="page"] {
-  border-bottom-color: var(--accent);
-  color: var(--text);
-}
-.topbar-actions { align-items: center; display: flex; gap: var(--space-3); margin-left: auto; }
-/* Stitch mono live indicator: dot + "Live · 17m" */
-.connection {
-  align-items: center;
-  background: transparent;
-  border: 0;
-  border-radius: 0;
-  color: var(--text-2);
-  display: inline-flex;
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-  font-weight: 500;
-  gap: 4px;
-  padding: 0;
-  font-variant-numeric: tabular-nums;
-}
-.connection i { background: var(--ok); border-radius: 50%; height: 6px; width: 6px; }
-.connection.is-down { background: transparent; color: var(--warn); }
-.connection.is-down i { background: var(--warn); }
 
 /* ---------- Shared page container ---------- */
 [hidden] { display: none !important; }
@@ -1594,7 +1510,6 @@
   .ops-stages { grid-template-columns: 1fr; }
   .ops-stage { border-right: 0; padding: var(--space-4); }
   .ops-stage + .ops-stage { border-top: 1px solid var(--border-subtle); }
-  .connection-text { border: 0; clip: rect(0 0 0 0); height: 1px; margin: -1px; overflow: hidden; padding: 0; position: absolute; width: 1px; }
   .page { padding: 0 max(var(--space-4), env(safe-area-inset-right)) max(var(--space-6), env(safe-area-inset-bottom)) max(var(--space-4), env(safe-area-inset-left)); }
   .simple-page { padding: var(--space-5) 0; }
   .sw-hero { padding: var(--space-4); }
@@ -1682,59 +1597,6 @@
   .source-controls .filter-field { max-width: none; }
 }
 
-/* ---------- Stitch app shell: station chip, tablet nav row, mobile bottom nav ---------- */
-.topbar-lead { align-items: center; display: flex; flex: 0 1 auto; gap: var(--space-4); min-width: 0; }
-.connection { white-space: nowrap; }
-.topbar-divider { background: var(--border-subtle); height: 20px; width: 1px; }
-.station-chip { align-items: center; color: var(--text); display: inline-flex; font-size: 13px; font-weight: 500; gap: 8px; min-width: 0; padding: 4px 8px; white-space: nowrap; }
-.station-chip i { background: var(--obs-color-hover); border-radius: 50%; flex: 0 0 auto; height: 6px; width: 6px; }
-.topnav { display: none; }
-.tabnav { display: none; }
-.bottomnav { display: none; }
-/* shortcut: Stitch switches at 1024px, but six full labels + station chip only fit from ~1200px. */
-@media (min-width: 1200px) {
-  .topnav { display: inline-flex; }
-}
-@media (min-width: 768px) and (max-width: 1199px) {
-  .tabnav {
-    border-top: 1px solid var(--border-subtle);
-    display: flex;
-    gap: var(--space-2);
-    margin: 0 auto;
-    max-width: var(--content-max, 1360px);
-    overflow-x: auto;
-    padding: 0 var(--space-6);
-    scrollbar-width: none;
-  }
-  .tabnav-link { border-bottom: 2px solid transparent; color: var(--text-2); flex: 0 0 auto; font-size: 12px; font-weight: 500; padding: 8px 12px; }
-  .tabnav-link[aria-current="page"] { border-bottom-color: var(--accent); color: var(--text); }
-}
-@media (max-width: 767px) {
-  .topbar-inner { height: 48px; }
-  .topbar-divider { display: none; }
-  .bottomnav {
-    background: var(--bg);
-    border-top: 1px solid var(--border-subtle);
-    bottom: 0;
-    display: grid;
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-    height: calc(64px + env(safe-area-inset-bottom));
-    left: 0;
-    padding-bottom: env(safe-area-inset-bottom);
-    position: fixed;
-    right: 0;
-    z-index: 30;
-  }
-  .bottomnav-link { align-items: center; color: var(--text-2); display: flex; flex-direction: column; font-size: 11px; font-weight: 500; gap: 2px; justify-content: center; min-width: 0; }
-  .bottomnav-link svg { display: block; }
-  .bottomnav-link[aria-current="page"] { color: var(--accent); font-weight: 600; }
-  .page { padding-bottom: calc(80px + env(safe-area-inset-bottom)); }
-}
-@media (max-width: 420px) {
-  .topbar-lead { min-width: 0; overflow: hidden; }
-  .station-chip span { color: var(--text-2); font-size: 12px; overflow: hidden; text-overflow: ellipsis; }
-}
-
 /* ---------- Stitch editorial masthead (non-simple pages) ---------- */
 .dw-page { display: grid; gap: var(--space-8); padding: var(--space-8) 0 0; }
 .masthead { border-bottom: 1px solid var(--border-subtle); display: grid; gap: var(--space-2); padding-bottom: var(--space-6); }
@@ -1793,13 +1655,6 @@
 .sky-raw code { color: var(--text-2); display: block; font-size: 11px; line-height: 1.5; margin-top: var(--space-2); overflow-wrap: anywhere; }
 .sky-credit { color: var(--text-3); font-size: var(--text-xs); margin: var(--space-4) 0 0; max-width: 72ch; }
 
-/* Active-page mark drawn as its own element so a page switch can slide it between links. */
-.nav-mark-host { position: relative; }
-.topnav a[aria-current="page"], .tabnav-link[aria-current="page"] { border-bottom-color: transparent; }
-.topnav a[aria-current="page"]::after,
-.tabnav-link[aria-current="page"]::after { background: var(--accent); bottom: -2px; content: ""; height: 2px; left: 0; position: absolute; right: 0; }
-.bottomnav-link[aria-current="page"]::after { background: var(--accent); border-radius: 0 0 2px 2px; content: ""; height: 2px; left: 30%; position: absolute; right: 30%; top: 0; }
-
 /* Simple hero entrance — once per visit. Lead: temperature; support: condition, then the metrics as one block;
    decoration (location, source) fades in place. Finishes in about 580 ms. */
 @media (prefers-reduced-motion: no-preference) {
@@ -1808,7 +1663,7 @@
   .sw-hero[data-enter] .sw-visual-metrics { animation: hero-rise 420ms var(--ease-out) 160ms backwards; --rise: 6px; }
   .sw-hero[data-enter] .sw-hero-top { animation: hero-fade 360ms var(--ease-out) backwards; }
 }
-/* Held at their first frame until the opening mark lifts (boot.ts), so the words and the view start together. */
+/* Held at their first frame until the opening lifts (boot.ts), so the words and the view start together. */
 html[data-boot="hold"] .sw-hero[data-enter] * { animation-play-state: paused; }
 @keyframes hero-rise { from { opacity: 0; transform: translateY(var(--rise, 8px)); } }
 @keyframes hero-fade { from { opacity: 0; } }

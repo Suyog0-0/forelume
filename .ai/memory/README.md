@@ -19,4 +19,5 @@ Do not record secrets, connection strings, account identifiers, private raw data
 - [memory-2026-12-19-19-22-32.md](memory-2026-12-19-19-22-32.md) — Departure, flight deck and projected weather displays (frontend)
 - [memory-2026-12-20-04-56-02.md](memory-2026-12-20-04-56-02.md) — Weather glass, aircraft detail and text without a panel (frontend)
 - [memory-2026-12-20-12-02-17.md](memory-2026-12-20-12-02-17.md) — Light ink, rendering cost and held scrolling for Simple Weather (frontend)
+- [memory-2026-12-20-15-54-21.md](memory-2026-12-20-15-54-21.md) — Simple Weather: film-paced scroll, return flight, ATR 72-500, report marks, navigation and opening (frontend)
 <!-- MEMORY_INDEX:END -->

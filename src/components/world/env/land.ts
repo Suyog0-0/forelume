@@ -118,7 +118,7 @@ const FRAG = /* glsl */ `
   uniform sampler2D uNoise, uBumps, uShade, uRoofs, uField, uCore, uNums; uniform vec4 uCoreBox; uniform vec4 uFrame; uniform vec2 uHalf, uRunway;
   uniform vec3 uKey, uKeyColor, uAmbient, uEye, uObs, uGround; uniform vec2 uDrift;
   uniform sampler2D uPlane; uniform mat4 uPlaneView; uniform float uPlaneOn, uPlaneSoft;
-  uniform float uNight, uTime, uSpeed, uThreshold, uCover, uHaze, uRange, uPulse, uVis, uSpan, uEdge, uLow, uSweep, uLit;
+  uniform float uNight, uTime, uSpeed, uThreshold, uCover, uHaze, uRange, uPulse, uVis, uVeil, uSpan, uEdge, uLow, uSweep, uLit;
   varying float vH, vOpen, vUp, vDepth; varying vec3 vN, vAt;
   float over(float v, float a, float b, float w) { return clamp((v - a) / w + 0.5, 0.0, 1.0) * clamp((b - v) / w + 0.5, 0.0, 1.0); }
   /** Paint on the runway, in metres across and along from its middle: edge and centre lines, threshold bars, number, touchdown and aiming marks. */
@@ -248,6 +248,8 @@ const FRAG = /* glsl */ `
     vec3 shown = film(lit, uLift * (1.0 - hard)); // asphalt stays dark
     // Under the instrument the ground steps back, so values read against something quiet.
     shown = mix(shown, mix(vec3(dot(shown, vec3(0.3, 0.6, 0.1))), uGround, 0.32 * (1.0 - uNight)), uLow * 0.36 * (1.0 - smoothstep(15.0, 34.0, r)));
+    // While the visibility is told, the land beyond it goes behind haze: the report vouches for no further.
+    if (uVeil > 0.0) { float past = smoothstep(uVis * 0.995, uVis * 1.1, r) * uVeil; shown = mix(shown, film(far * 0.8 + uAmbient * 0.2, uLift), past * 0.56); }
     // A ring travels from the airport out to the reported visibility, then fades there.
     if (uVis > 0.0 && uPulse > 0.001) shown = mix(shown, uObs, exp(-pow((r - uPulse * uVis) * 8.0, 2.0)) * 0.5 * (1.0 - uPulse));
     gl_FragColor = vec4(kept(shown), 1.0);
@@ -361,7 +363,7 @@ export function createLand(o: { relief: Relief; elevM: number; light: Light; pal
     uniforms: {
       ...o.light, ...airport.ground, uRoofs: { value: roofMap() }, uNoise: { value: noiseMaps().flat }, uBumps: { value: noiseMaps().bumps }, uShade: { value: shade.texture }, uEye: eye, uObs: { value: o.palette.obs }, uGround: { value: o.palette.floor },
       uDrift: { value: o.drift }, uSpeed: { value: o.speed }, uTime: { value: 0 }, uThreshold: { value: o.threshold }, uCover: { value: 0 }, uHaze: { value: o.haze },
-      uRange: range, uPulse: { value: 0 }, uVis: { value: o.reach }, uSpan: { value: span }, uEdge: { value: o.relief.edge }, uLow: low, uPlane: { value: null }, uPlaneView: { value: null }, uPlaneOn: { value: 0 }, uPlaneSoft: { value: 0 },
+      uRange: range, uPulse: { value: 0 }, uVis: { value: o.reach }, uVeil: { value: 0 }, uSpan: { value: span }, uEdge: { value: o.relief.edge }, uLow: low, uPlane: { value: null }, uPlaneView: { value: null }, uPlaneOn: { value: 0 }, uPlaneSoft: { value: 0 },
     },
   });
   const mesh = new Group().add(...tiles.map((tile) => new Mesh(tile, material)));

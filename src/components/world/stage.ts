@@ -27,7 +27,7 @@ import {
   WebGLRenderer,
 } from "three";
 import type { PageId } from "../../pages";
-import { advance } from "./journeyStore";
+import { advance, journey } from "./journeyStore";
 import { disposeTree, NOISE, RAD, readPalette, type Palette } from "./kit";
 
 export interface Pose {
@@ -435,7 +435,7 @@ export function createStage(o: {
       const box: [number, number, number, number] = [x - l.w / 2, y - l.h - 8, x + l.w / 2, y - 8];
       const off = projected.z > 1 || box[0] < 4 || box[2] > width - 4 || box[1] < 4 || box[3] > height - 4;
       const clash = placed.some((p) => box[0] < p[2] && box[2] > p[0] && box[1] < p[3] && box[3] > p[1]);
-      const show = !off && !clash && !(l.minor && width < 700) && mist < 0.35;
+      const show = !off && !clash && !(l.minor && width < 700) && mist < 0.35 && !(env?.journey && journey.get().veil > 0.35);
       if (show) placed.push([box[0] - 3, box[1] - 2, box[2] + 3, box[3] + 2]);
       if (show !== l.shown) { l.shown = show; l.el.toggleAttribute("data-off", !show); }
       l.el.style.transform = `translate3d(${box[0].toFixed(1)}px, ${box[1].toFixed(1)}px, 0)`;
@@ -507,8 +507,9 @@ export function createStage(o: {
     const moving = moveCamera(dt, t, dt > 0 && !motion && !dragging);
     if (env?.draw) env.draw(renderer, scene, camera);
     else { renderer.setRenderTarget(null); renderer.clear(); renderer.render(scene, camera); }
-    if (mist > 0) {
-      mistMat.uniforms.uMist.value = mist;
+    const veil = Math.max(mist, env?.journey ? journey.get().veil : 0); // mist over a change of page, or over a far jump within one
+    if (veil > 0) {
+      mistMat.uniforms.uMist.value = veil;
       mistMat.uniforms.uTime.value = t;
       renderer.render(mistScene, mistCamera);
     }

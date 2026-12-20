@@ -3,7 +3,7 @@ import type { NepalWeatherResponse, Observation } from "../contracts";
 import { formatNpt, formatNptDetailed } from "../time";
 import { useNepalWeather } from "../useNepalWeather";
 import { weatherCondition, weatherSummary } from "../weather";
-import { CH, measuresNow, WAY } from "../journey";
+import { CH, measuresNow } from "../journey";
 import { buildSimpleComparison, formatRelativeMinutes, nptDateKey, parseNptIso } from "../simpleComparison";
 import { resolveCanonicalHeroReading } from "../weatherTruth";
 import { isNight } from "../solar";
@@ -15,10 +15,10 @@ import Skeleton from "./ui/Skeleton";
 import Panel from "./ui/Panel";
 import DeferredSection from "./ui/DeferredSection";
 import StatusBadge from "./ui/StatusBadge";
-import { AheadChapter, BehindChapter, Chapter, ChapterBar, CloseChapter, ReadingsChapter, ReportChapter, WeekChapter, DeckChapter, DepartureChapter } from "./simple/Chapters";
+import { AheadChapter, BehindChapter, Chapter, ChapterBar, CloseChapter, ReadingsChapter, ReportChapter, WeekChapter, DeckChapter, DepartureChapter, ReturnChapter } from "./simple/Chapters";
 import SkyFacts from "./world/SkyFacts";
 import { skyDataFrom } from "./world/fromReport";
-import { trackJourney, travel, useJourney } from "./world/journeyStore";
+import { trackJourney, trackOf, travel, useJourney } from "./world/journeyStore";
 import { clock, visibilityLine, windLine } from "./world/words";
 import { useWorldData, type JourneyData } from "./world/worldData";
 
@@ -340,7 +340,7 @@ export default function SimpleWeather({ active = false, onStatusChange }: { acti
   return (
     <section className="simple-page" aria-label="Nepal weather" ref={rootRef}>
       <h1 className="visually-hidden">Simple weather</h1>
-      <div className="ch-track" data-ready={ready ? "" : undefined} style={{ "--way": WAY[WAY.length - 1] } as CSSProperties}><div className={night ? "ch-stage night" : "ch-stage"}>
+      <div className="ch-track" data-ready={ready ? "" : undefined} style={{ "--track": trackOf } as CSSProperties}><div className={night ? "ch-stage night" : "ch-stage"}>
       {ready && <ChapterBar />}
       <Chapter id="now" label="Now">
       {state.weatherError && !weather && (
@@ -390,6 +390,7 @@ export default function SimpleWeather({ active = false, onStatusChange }: { acti
           <WeekChapter count={dailyEntries.length}>
             {(activeDay) => dailyList(activeDay)}
           </WeekChapter>
+          <ReturnChapter sky={scene.sky} />
           <CloseChapter data={scene} comparison={comparison} today={dailyEntries.length ? `${tempLabel(weather.forecast.daily.temperature_2m_min?.[todayDailyIndex])} to ${tempLabel(weather.forecast.daily.temperature_2m_max?.[todayDailyIndex])}` : null} />
         </>
       )}

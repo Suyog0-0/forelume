@@ -4,6 +4,7 @@ import { flushSync } from "react-dom";
 import { getLatest, getNepalWeather, getStationReport, getStations } from "./api";
 import { useTheme } from "./theme";
 import { useQuietNavigation } from "./navVisibility";
+import { arrived } from "./boot";
 import ThemeToggle from "./components/ThemeToggle";
 import BrandLogo from "./components/icons/BrandLogo";
 import { NavigationIcon } from "./components/icons/AppIcon";
@@ -16,6 +17,7 @@ import type { DetailedStatus } from "./components/DetailedWeather";
 import "./styles/tokens.css";
 import "./styles/base.css";
 import "./styles/ui.css";
+import "./styles/nav.css";
 import "./App.css";
 import "./styles/world.css";
 
@@ -45,11 +47,11 @@ function withViewTransition(kind: "page" | "theme", update: () => void) {
 if (typeof window !== "undefined") {
   if (pageFromHash(window.location.hash) !== "simple") {
     void loadDetailedWeather();
-    void getLatest("VNKT").catch(() => undefined);
+    void getLatest("VNKT").then(() => arrived("data"), () => arrived("data", false));
     void getStations().catch(() => undefined);
   } else {
     void loadSimpleWeather();
-    void getNepalWeather({ includeReport: false }).catch(() => undefined);
+    void getNepalWeather({ includeReport: false }).then(() => arrived("data"), () => arrived("data", false));
     void getStationReport(false).catch(() => undefined);
   }
 }
@@ -136,18 +138,23 @@ export default function App() {
     return () => window.removeEventListener("hashchange", sync);
   }, [scrollToPageTop]);
 
-  const navLinks = (className: string, withIcon: boolean) =>
+  const navLinks = (withIcon: boolean) =>
     PAGES.map((item, index) => (
       <a
         key={item.id}
-        className={`${className} nav-mark-host`}
+        className="nav-link"
         href={`#${item.id}`}
         aria-current={page === item.id ? "page" : undefined}
         // Weather · Verification · System: a hairline marks where each group starts.
         data-group-start={index > 0 && PAGES[index - 1].group !== item.group ? "" : undefined}
       >
-        {withIcon && <NavigationIcon name={item.icon} size={20} />}
-        <span>{withIcon ? item.short : item.label}</span>
+        {withIcon && <NavigationIcon name={item.icon} size={21} />}
+        {withIcon
+          ? <span className="nav-name" data-name={item.short}><span>{item.short}</span></span>
+          : <>
+              <span className="nav-full"><span className="nav-name" data-name={item.label}><span>{item.label}</span></span></span>
+              <span className="nav-short"><span className="nav-name" data-name={item.short}><span>{item.short}</span></span></span>
+            </>}
       </a>
     ));
 
@@ -156,27 +163,21 @@ export default function App() {
       <a className="skip-link" href="#main">Skip to content</a>
       <header className={page === "simple" && night ? "topbar night" : "topbar"} ref={topbarRef}>
         <div className="topbar-inner">
-          <div className="topbar-lead">
-            <a className="brand" href="#simple" aria-label="Forelume home — Simple Weather">
-              <BrandLogo variant="horizontal" size={24} />
-            </a>
-            <span className="topbar-divider" aria-hidden="true" />
-            <span className="station-chip">
-              <i aria-hidden="true" />
-              <span>Kathmandu · VNKT</span>
-            </span>
-          </div>
+          <a className="brand" href="#simple" aria-label="Forelume home — Simple Weather">
+            <BrandLogo variant="horizontal" size={26} />
+          </a>
 
-          <nav className="topnav" aria-label="Primary navigation">{navLinks("topnav-link", false)}</nav>
+          <nav className="topnav" aria-label="Primary navigation">{navLinks(false)}</nav>
 
           <div className="topbar-actions">
             <span
-              className={`connection${apiStatus === "unavailable" || apiStatus === "degraded" ? " is-down" : ""}`}
+              className={`station${apiStatus === "unavailable" || apiStatus === "degraded" ? " is-down" : apiStatus === "checking" ? " is-checking" : ""}`}
               role="status"
               title={apiStatusLabel}
             >
               <i aria-hidden="true" />
-              <span className="connection-text">{apiStatusLabel}</span>
+              <span className="station-place">Kathmandu · VNKT</span>
+              <span className="station-state">{apiStatusLabel}</span>
             </span>
             <ThemeToggle
               theme={theme}
@@ -196,7 +197,6 @@ export default function App() {
             />
           </div>
         </div>
-        <nav className="tabnav" aria-label="Tablet navigation">{navLinks("tabnav-link", false)}</nav>
       </header>
 
       <World page={page} />
@@ -216,7 +216,7 @@ export default function App() {
           )}
         </Suspense>
       </main>
-      <nav className={page === "simple" && night ? "bottomnav night" : "bottomnav"} aria-label="Mobile navigation">{navLinks("bottomnav-link", true)}</nav>
+      <nav className={page === "simple" && night ? "bottomnav night" : "bottomnav"} aria-label="Mobile navigation">{navLinks(true)}</nav>
     </>
   );
 }

@@ -5,7 +5,7 @@
  * From the runway on, the camera belongs to a departure (departure.ts), and the readings are compared on its flight deck (timeline.ts).
  */
 import { Color, Group, Vector2, Vector3 } from "three";
-import { coverFraction, type CloudLayer } from "../../../metarSky";
+import { coverOktas, coverFraction, type CloudLayer } from "../../../metarSky";
 import { CH, monotone, nearestTurn, presence, ramp } from "../../../journey";
 import { solarPosition } from "../../../solar";
 import type { JourneyData, SkyData } from "../worldData";
@@ -16,6 +16,7 @@ import { createAir, createLight, decksFor, holdDay, setLight } from "./air";
 import type { Layout } from "./airport";
 import { AIRPORT_M, createLand, KM_PER_DEG, reliefOf, VALLEY_STRETCH, type Terrain } from "./land";
 import { AHEAD_FROM, createDeparture } from "./departure";
+import { baseRing, groundRule, heightRule, windsock, type Marked } from "./marks";
 import { createTimeline } from "./timeline";
 import { clock, cloudName, skyLines, visibilityLine, windLine } from "../words";
 
@@ -76,32 +77,38 @@ export const valley = (full: JourneyData | null, terrain: Terrain, layout: Layou
   const g = () => journey.get().g;
   /** 1 while the view is down at the airport itself. */
   const closeUp = (at: number) => ramp(0.1, 0.34, at) * (1 - ramp(1.12, 1.5, at));
-  const inAir = () => Math.max(presence(g(), CH.now, CH.report), presence(g(), CH.close)) > 0.5 && closeUp(g()) < 0.3 && (g() < 2.66 || g() > 15.8);
+  const inAir = () => presence(g(), CH.now, CH.report) > 0.5 && closeUp(g()) < 0.3 && g() < 2.66;
   const fading: Array<{ set(v: number): void }> = [];
   const fade = (material: { opacity: number }) => { const full = material.opacity; fading.push({ set: (v) => { material.opacity = full * v; } }); };
 
-  /** Which line of the report is being told, so the thing it names can step forward. */
+  // The report is told one reading at a time, and only the one being told is marked. In the wide view at the opening all are named.
   const telling = (from: number, to: number) => { const at = g(); return at > from && at < to; };
-  const marks = new Group();
-  air.add(marks);
+  const cloudTold = () => telling(1.4, 2.33), visTold = () => telling(2.3, 2.66), windTold = () => telling(2.86, 3.45);
+  const named = (told: () => boolean) => () => inAir() && (g() < 1.2 || told());
+  const marks = new Group(), cloudMarks: Marked[] = [], visMarks: Marked[] = [];
+  group.add(marks);
+  /** Which way the rule of the visibility runs: up the right of the high view, once it is known where that stands. */
+  let ruleB = 136;
   const clocks: Array<{ value: number }> = [ground.uTime as { value: number }];
   let top = 3;
   layers.forEach((layer, i) => {
     const y = layer.baseFt * FT_TO_KM * VALLEY_STRETCH;
-    // A ring on the mast at the base itself: the height, readable against the ground.
-    if (y < 9) { const mark = polyline(circle(0.9, y, 48), p.ink, { width: 2, opacity: 0.9 }); fade(mark.material); marks.add(mark); }
+    if (y < 9) { const ring = baseRing(y, data?.sky.kind === "vertical-visibility" ? null : layer.cover, 2.1 - Math.min(0.9, i * 0.45), p.ink); marks.add(ring.group); cloudMarks.push(ring); }
     const obscured = data?.sky.kind === "vertical-visibility";
     const name = obscured ? "Sky obscured" : cloudName(layer.cover);
-    const base = obscured && data?.sky.kind === "vertical-visibility" && data.sky.ft === null ? "height not reported" : `${layer.baseFt.toLocaleString("en-GB")} ft`;
+    const base = obscured && data?.sky.kind === "vertical-visibility" && data.sky.ft === null ? "height not reported" : `${layer.baseFt.toLocaleString("en-GB")} ft`, eighths = coverOktas(layer.cover).filter((n, k, all) => k === 0 || n !== all[0]).join(" to ");
     // Keep the label on the viewer's left so it clears the mast as the view turns.
     ctx.label({
-      text: name, sub: base, when: inAir, at: () => {
-        if (telling(1.4, 2.33) && y < 9) { const b = (ctx.bearing() + 90) * RAD; return new Vector3(Math.sin(b) * 1.9, y, -Math.cos(b) * 1.9); }
+      text: name, sub: obscured ? base : `${base}, ${eighths} of 8 parts`, when: named(cloudTold), at: () => {
+        if (cloudTold() && y < 9) { const b = (ctx.bearing() + 90) * RAD; return new Vector3(Math.sin(b) * 2.1, y + 0.12, -Math.cos(b) * 2.1); }
         const a = (ctx.bearing() + 128 + i * 24) * RAD; return new Vector3(Math.sin(a) * radius * 0.42, y + 0.7, -Math.cos(a) * radius * 0.42); },
       inspect: { id: `cloud-${i}`, title: name, body: `Base ${base} above the airport, drawn at that height. The amount of cloud follows the reported cover; its drift is illustrative.`, zoom: 0.62, elev: 9 },
     });
     top = Math.max(top, y + 1.2);
   });
+
+  const reading = layers.filter((l) => l.baseFt * FT_TO_KM * VALLEY_STRETCH < 9).reduce((low, l) => Math.max(low, l.baseFt), 0);
+  if (reading > 0) { const rule = heightRule(reading, VALLEY_STRETCH, p.ink); marks.add(rule.group); cloudMarks.push(rule); }
 
   // Airport mast
   const mastTop = Math.min(top, 9);
@@ -128,23 +135,37 @@ export const valley = (full: JourneyData | null, terrain: Terrain, layout: Layou
 
   if (visKm > 0 && data) {
     const r = Math.min(visKm, radius * 0.92);
-    const ring = polyline(circle(r, 0, 180).map((v) => v.setY(yOf(heightAt(v.x, v.z)) + 0.09)), p.obs, { width: 1.6, dash: [0.5, 0.35], opacity: 0.9 });
-    fade(ring.material);
-    air.add(ring);
+    // A whole line where the report gives a distance; a broken one where it only says "this far or more".
+    const ring = polyline(circle(r, 0, 180).map((v) => v.setY(yOf(heightAt(v.x, v.z)) + 0.09)), p.obs, { width: 3, opacity: 0.95, ...(data.visibilityCapped ? { dash: [0.5, 0.35] as [number, number] } : {}) });
+    visMarks.push({ group: new Group().add(ring), set: (v) => { ring.material.opacity = 0.95 * v; } });
+    group.add(visMarks[0].group);
     ctx.label({
-      text: "Visibility", sub: visibilityLine(data), kind: "obs", when: inAir, at: () => { const a = (ctx.bearing() - 130) * RAD; const x = Math.sin(a) * r, z = -Math.cos(a) * r; return new Vector3(x, yOf(heightAt(x, z)) + 0.2, z); },
-      inspect: { id: "visibility", title: `Visibility ${visibilityLine(data)}`, body: visKm > radius * 0.92 ? "The reported distance reaches past the edge of this terrain, so the ring stops at the edge." : "The dashed ring lies on the ground at the reported distance from the airport. Haze thickens as visibility drops.", zoom: 0.95, elev: 48 },
+      text: "Visibility", sub: visibilityLine(data), kind: "obs", when: named(visTold), at: () => { const a = (visTold() ? ruleB : ctx.bearing() - 130) * RAD; const x = Math.sin(a) * r, z = -Math.cos(a) * r; return new Vector3(x, yOf(heightAt(x, z)) + 0.2, z); },
+      inspect: { id: "visibility", title: `Visibility ${visibilityLine(data)}`, body: visKm > radius * 0.92 ? "The reported distance reaches past the edge of this terrain, so the ring stops at the edge." : "The ring lies on the ground at the reported distance from the airport. Haze thickens as visibility drops.", zoom: 0.95, elev: 48 },
     });
   }
 
   let windFade: { value: number } | null = null;
   if (windy && data) {
-    const wind = windField({ towardDeg: toward, speed: 0.5 + data.windKmh! * 0.11, count: 170, radius: radius * 0.7, yMin: 0.5, yMax: 2.6, length: 3.4, width: 1.8, wobble: 0.2, seed: 9, res: ctx.resolution, color: p.obs.clone().lerp(new Color("#ffffff"), 0.25), opacity: 0.85 });
+    const wind = windField({ towardDeg: toward, speed: 0.5 + data.windKmh! * 0.11, count: 150, radius: radius * 0.7, yMin: 0.4, yMax: 2.2, length: 3.6, width: 2.2, wobble: 0.2, seed: 9, res: ctx.resolution, color: p.obs.clone().lerp(new Color("#ffffff"), 0.25), opacity: 0.85 });
     clocks.push(wind.uniforms.uTime as { value: number });
     windFade = wind.uniforms.uOpacity as { value: number };
     air.add(wind.mesh);
     const from = new Vector3(-drift.x * 5.4, 1.3, -drift.y * 5.4);
-    ctx.label({ text: "Wind", sub: windLine(data), kind: "obs", when: inAir, at: () => { if (!telling(2.6, 3.2)) return from; const b = (ctx.bearing() + 100) * RAD; return new Vector3(Math.sin(b) * 3.2, 1.5, -Math.cos(b) * 3.2); }, inspect: { id: "wind", title: `Wind ${windLine(data).toLowerCase()}`, body: "Streaks travel the way the wind was blowing at the airport, faster when the report is stronger. Wind elsewhere in the valley is not measured here.", zoom: 0.6, elev: 16 } });
+    ctx.label({ text: "Wind", sub: windLine(data), kind: "obs", when: () => inAir() && g() < 1.2, at: from, inspect: { id: "wind", title: `Wind ${windLine(data).toLowerCase()}`, body: "Streaks travel the way the wind was blowing at the airport, faster when the report is stronger. Wind elsewhere in the valley is not measured here.", zoom: 0.6, elev: 16 } });
+  }
+
+  // Beside the runway, where an airport has one: the windsock, and the air that fills it, streaking low over the tarmac.
+  const beside = (across: number, along: number, up: number) => { const f = airport.frame, x = f.cx + (-f.uz * across + f.ux * along) / 1000, z = f.cz + (f.ux * across + f.uz * along) / 1000; return new Vector3(x, yOf(heightAt(x, z)) + up / 1000, z); };
+  const blows = data !== null && data.windKmh !== null, sock = blows ? windsock({ at: beside(-44, 914, 0), kmh: data.windKmh!, toward: windy ? toward : null, light }) : null;
+  let lowWind: ReturnType<typeof windField> | null = null;
+  if (sock && data) {
+    group.add(sock.mesh);
+    ctx.label({ text: "Wind", sub: windLine(data), kind: "obs", when: windTold, at: sock.name });
+    if (windy) {
+      lowWind = windField({ towardDeg: toward, speed: 0.006 + data.windKmh! * 0.0011, count: 64, radius: 0.15, yMin: 0.0012, yMax: 0.016, length: 0.02 + Math.min(40, data.windKmh!) * 0.0007, width: 2.4, wobble: 0.0006, seed: 21, res: ctx.resolution, color: p.obs.clone().lerp(new Color("#ffffff"), 0.35), opacity: 0.9 });
+      lowWind.mesh.position.copy(beside(-12, 900, 0)); clocks.push(lowWind.uniforms.uTime as { value: number }); group.add(lowWind.mesh);
+    }
   }
 
   // The model's own visibility estimate, on the same ground at the same scale: the first hint of two accounts.
@@ -193,6 +214,8 @@ export const valley = (full: JourneyData | null, terrain: Terrain, layout: Layou
   const cloudY = Math.min(4, lowBase);
   const cloudElev = -Math.asin((cloudY - Math.max(0.6, Math.min(1.2, lowBase * 0.5))) / 10.8) / RAD;
   const cloudB = clearFrom(232, cloudElev, 0.18, cloudY);
+  ruleB = cloudB + 34 - 130;
+  if (visMarks.length) { const rule = groundRule(Math.min(visKm, radius * 0.92), ruleB, (x, z, up) => new Vector3(x, yOf(heightAt(x, z)) + up, z), p.obs); group.add(rule.group); visMarks.push(rule); }
 
   // Light across the land shows its shape; light from behind the eye hides it. So the opening view
   // looks north, to the high Himalaya, from whichever side the sun is most nearly square to.
@@ -216,10 +239,8 @@ export const valley = (full: JourneyData | null, terrain: Terrain, layout: Layou
     { g: 2.15, bearing: cloudB, elev: cloudElev, dist: 0.18, reach: 10.8, target: v(0, cloudY, 0), side: -1 },
     // High over the field, with the ring of what can be seen from it laid out below.
     { g: 2.5, bearing: cloudB + 34, elev: 47, dist: 0.8, target: v(0, 0, 0), side: -1 },
-    // From here to the end the view goes with the departure; these two only hold the place it leaves from and comes back to.
+    // From here to the end the view goes with the aircraft; this only holds the place it leaves from.
     { g: 3, bearing: cloudB + 34, elev: 47, dist: 0.8, target: v(0, 0, 0), side: -1 },
-    { g: 15, bearing: openB - 14, elev: 14, dist: 0.82, target: v(0, 4.2, 0), side: 1 },
-    { g: 16, bearing: openB - 14, elev: 8.5, dist: 0.82, target: v(0, 4.6, 0), side: 1 },
   ];
   // ---- The landing (g 0 to 1) ----------------------------------------------------------------
   // Flown along the real centreline, in metres across the runway (+ east), along it (+ north) and above it: over the fence at
@@ -253,7 +274,7 @@ export const valley = (full: JourneyData | null, terrain: Terrain, layout: Layou
   // Always turn the short way.
   keys.forEach((k, i) => { if (i > 0) k.bearing = nearestTurn(keys[i - 1].bearing, k.bearing); });
   const times = monotone(keys.map((k) => k.g)), track = (pick: (k: Key) => number) => times(keys.map(pick));
-  const path = { bearing: track((k) => k.bearing), elev: track((k) => k.elev), x: track((k) => k.target.x), y: track((k) => k.target.y), z: track((k) => k.target.z), side: monotone([0, 1, 1.55, 2.15, 2.9, 3.4, 3.9, 4.4, 4.75, 5.2, 5.9, 6.4, 15, 15.4, 15.8, 16])([1, 1, 0, -1, -1, -0.4, 0, 1, 1, 0.2, 0.2, 1, 1, 0.2, 1, 1]) };
+  const path = { bearing: track((k) => k.bearing), elev: track((k) => k.elev), x: track((k) => k.target.x), y: track((k) => k.target.y), z: track((k) => k.target.z), side: monotone([0, 1, 1.55, 2.15, 2.9, 3.4, 3.9, 4.4, 4.75, 5.2, 5.9, 6.4, 15, 15.4, 15.8, 16, 16.1, 16.3, 17.6, 17.9, 18])([1, 1, 0, -1, -1, -0.4, 0, 1, 1, 0.2, 0.2, 1, 1, 0.2, 1, 1, 1, 0, 0, 1, 1]) };
   /** What the displays show at each point: the middle of it and how much of it, in the instrument's units. */
   const view = [8.4, 9.5, 10.55, 11.499, 11.5, 13, 14.07, 15], shownMid = monotone(view)([0.2, -2.4, -7.6, -7.6, 6.5, 6.5, weekAt, weekAt]), shownSpan = monotone(view)([9, 12.5, 18, 18, 18.6, 18.6, weekSpan * 1.13, weekSpan * 1.13]);
   let distUnit = 0;
@@ -301,8 +322,8 @@ export const valley = (full: JourneyData | null, terrain: Terrain, layout: Layou
       if (trip.active(at)) {
         const e = elev * RAD, b = bearing * RAD, d = dist * length;
         orbitEye.set(look.x + d * Math.cos(e) * Math.sin(b), look.y + d * Math.sin(e), look.z - d * Math.cos(e) * Math.cos(b));
-        const c = trip.camera(at, narrow, orbitEye, look);
-        return { bearing, elev, dist, target: look, side: path.side(at), band: narrow ? bandNow(at) : undefined, sway: 0.12, lens: c.lens, rig: { eye: c.eye, turn: c.turn, near: c.near, hold: at < 10 ? ramp(2.5, 2.56, at) : 1 - ramp(15.9, 15.96, at) } };
+        const c = trip.camera(at, journey.get().film, narrow, orbitEye, look);
+        return { bearing, elev, dist, target: look, side: path.side(at), band: narrow ? bandNow(at) : undefined, sway: 0.12, lens: c.lens, rig: { eye: c.eye, turn: c.turn, near: c.near, hold: ramp(2.5, 2.56, at) } };
       }
       return {
         bearing, elev, dist, target: look, side: path.side(at), band: narrow ? bandNow(at) : undefined,
@@ -327,23 +348,29 @@ export const valley = (full: JourneyData | null, terrain: Terrain, layout: Layou
       for (const c of clocks) c.value = t;
 
       seconds = t;
-      trip.frame(at, t, dt);
+      trip.frame(at, journey.get().film, t, dt);
       // What marks the report on the valley stays behind when the view goes to the runway.
-      const marksA = at < 9 ? 1 - ramp(2.56, 2.78, at) : ramp(15.8, 16, at);
-      const airA = Math.max(presence(at, CH.now, CH.report), presence(at, CH.close)) * marksA;
+      const marksA = 1 - ramp(2.56, 2.78, at);
+      const airA = presence(at, CH.now, CH.report) * marksA;
       air.visible = airA > 0.01;
       for (const f of fading) f.set(airA);
       const onCloud = ramp(1.5, 2.1, at) * (1 - ramp(2.2, 2.45, at));
-      const offWind = onCloud * 0.8 + ramp(2.3, 2.5, at) * 0.5;
+      const offWind = Math.max(onCloud * 0.85, ramp(2.2, 2.4, at) * (1 - ramp(2.56, 2.64, at)));
       // Held back a little round the departure: the aircraft would otherwise fly its first minutes inside one.
-      const aloft = ramp(2.75, 3, at) * (1 - ramp(15.6, 16, at));
+      const aloft = ramp(2.75, 3, at);
       const near = closeUp(at);
-      air3.set(t, (1 - 0.35 * near) * (1 - 0.3 * aloft), Math.max(near, aloft));
+      air3.set(t, (1 - 0.35 * near) * (1 - 0.3 * aloft) * (1 - 0.5 * ramp(2.28, 2.46, at) * (1 - ramp(2.54, 2.7, at))), Math.max(near, aloft));
       // The runway lights run ahead of the eye as it comes in, once, and stay on while it is there.
       airport.sweep.value = t === 0 ? 1.4 : -0.25 + 1.65 * ramp(0.26, 0.72, at);
       airport.lit.value = Math.max(near, aloft * 0.8, light.uNight.value);
       if (windU) windU.value = windFull * airA * (1 - offWind) * (0.5 + 0.5 * ramp(1, 2, at)) * (1 - near);
-      marks.visible = onCloud > 0.3;
+      // One reading gives way to the next: its marks draw in as the view arrives and are gone before the following ones come.
+      const onVis = ramp(2.28, 2.46, at) * (1 - ramp(2.54, 2.7, at)), onWind = ramp(2.84, 2.98, at) * (1 - ramp(3.3, 3.7, at));
+      for (const m of cloudMarks) { m.set(onCloud); m.group.visible = onCloud > 0.01; }
+      for (const m of visMarks) { const v = Math.max(onVis, m === visMarks[0] ? 0.7 * airA * (1 - near) * (1 - ramp(1, 1.5, at)) : 0); m.set(v); m.group.visible = v > 0.01; }
+      ground.uVeil.value = data?.visibilityCapped ? 0 : onVis;
+      if (sock) { sock.mesh.visible = at > 2.7 && (at < 5 || at > 15.9); sock.set(t); }
+      if (lowWind) { lowWind.uniforms.uOpacity.value = 0.9 * onWind; lowWind.mesh.visible = onWind > 0.01; }
       // An upright screen is seen from further off, which would thicken the mist for no reason in the weather.
       ground.uHaze.value = haze * (0.35 + 0.65 * airA) * (upright ? 0.5 : 1);
       ground.uRange.value = clearRange * (upright ? 1.9 : 1);
@@ -365,6 +392,8 @@ export const valley = (full: JourneyData | null, terrain: Terrain, layout: Layou
       const seated = upright ? ramp(3.3, 3.9, at) * (1 - ramp(15.1, 15.4, at)) : 0, inDay = 1 - light.uNight.value;
       // More of it where text lies over the land itself: at the terminal, whose hill is in shade all afternoon, and on a narrow screen.
       const overLand = Math.max(upright ? 1 : 0, ramp(0.35, 0.62, at) * (1 - ramp(1.5, 1.8, at)));
+      // In the dark theme the pale apron at the end is held lower, as small words stand straight on it.
+      if (light.hold.value) light.uExposure.value *= 1 - 0.3 * ramp(17.2, 17.9, at) * inDay;
       light.uLift.value = light.hold.value ? 0 : LIFTED * (1 + 0.4 * overLand) * inDay * (1 - seated);
       const held = light.hold.value ? 0 : inDay * seated * ramp(5.2, 6.2, at);
       light.uCabinHold.value = Math.max(light.uHold.value, held); light.uCabinDay.value = light.uExposure.value * (1 - 0.42 * held);

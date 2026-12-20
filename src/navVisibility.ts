@@ -13,13 +13,14 @@ export function useQuietNavigation(enabled: boolean) {
     const root = document.documentElement;
     if (!enabled) return;
     let last = window.scrollY, run = 0, peeking = false;
-    const show = (on: boolean) => { if (on) delete root.dataset.nav; else root.dataset.nav = "hidden"; };
+    // "top": shown over the opening view; hidden; or, without a word, shown over whatever has been scrolled to.
+    const show = (on: boolean) => { if (!on) root.dataset.nav = "hidden"; else if (window.scrollY < 8) root.dataset.nav = "top"; else delete root.dataset.nav; };
     show(last < 8);
     const onScroll = () => {
       const y = window.scrollY, dy = y - last;
       last = y;
       if (y < 8) { run = 0; show(true); return; }
-      if (wasSynced(y) || dy === 0) return;
+      if (wasSynced(y) || dy === 0) { if (root.dataset.nav === "top") show(true); return; } // taken somewhere else, not scrolled there
       run = Math.sign(dy) === Math.sign(run) ? run + dy : dy;
       if (run > HIDE_AFTER) { peeking = false; show(false); } else if (run < -SHOW_AFTER) { peeking = false; show(true); }
     };

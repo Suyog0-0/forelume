@@ -232,14 +232,8 @@ button.world-label:focus-visible { opacity: 1; outline: 2px solid var(--focus); 
 :root[data-theme="light"] .ch-stage .refresh-button:hover:not(:disabled) { background: none; text-decoration: underline; text-underline-offset: 4px; }
 .world.night .world-card { background: rgb(15 18 22 / 0.95); border: 0; border-radius: 4px; }
 
-/* The bar floats over the stage, so hiding it moves nothing. */
-:root:has(.world[data-page="simple"]) .topbar { left: 0; position: fixed; right: 0; transition: transform 320ms var(--ease-out), visibility 0s; }
-:root:has(.world[data-page="simple"]) .bottomnav { transition: transform 320ms var(--ease-out); }
-:root[data-nav="hidden"] .topbar:not(:hover, :has(:focus-visible)) { transform: translateY(-101%); transition-duration: 260ms; }
-:root[data-nav="hidden"] .bottomnav:not(:has(:focus-visible)) { transform: translateY(101%); transition-duration: 260ms; }
-
 .simple-page { animation: none; }
-.ch-track[data-ready] { height: calc(max(var(--stage-h), 640px) * var(--way) + var(--stage-h)); } /* the way (journey.ts), and the stage itself */
+.ch-track[data-ready] { height: var(--track); } /* as long as the film (journeyStore.ts), and the stage itself */
 .ch-stage { height: var(--stage-h); overflow: clip; overflow-clip-margin: 60px; position: sticky; top: 0; }
 .ch { inset: 0; position: absolute; }
 /* Away until the journey brings it (journeyStore.ts), also for the moment between arriving in the page and being found by it. */
@@ -248,9 +242,12 @@ button.world-label:focus-visible { opacity: 1; outline: 2px solid var(--focus); 
    Looking out of the side window it stands lower, inside the pane. */
 .ch-pin { align-items: start; box-sizing: border-box; display: flex; height: 100%; padding: calc(var(--bar-h) + clamp(0px, 3svh - 14px, 28px)) 0 72px; }
 :is(.ch-deck, .ch-readings, .ch-behind) .ch-pin { align-items: center; padding-top: var(--bar-h); }
+/* Over the parked aircraft it stands low, on the pale ground of the apron. */
+.ch-close .ch-pin { align-items: end; }
 .ch[data-side="right"] .ch-pin { justify-content: end; }
 .ch[data-side="right"] .ch-body { gap: var(--space-3); max-width: 22.5rem; }
-.ch-report .ch-note { margin-left: calc(5.5rem + 12px); } /* in line with the values, clear of the wing tip */
+.ch-report .ch-note { margin-left: calc(5.5rem + 12px); transition: opacity 300ms var(--ease-out); }
+.ch-report .ch-note[data-away] { opacity: 0; } /* where it would lie across the runway's edge; it has been read by then */
 .ch-body { display: grid; gap: var(--space-4); max-width: 24rem; min-width: 0; width: 100%; }
 .ch[data-active] .ch-body :is(a, button, input, label, summary, .ch-hours, .banner) { pointer-events: auto; }
 .ch-body > * { margin: 0; min-width: 0; }
@@ -341,7 +338,8 @@ button.world-label:focus-visible { opacity: 1; outline: 2px solid var(--focus); 
   .world[data-page="simple"] .world-room, .world[data-page="simple"] .world-room.is-far { inset: 0; transform: translateY(-101%); width: auto; }
   .world[data-page="simple"] .world-room.is-far { transform: translateY(101%); }
   .ch .ch-pin, .ch[data-side="right"] .ch-pin { align-items: end; justify-content: start; padding: calc(var(--bar-h) + 12px) 0 calc(var(--nav-room) + var(--space-4) + env(safe-area-inset-bottom)); }
-  .ch-now > .ch-pin { align-items: start; padding-top: calc(var(--bar-h) + 34px); }
+  /* Coming home the town is below, so the words stand on the sky. */
+  .ch:is(.ch-now, .ch-return) > .ch-pin { align-items: start; padding-top: calc(var(--bar-h) + 34px); }
   .ch-body, .ch[data-side="right"] .ch-body { gap: var(--space-3); max-width: 36rem; }
   .ch-report .ch-note { margin-left: 0; }
   .ch-bar { bottom: auto; left: 0; padding: 0; right: 0; top: env(safe-area-inset-top); transform: translateY(var(--bar-h)); transition: transform 320ms var(--ease-out); }

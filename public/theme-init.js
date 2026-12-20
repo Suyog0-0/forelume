@@ -1,5 +1,5 @@
-// Runs before first paint: sets the saved or system theme, holds the page behind the opening mark, and promotes the
-// async font stylesheet without inline handlers. src/boot.ts lifts the mark once there is a drawn view to show.
+// Runs before first paint: sets the saved or system theme, holds the page behind the opening, and promotes the
+// async font stylesheet without inline handlers. src/boot.ts lifts it once there is a drawn view to show.
 (function () {
   var root = document.documentElement;
   var theme;

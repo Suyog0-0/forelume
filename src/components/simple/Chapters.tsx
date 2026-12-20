@@ -45,9 +45,9 @@ export function ReportChapter({ observation, sky, measures, ageMinutes }: { obse
   const model = measures.find((m) => m.id === "visibility")?.fc ?? null;
   const steady = sky.windKmh !== null && sky.windKmh > 0 && !sky.windVariable && sky.windFromDeg !== null;
   const rows = [
-    { name: "Cloud", value: skyLines(sky.sky), note: sky.sky.kind === "layers" ? "The ring on the mast marks that height above the airport." : "Nothing is drawn overhead because the report gives no cloud height." },
-    { name: "Visibility", value: [visibilityLine(sky)], note: `The orange ring lies on the ground at that distance.${model === null ? "" : ` Open-Meteo estimates ${model.toFixed(1)} km.`}` },
-    { name: "Wind", value: [windLine(sky)], note: steady ? "Aircraft prefer to take off into it." : "With no steady direction, it favours neither end of the runway." },
+    { name: "Cloud", value: skyLines(sky.sky), note: sky.sky.kind === "layers" ? "The ring stands at that height above the airport. Its filled eighths are the share of sky covered." : "Nothing is drawn overhead because the report gives no cloud height." },
+    { name: "Visibility", value: [visibilityLine(sky)], note: `The orange ring lies on the ground at that distance${sky.visibilityCapped ? "" : ", with haze beyond it"}.${model === null ? "" : ` Open-Meteo estimates ${model.toFixed(1)} km.`}` },
+    { name: "Wind", value: [windLine(sky)], note: steady ? "The windsock by the runway points the way it blows. Aircraft prefer to take off into it." : "With no steady direction, it favours neither end of the runway." },
   ];
   return (
     <Chapter id="report" side="right">
@@ -86,7 +86,18 @@ export function DepartureChapter({ sky }: { sky: SkyData | null }) {
       <h2>Leaving Kathmandu</h2>
       <p className="ch-lead">South from runway 20, with the airport and the Himalaya behind.</p>
       {sky && <dl className="ch-facts">{onRunway(sky).map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>}
-      <p className="ch-note">An illustration in the weather the airport reported, not a live flight or a published route. The aircraft is a generic type.</p>
+      <p className="ch-note">An illustration in the weather the airport reported, not a live flight or a published route. The aircraft is modelled on the ATR 72-500, in plain paint.</p>
+    </Chapter>
+  );
+}
+
+export function ReturnChapter({ sky }: { sky: SkyData | null }) {
+  return (
+    <Chapter id="return" sceneOnly>
+      <h2>Back to Kathmandu</h2>
+      <p className="ch-lead">Round to the right over the valley, then in from the north to the runway it left.</p>
+      {sky && <dl className="ch-facts">{onRunway(sky).map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>}
+      <p className="ch-note">An illustration, not a live flight or a published approach.</p>
     </Chapter>
   );
 }

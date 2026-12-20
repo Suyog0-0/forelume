@@ -2,9 +2,11 @@
  * The Simple Weather journey, as arithmetic: where it can rest, how it plays from one rest to the next,
  * and which values stand side by side. No DOM and no WebGL, so it can be tested.
  *
- * Progress `g` runs 0 to 16. Chapter i is on stage from 2i to 2i + 1, and 2i + 1 to 2i + 2 is the
- * stretch where it leaves and the next one arrives. A wheel or trackpad gesture chooses a rest and time plays the way
- * there; a finger moves the journey itself, as far as it moves the page.
+ * Progress `g` runs 0 to 18. Chapter i is on stage from 2i to 2i + 1, and 2i + 1 to 2i + 2 is the
+ * stretch where it leaves and the next one arrives.
+ *
+ * Under it lies a film with a length in seconds. Whatever moves the page moves the place in the film that is asked for, and the
+ * journey goes there no faster than a second of film a second, either way. So nothing can be rushed, however hard someone scrolls.
  */
 import type { NepalWeatherResponse } from "./contracts";
 import { parseNptIso, type ComparisonSummary } from "./simpleComparison.ts";
@@ -18,11 +20,12 @@ export const CHAPTERS = [
   { id: "behind", label: "Last 24 h" },
   { id: "ahead", label: "Next 24 h" },
   { id: "week", label: "Week" },
+  { id: "return", label: "Return" },
   { id: "close", label: "In short" },
 ] as const;
-export const CH = { now: 0, report: 1, departure: 2, deck: 3, readings: 4, behind: 5, ahead: 6, week: 7, close: 8 } as const;
+export const CH = { now: 0, report: 1, departure: 2, deck: 3, readings: 4, behind: 5, ahead: 6, week: 7, return: 8, close: 9 } as const;
 /** Where the journey ends. */
-export const END = 16;
+export const END = 18;
 export const REPORT_STEPS = ["cloud", "visibility", "wind"] as const;
 
 export const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
@@ -40,75 +43,86 @@ export const monotone = (xs: number[]) => (ys: number[]) => {
 };
 
 /** Where the journey can stand still: the composed views. */
-export const RESTS = [0, 1, 2.15, 2.5, 3, 4.5, 6.5, 8.4, 10.55, 11, 12, 12.5, 13, 14.07, 16] as const;
-/** Seconds each stretch between two rests is given, forwards. */
-const STRETCH = [9.2, 5, 3.4, 4.6, 14, 11, 4.2, 4.4, 3.6, 4.4, 6.2, 6.2, 4.7, 8.6] as const;
-/**
- * Where each rest lives in the page's scroll, in screens. A stretch with more to see takes a longer way, so under a finger
- * every part of the journey passes at about the pace it was made for.
- */
-export const WAY: readonly number[] = STRETCH.reduce<number[]>((way, secs) => [...way, way[way.length - 1] + 0.9 + 0.1 * secs], [0]);
-/** Round each rest the view holds still for a little of the scroll, so that it is easy to stop where it is composed. It answers at once when left going on. */
-const HOLD = 0.03, REACH = 0.9;
+export const RESTS = [0, 1, 2.15, 2.5, 3, 4.5, 6.5, 8.4, 10.55, 11, 12, 12.5, 13, 14.07, 16, 17, 18] as const;
+/** The least seconds each stretch between two rests takes, whoever asks and however hard: the pace it was made for. */
+export const STRETCH = [8.5, 5, 3.4, 4.6, 14, 10, 4.2, 5, 3.6, 6, 5, 5, 4.6, 13, 19, 21] as const;
+/** Seconds each rest lasts when it is passed over. The last day is given the longest, as it must have been seen before the way home begins. */
+const DWELL = [0, 0.5, 0.4, 0.4, 0.5, 0.3, 0.6, 0.7, 0.4, 1.8, 0.5, 0, 0.5, 0.8, 1, 0, 0] as const;
+/** When each rest begins, in seconds of film, and how long the whole film is. */
+export const STARTS: readonly number[] = STRETCH.reduce<number[]>((at, secs, i) => [...at, at[i] + DWELL[i] + secs], [0]);
+export const FILM = STARTS[STARTS.length - 1];
 
-/** How many rests along the way a scroll position is, fractions included. */
-export function alongAt(screens: number): number {
-  const last = WAY.length - 1;
-  if (screens <= 0) return 0;
-  if (screens >= WAY[last]) return last;
-  const i = WAY.findIndex((w) => w > screens) - 1;
-  return i + clamp01(((screens - WAY[i]) / (WAY[i + 1] - WAY[i]) - HOLD) / REACH);
-}
-/** And back: the scroll position of a place along the way. */
-export function wayTo(along: number): number {
-  const i = Math.min(WAY.length - 2, Math.floor(along)), f = along - i;
-  return WAY[i] + (WAY[i + 1] - WAY[i]) * (f <= 0 ? 0 : f >= 1 ? 1 : HOLD + f * REACH);
+/** How many rests along the way a moment of the film is, fractions included. */
+export function alongAt(t: number): number {
+  const i = STARTS.findIndex((s) => s > t) - 1;
+  return t <= 0 ? 0 : i < 0 ? STRETCH.length : i + clamp01((t - STARTS[i] - DWELL[i]) / STRETCH[i]);
 }
 /**
- * How progress runs between two rests, for a share `u` of the way: off at once, then most of it to settle. Time and a finger both
- * run it, so nothing on the way looks different. Two have their own. Coming down to the waiting aircraft is one long turn, so it goes
- * evenly. And the last needs little for the glass to go down and most of itself for the way out of the window and back to the valley.
+ * How progress runs between two rests, for a share `u` of the way: off at once, then most of it to settle. Some go evenly instead:
+ * down to the waiting aircraft, which is one long turn; through the hours ahead, which are read on the way; and in to land.
+ * The way out of the cabin needs little for the glass to go down and most of itself for what is outside.
  */
-const outAgain = monotone([0, 0.24, 0.5, 0.7, 0.86, 1])([RESTS[13], 15, 15.36, 15.64, 15.86, END]);
+const outAgain = monotone([0, 0.2, 0.44, 0.62, 0.8, 1])([RESTS[13], 15, 15.36, 15.64, 15.86, 16]);
+const EVEN = new Set([3, 10, 11, 14]);
 const RUNS: Array<(u: number) => number> = STRETCH.map((_, i) => {
-  if (i === 3) return (u) => RESTS[3] + (RESTS[4] - RESTS[3]) * u;
+  if (EVEN.has(i)) return (u) => RESTS[i] + (RESTS[i + 1] - RESTS[i]) * u;
   if (i === 13) return outAgain;
-  const run = glide(RESTS[i], 0, RESTS[i + 1], 1);
-  return (u) => run(u).g;
+  return settling(RESTS[i], RESTS[i + 1]);
 });
-export function progressAt(along: number): number {
-  const i = Math.min(RUNS.length - 1, Math.max(0, Math.floor(along)));
-  return RUNS[i](clamp01(along - i));
+export function progressAt(t: number): number {
+  const along = alongAt(t), i = Math.min(RUNS.length - 1, Math.floor(along));
+  return RUNS[i](along - i);
 }
-export function alongOf(g: number): number {
+/** The moment of the film that belongs to a point of the journey: for a rest, the moment it is reached. */
+export function filmOf(g: number): number {
   const i = Math.min(RUNS.length - 1, restIndex(g));
   let lo = 0, hi = 1;
-  if (g <= RESTS[i]) return i;
-  if (g >= RESTS[i + 1]) return i + 1;
+  if (g <= RESTS[i]) return STARTS[i];
+  if (g >= RESTS[i + 1]) return STARTS[i + 1];
   for (let k = 0; k < 24; k += 1) { const mid = (lo + hi) / 2; if (RUNS[i](mid) < g) lo = mid; else hi = mid; }
-  return i + (lo + hi) / 2;
+  return STARTS[i] + DWELL[i] + STRETCH[i] * ((lo + hi) / 2);
 }
 
-/**
- * A movement along the way from `from` to `to`, starting as fast as the last one was going. Onward each stretch brings its own
- * settling; coming back it has none at that end, so the movement does. A trip over a rest slows there of itself, and shows it.
- */
-export function sail(from: number, speed: number, to: number, secs: number): (t: number) => number {
-  const d = to - from, start = speed === 0 ? (Number.isInteger(from) ? 1 : 0.4) : Math.max(-1.5, Math.min(3, (speed * secs) / d)), stop = d > 0 ? 1 : 0;
-  return (t) => { const u = clamp01(t / secs), u2 = u * u, u3 = u2 * u; return from + d * ((u3 - 2 * u2 + u) * start + (3 * u2 - 2 * u3) + (u3 - u2) * stop); };
+/** From one rest to the next: it answers at once, then takes most of its time to settle. */
+function settling(from: number, to: number): (u: number) => number {
+  const d = to - from, v = 0.7 * d;
+  return (u) => { const w = 1 - (1 - clamp01(u)) ** 1.35; return u >= 1 ? to : from + v * w + (10 * d - 6 * v) * w ** 3 + (-15 * d + 8 * v) * w ** 4 + (6 * d - 3 * v) * w ** 5; };
 }
 
-/** How fast the journey may go under a finger, in rests a second: a hard flick is followed, not obeyed. */
-const paceAt = (along: number) => 1 / (0.8 + 0.1 * STRETCH[Math.min(STRETCH.length - 1, Math.max(0, Math.floor(along)))]);
+/** How hard the journey is drawn to the place asked for, per second, and how soon it takes up a speed, in seconds. Together they settle without a swing. */
+const DRAW = 2, TAKE_UP = 0.12;
 /**
- * One step of the journey toward where the finger has put it. It has weight but no bounce: it starts and stops softly, turns
- * round without a jolt, and arrives when the page does.
+ * One step of the journey toward the moment asked for, in seconds of film. It gathers way and loses it again softly and turns round without a
+ * jolt, and never runs faster than the film itself, whatever is asked. The same in any number of frames.
  */
 export function follow(at: number, speed: number, aim: number, dt: number): { at: number; speed: number } {
-  const W = 8, gap = at - aim, push = speed + W * gap, fade = Math.exp(-W * dt);
-  const next = aim + (gap + push * dt) * fade, top = paceAt(at) * (1 + Math.max(0, Math.abs(gap) - 0.8));
-  if (Math.abs(next - at) > top * dt) { const v = Math.sign(next - at) * top; return { at: at + v * dt, speed: v }; }
-  return { at: next, speed: (speed - W * push * dt) * fade };
+  const parts = Math.max(1, Math.ceil(dt * 120)), h = dt / parts, take = 1 - Math.exp(-h / TAKE_UP);
+  for (let i = 0; i < parts; i += 1) {
+    speed += (Math.max(-1, Math.min(1, DRAW * (aim - at))) - speed) * take;
+    const next = at + speed * h;
+    if ((aim - at) * (aim - next) <= 0 && Math.abs(speed) < 0.3) return { at: aim, speed: 0 };
+    at = next;
+  }
+  return { at, speed };
+}
+
+/**
+ * How each kind of hand moves the film. `px`: scroll for one second of it. `lead`: how many seconds may still be asked for beyond where it is,
+ * so it stops soon after the hand does. `slop`: scroll at the start of a gesture that is no intention yet. `after`: how much may follow once a finger is lifted.
+ * All in CSS px, never in screen heights, so a swipe does the same on a small phone and a tall one.
+ */
+export interface Hand { px: number; lead: number; slop: number; after: number }
+export const HANDS = {
+  wheel: { px: 100, lead: 1.1, slop: 0, after: Infinity },
+  trackpad: { px: 130, lead: 0.9, slop: 2, after: Infinity },
+  arrows: { px: 60, lead: 0.9, slop: 0, after: Infinity },
+  phone: { px: 190, lead: 0.7, slop: 8, after: 2 },
+  tablet: { px: 210, lead: 0.8, slop: 8, after: 2.2 },
+} satisfies Record<string, Hand>;
+/** Where a hand's scroll of `px` takes the moment asked for. Turning round drops what was still owed the other way. */
+export function asked(aim: number, at: number, px: number, hand: Hand): number {
+  const from = px * (aim - at) < 0 ? at : aim;
+  return Math.min(FILM, Math.max(0, Math.max(at - hand.lead, Math.min(at + hand.lead, from + px / hand.px))));
 }
 
 /** Scroll this short is a nudge, not an intention. */
@@ -122,35 +136,6 @@ export function restFrom(g: number, steps: number): number {
   const i = steps > 0 ? restIndex(g) + steps : RESTS.findIndex((r) => r >= g - 1e-6) + steps;
   return RESTS[Math.max(0, Math.min(RESTS.length - 1, i))];
 }
-/** How many rests one gesture has earned: the first at once, each further one for a full `span` of scrolling. */
-export const stepsFor = (px: number, span: number) => (Math.abs(px) < NUDGE_PX ? 0 : Math.sign(px) * (1 + Math.floor((Math.abs(px) - NUDGE_PX) / span)));
-
-/** Seconds from a to b. Long trips are played faster, not skipped; going back is quicker than going on. */
-export function playTime(a: number, b: number): number {
-  const lo = Math.min(a, b), hi = Math.max(a, b);
-  const sum = STRETCH.reduce<number>((s, secs, i) => s + secs * clamp01((hi - RESTS[i]) / (RESTS[i + 1] - RESTS[i])) - secs * clamp01((lo - RESTS[i]) / (RESTS[i + 1] - RESTS[i])), 0);
-  // One stretch plays at its own pace; only trips across several are pressed together.
-  const one = hi <= RESTS[Math.min(RESTS.length - 1, restIndex(lo) + 1)] + 1e-6;
-  const long = sum > 7.5 && !one ? 7.5 + (sum - 7.5) * 0.03 : sum;
-  return Math.max(0.9, long * (b < a ? 0.85 : 1));
-}
-
-/**
- * One movement from `from` to `to`, starting at the speed the last one had, so a change of mind bends the
- * path instead of breaking it. It answers at once, then takes most of its time to settle.
- */
-export function glide(from: number, speed: number, to: number, secs: number): (t: number) => { g: number; speed: number; done: boolean } {
-  const WARP = 1.35, d = to - from;
-  const kick = 0.7 * d, own = (speed * secs) / WARP;
-  const v = Math.abs(own) > Math.abs(kick) && own * d > 0 ? Math.sign(own) * Math.min(Math.abs(own), Math.abs(d) * 1.8) : own * d < 0 ? own * 0.5 : kick;
-  return (t) => {
-    const u = clamp01(t / secs), w = 1 - (1 - u) ** WARP;
-    const g = from + v * w + (10 * d - 6 * v) * w ** 3 + (-15 * d + 8 * v) * w ** 4 + (6 * d - 3 * v) * w ** 5;
-    const dw = v + 3 * (10 * d - 6 * v) * w ** 2 + 4 * (-15 * d + 8 * v) * w ** 3 + 5 * (6 * d - 3 * v) * w ** 4;
-    return u >= 1 ? { g: to, speed: 0, done: true } : { g: Math.min(END, Math.max(0, g)), speed: (dw * WARP * (1 - u) ** (WARP - 1)) / secs, done: false };
-  };
-}
-
 /** The chapter being read: it changes halfway through the stretch between two. */
 export const chapterOf = (g: number) => Math.min(CHAPTERS.length - 1, Math.floor((g + 0.5) / 2));
 /** 0 to 1 within a chapter's pinned stretch. */
@@ -242,19 +227,19 @@ export function measuresNow(weather: NepalWeatherResponse, comparison: Compariso
 }
 
 /** The first and last progress at which each chapter's text is up. */
-const TEXT: ReadonlyArray<readonly [number, number]> = [[0, 1], [2.15, 3], [4.5, 4.5], [6.5, 6.5], [8.4, 8.4], [10.55, 11], [12, 13], [14.07, 15], [16, 16]];
+const TEXT: ReadonlyArray<readonly [number, number]> = [[0, 1], [2.15, 3], [4.5, 4.5], [6.5, 6.5], [8.4, 8.4], [10.55, 11], [12, 13], [14.07, 15], [16, 16], [18, 18]];
 export const chapterStart = (chapter: number) => TEXT[chapter][0];
 /** How far a chapter's text is there, and whether it is on its way in or out: the scene has the middle of each crossing to itself. */
 /** How long before its first rest a chapter's panel and then its text begin to come, and are there. The take-off has nearly all its movement just before its own. */
-const LEAD = (chapter: number) => (chapter === 2 ? [0.04, 0.012, 0.025, 0.001] : chapter === 3 ? [0.52, 0.2, 0.42, 0.05] : [0.7, 0.25, 0.46, 0.06]);
+const LEAD = (chapter: number) => (chapter === 2 ? [0.04, 0.012, 0.025, 0.001] : chapter === 3 ? [0.52, 0.2, 0.42, 0.05] : chapter === 8 ? [0.2, 0.08, 0.14, 0.01] : chapter === 9 ? [0.26, 0.1, 0.18, 0.01] : [0.7, 0.25, 0.46, 0.06]);
 export const arriving = (g: number, chapter: number) => (chapter === 0 ? 1 : ramp(TEXT[chapter][0] - LEAD(chapter)[2], TEXT[chapter][0] - LEAD(chapter)[3], g));
 /** How long after its last rest the text and then the panel are gone. The flight deck is left quickly, so its text goes with the displays. */
-const LAG = (chapter: number) => (chapter === 7 ? [0.01, 0.16, 0.04, 0.22] : [0.05, 0.5, 0.2, 0.62]);
+const LAG = (chapter: number) => (chapter === 7 ? [0.01, 0.16, 0.04, 0.22] : chapter === 8 ? [0.03, 0.2, 0.05, 0.26] : [0.05, 0.5, 0.2, 0.62]);
 export const leaving = (g: number, chapter: number) => ramp(TEXT[chapter][1] + LAG(chapter)[0], TEXT[chapter][1] + LAG(chapter)[1], g);
 export const textAt = (g: number, chapter: number) => arriving(g, chapter) * (1 - leaving(g, chapter));
 
 /** Neighbouring chapters that keep their text on the same side share one panel, so it stays put between them. */
-const PANELS: ReadonlyArray<readonly [side: "left" | "right", first: number, last: number]> = [["left", 0, 0], ["right", 1, 1], ["left", 2, 2], ["left", 3, 7], ["left", 8, 8]];
+const PANELS: ReadonlyArray<readonly [side: "left" | "right", first: number, last: number]> = [["left", 0, 0], ["right", 1, 1], ["left", 2, 2], ["left", 3, 7], ["left", 8, 8], ["left", 9, 9]];
 /** How far the panel behind the text is in, on each side: it leads its text in and follows it out. */
 export function panelAt(g: number): { left: number; right: number } {
   const out = { left: 0, right: 0 };

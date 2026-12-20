@@ -6,6 +6,7 @@
  * Runway markings follow the ICAO pattern for a runway this size. Illustrative: building heights where none is mapped, parked aircraft,
  * buses and trees. The page says so.
  */
+import { TAXI } from "../../../flight";
 import {
   BoxGeometry, BufferGeometry, CanvasTexture, ConeGeometry, CylinderGeometry, DepthTexture, DoubleSide, ExtrudeGeometry, Float32BufferAttribute, Group, IcosahedronGeometry, InstancedBufferAttribute,
   InstancedBufferGeometry, LatheGeometry, LinearFilter, LinearMipmapLinearFilter, Matrix4, Mesh, NearestFilter, OrthographicCamera, PlaneGeometry, Points, Quaternion, Scene, ShaderMaterial, Shape, Sphere, SRGBColorSpace,
@@ -419,6 +420,7 @@ function forms(layout: Layout, f: Frame, groundY: (x: number, z: number) => numb
   const spots: Array<{ at: Pt; turn: number }> = [];
   for (const pts of [...all, ...layout.stands]) for (const [tip, next] of [[pts[0], pts[1]], [pts[pts.length - 1], pts[pts.length - 2]]]) {
     if (ends.filter((e) => Math.hypot(e[0] - tip[0], e[1] - tip[1]) < 6).length > 1 || !layout.aprons.some((a) => within(tip, a))) continue;
+    const [across, along] = inFrame(tip); if (Math.hypot(across + TAXI[TAXI.length - 1][0], along - TAXI[TAXI.length - 1][1]) < 50) continue; // kept free for the aircraft that comes home
     if (all.some((o) => o !== pts && o.some((q) => Math.hypot(q[0] - tip[0], q[1] - tip[1]) < 9)) || spots.some((s) => Math.hypot(s.at[0] - tip[0], s.at[1] - tip[1]) < 34)) continue;
     spots.push({ at: tip, turn: Math.atan2(-(tip[1] - next[1]), tip[0] - next[0]) });
   }
