@@ -47,9 +47,9 @@ Deployment uses GitHub Actions for scheduled and manual ingestion and the health
 |---|---|---|---|
 | GitHub Actions `ingest.yml` | `10,40 * * * *` | `metar 24` | Captures reports after the expected `:00` and `:30` publication times, with a 24-hour lookback. |
 | GitHub Actions `ingest.yml` | `17 */3 * * *` | `forecast` | Captures each configured model every three hours; the lookback argument does not apply. |
-| GitHub Actions `health.yml` | `23 * * * *` | — | Calls `/api/health` and fails unless it reports `fresh`. |
+| GitHub Actions `health.yml` | `23 * * * *`, and hourly by cron-job.org | `metar 24`, then — | First collects airport reports through `ingest.yml`, then calls `/api/health` and fails unless it reports `fresh`. |
 
-GitHub starts scheduled runs on a best-effort basis: runs can start late or be skipped under load. The 24-hour METAR lookback lets the next run recover reports missed during a gap of up to a day. Both workflows can also be started manually; `ingest.yml` takes a `metar` or `forecast` mode input.
+GitHub starts scheduled runs on a best-effort basis: runs can start late or be skipped under load. The 24-hour METAR lookback lets the next run recover reports missed during a gap of up to a day. GitHub starts `ingest.yml` only every two to four hours in practice, too seldom for the 120-minute limit, so the hourly health check brings its own collection; if that fails, the check still runs and reports what it finds. Both workflows can also be started manually; `ingest.yml` takes a `metar` or `forecast` mode input.
 
 `scripts/run-ingest.ts` modes:
 

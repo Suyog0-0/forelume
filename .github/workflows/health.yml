@@ -10,10 +10,18 @@ permissions:
 
 concurrency:
   group: health-check
-  cancel-in-progress: true
+  cancel-in-progress: false # an ingest is never cut off half way
 
 jobs:
+  # cron-job.org dispatches this workflow on the hour's 27th minute, which GitHub's own schedules do not manage: measured on
+  # 19-20 December 2026, ingest.yml ran every 2 to 4 hours instead of twice an hour, so the data really was stale.
+  ingest:
+    uses: ./.github/workflows/ingest.yml
+    secrets:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
   check:
+    needs: ingest
+    if: ${{ !cancelled() }} # a failed ingest shows as its own job and does not hide what the site serves
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

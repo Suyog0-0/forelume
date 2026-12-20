@@ -8,6 +8,11 @@ on:
         default: metar
         type: choice
         options: [metar, forecast]
+  # health.yml runs a METAR ingest before it checks: GitHub starts the schedule below hours late or not at all.
+  workflow_call:
+    secrets:
+      DATABASE_URL:
+        required: true
   schedule:
     - cron: "10,40 * * * *"
     - cron: "17 */3 * * *"
@@ -31,7 +36,8 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
+      # This job holds the writer credential: install runtime packages only and run none of their install scripts.
+      - run: npm ci --omit=dev --ignore-scripts
       - name: Run the pipeline
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}

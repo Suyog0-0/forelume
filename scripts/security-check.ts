@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -26,16 +27,21 @@ for (const required of [".env", ".env.*"]) {
 const sourceFiles = [...walk("src"), ...walk("api"), ...walk("lib"), ...walk("public")]
   .filter((file) => /\.(ts|tsx|js|jsx|mjs|cjs)$/.test(file));
 
+const secretPatterns: Array<{ pattern: RegExp; label: string }> = [
+  // Tests use the made-up Neon host ep-demo and the reserved .test domain.
+  { pattern: /postgres(?:ql)?:\/\/[^:\s/]+:[^@\s]+@(?!localhost\b|127\.0\.0\.1\b|ep-demo\b|[\w.-]+\.test\b)/i, label: "non-local PostgreSQL connection string with a password" },
+  { pattern: /\bnpg_[A-Za-z0-9]{8,}/, label: "Neon database password" },
+  { pattern: /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/, label: "embedded private key" },
+  { pattern: /\bAKIA[0-9A-Z]{16}\b/, label: "AWS access key ID" },
+  { pattern: /\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,})/, label: "GitHub access token" },
+];
+
 const forbiddenPatterns: Array<{ pattern: RegExp; label: string; scope?: RegExp }> = [
   { pattern: /\bdangerouslySetInnerHTML\b/, label: "dangerouslySetInnerHTML usage" },
   { pattern: /\binnerHTML\s*=/, label: "direct innerHTML assignment" },
   { pattern: /\beval\s*\(/, label: "eval() invocation" },
   { pattern: /\bnew\s+Function\s*\(/, label: "new Function() invocation" },
   { pattern: /\bimport\.meta\.env\.VITE_.*(?:SECRET|TOKEN|PASSWORD|DATABASE|KEY)/i, label: "sensitive VITE_ client env usage" },
-  { pattern: /postgres(?:ql)?:\/\/[^:\s]+:[^@\s]+@(?!localhost\b)/i, label: "hardcoded non-local PostgreSQL connection string" },
-  { pattern: /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/, label: "embedded private key" },
-  { pattern: /\bAKIA[0-9A-Z]{16}\b/, label: "AWS access key ID" },
-  { pattern: /\bgh[pousr]_[A-Za-z0-9]{30,}\b/, label: "GitHub personal access token" },
   { pattern: /child_process/, label: "child_process import in runtime app code", scope: /^(src|api|lib)\// },
 ];
 
@@ -46,6 +52,15 @@ for (const file of sourceFiles) {
     if (rule.pattern.test(text)) {
       failures.push(`${file}: detected ${rule.label}`);
     }
+  }
+}
+
+// Secrets can land in any tracked file: docs, scripts, workflows, SQL and tests included.
+const trackedFiles = execFileSync("git", ["ls-files", "-z"], { encoding: "utf8" }).split("\0").filter((file) => file && fs.existsSync(file));
+for (const file of trackedFiles) {
+  const text = fs.readFileSync(file, "utf8");
+  for (const rule of secretPatterns) {
+    if (rule.pattern.test(text)) failures.push(`${file}: detected ${rule.label}`);
   }
 }
 
@@ -72,7 +87,8 @@ for (const wf of walk(".github/workflows").filter((file) => /\.ya?ml$/.test(file
     const usesMatch = /^\s*-?\s*uses:\s*([^\s#]+)/.exec(line);
     if (usesMatch) {
       const ref = usesMatch[1];
-      if (!/@[0-9a-f]{40}$/i.test(ref)) {
+      // This repository's own workflows are called by path and always run from the same commit.
+      if (!ref.startsWith("./.github/workflows/") && !/@[0-9a-f]{40}$/i.test(ref)) {
         failures.push(`${wf}:${index + 1}: GitHub Action '${ref}' must be pinned to a full 40-character commit SHA`);
       }
     }
@@ -101,5 +117,5 @@ if (failures.length > 0) {
   for (const failure of failures) console.error(` - ${failure}`);
   process.exitCode = 1;
 } else {
-  console.log(`Security hygiene checks passed (${sourceFiles.length} source files verified).`);
+  console.log(`Security hygiene checks passed (${sourceFiles.length} source files, ${trackedFiles.length} tracked files scanned for secrets).`);
 }
