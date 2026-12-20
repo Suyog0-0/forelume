@@ -1,9 +1,9 @@
-import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import type { NepalWeatherResponse, Observation } from "../contracts";
 import { formatNpt, formatNptDetailed } from "../time";
 import { useNepalWeather } from "../useNepalWeather";
 import { weatherCondition, weatherSummary } from "../weather";
-import { CH, measuresNow } from "../journey";
+import { CH, measuresNow, WAY } from "../journey";
 import { buildSimpleComparison, formatRelativeMinutes, nptDateKey, parseNptIso } from "../simpleComparison";
 import { resolveCanonicalHeroReading } from "../weatherTruth";
 import { isNight } from "../solar";
@@ -340,7 +340,7 @@ export default function SimpleWeather({ active = false, onStatusChange }: { acti
   return (
     <section className="simple-page" aria-label="Nepal weather" ref={rootRef}>
       <h1 className="visually-hidden">Simple weather</h1>
-      <div className="ch-track" data-ready={ready ? "" : undefined}><div className={night ? "ch-stage night" : "ch-stage"}>
+      <div className="ch-track" data-ready={ready ? "" : undefined} style={{ "--way": WAY[WAY.length - 1] } as CSSProperties}><div className={night ? "ch-stage night" : "ch-stage"}>
       {ready && <ChapterBar />}
       <Chapter id="now" label="Now">
       {state.weatherError && !weather && (

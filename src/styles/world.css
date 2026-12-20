@@ -210,8 +210,8 @@ button.world-label:focus-visible { opacity: 1; outline: 2px solid var(--focus); 
 /* The journey's ink. Text stands straight on the scene, with no surface of its own, so it takes the tone that what is behind it does
    not have: dark over a bright day, pale in the dark theme, at night and over the dark of the cabin. Secondary text steps down in size
    and weight, not in contrast. The edge is as wide as a stroke: it keeps a letter whole where a ridge or a window crosses it. */
-.ch-stage { --text: #080c11; --text-2: #10161d; --text-3: #10161d; --obs-color: #571a00; --fc-color: #061f75; --ok-text: #08340f; --warn-text: #4d2500; --danger-text: #6d0a08; --accent-text: var(--text); --accent: var(--text); --ink-edge: 255 255 255; --ink-line: rgb(8 12 17 / 0.3);
-  --surface-3: var(--ink-line); --border: var(--ink-line); --border-subtle: var(--ink-line); --temp-bar-track: var(--ink-line); color: var(--text); text-shadow: 0 0 2px rgb(var(--ink-edge) / 0.6), 0 0 1px rgb(var(--ink-edge) / 0.5); }
+.ch-stage { --text: #080c11; --text-2: #10161d; --text-3: #10161d; --obs-color: #4a1500; --fc-color: #04185f; --ok-text: #08340f; --warn-text: #4d2500; --danger-text: #6d0a08; --accent-text: var(--text); --accent: var(--text); --ink-edge: 255 255 255; --ink-line: rgb(8 12 17 / 0.3);
+  --surface-3: var(--ink-line); --border: var(--ink-line); --border-subtle: var(--ink-line); --temp-bar-track: var(--ink-line); color: var(--text); text-shadow: 0 0 1px rgb(var(--ink-edge) / 0.55), 0 0 3px rgb(var(--ink-edge) / 0.6); }
 :root[data-theme="dark"] .ch-stage, .ch-stage.night, :root:has(.world[data-page="simple"]:not([data-status="unsupported"], [data-status="error"])) .ch-stage [data-on-dark] { --text: #fff; --text-2: #eef2f6; --text-3: #eef2f6; --obs-color: #ffdab0; --fc-color: #cde1ff; --ok-text: #b9f5c4; --warn-text: #ffe08a; --danger-text: #ffc2bd; --accent-text: var(--text); --accent: var(--text); --ink-edge: 6 10 16; --ink-line: rgb(255 255 255 / 0.36); --surface-3: var(--ink-line); --border: var(--ink-line); --border-subtle: var(--ink-line); --temp-bar-track: var(--ink-line); color: var(--text); text-shadow: 0 0 2px rgb(var(--ink-edge) / 0.6), 0 1px 2px rgb(var(--ink-edge) / 0.5); }
 /* What is a filled chip on a page is plain type here; a choice is marked by a line under it. */
 .ch-stage :is(.status-badge, .sw-location-pill, .wx-chip, .meta-sample-pill, .wx-icon-badge, .wx-mini-badge, .banner, .segmented, .segmented-thumb, .segmented span, .refresh-button) { background: none; border-color: transparent; box-shadow: none; }
@@ -227,6 +227,9 @@ button.world-label:focus-visible { opacity: 1; outline: 2px solid var(--focus); 
 .ch-stage .banner { margin: 0; }
 .ch-stage :is(p, dt, small, .ch-when, .sw-updated, .sw-vm-sub) { font-weight: 500; }
 .ch-stage .ch-verdict { font-weight: 600; }
+/* Dark on a bright day looks thinner than pale on a dark one, so there the small text is one step heavier. */
+:root[data-theme="light"] .ch-stage :is(p, dt, small, .ch-when, .ch-cue, .ch-stat, .sw-updated, .sw-vm-sub, .sw-day-row, .ch-hours button, .ch-steps button > span, .ch-steps strong) { font-weight: 600; }
+:root[data-theme="light"] .ch-stage .refresh-button:hover:not(:disabled) { background: none; text-decoration: underline; text-underline-offset: 4px; }
 .world.night .world-card { background: rgb(15 18 22 / 0.95); border: 0; border-radius: 4px; }
 
 /* The bar floats over the stage, so hiding it moves nothing. */
@@ -236,7 +239,7 @@ button.world-label:focus-visible { opacity: 1; outline: 2px solid var(--focus); 
 :root[data-nav="hidden"] .bottomnav:not(:has(:focus-visible)) { transform: translateY(101%); transition-duration: 260ms; }
 
 .simple-page { animation: none; }
-.ch-track[data-ready] { height: calc(var(--stage-h) * 19.9); } /* fourteen stretches of 1.35 stages, and the stage itself */
+.ch-track[data-ready] { height: calc(max(var(--stage-h), 640px) * var(--way) + var(--stage-h)); } /* the way (journey.ts), and the stage itself */
 .ch-stage { height: var(--stage-h); overflow: clip; overflow-clip-margin: 60px; position: sticky; top: 0; }
 .ch { inset: 0; position: absolute; }
 /* Away until the journey brings it (journeyStore.ts), also for the moment between arriving in the page and being found by it. */

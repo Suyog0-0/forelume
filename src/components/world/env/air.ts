@@ -1,12 +1,12 @@
 /**
  * Light, sky and cloud for the valley, and the passes that put them together.
- * The scene is drawn in high precision with its depth kept; cloud is then marched through as a volume
+ * The scene is drawn with its depth kept, in the same 8 bits a screen shows: sixteen took half of every frame to fill and copy; cloud is then marched through as a volume
  * at a lower resolution, stopping at whatever the land or the instrument puts in its way.
  * Each surface applies `film` itself, so the data colours, which must stay exact, never pass through it.
  */
 import {
   Data3DTexture, DataTexture, DepthTexture, HalfFloatType, LinearFilter, LinearMipmapLinearFilter, Mesh, NoBlending, OrthographicCamera,
-  PlaneGeometry, RedFormat, RepeatWrapping, RGBAFormat, Scene, ShaderMaterial, UnsignedByteType, Vector2, Vector3, Vector4, WebGLRenderTarget,
+  PlaneGeometry, RedFormat, RepeatWrapping, RGBAFormat, Scene, ShaderMaterial, SRGBColorSpace, UnsignedByteType, Vector2, Vector3, Vector4, WebGLRenderTarget,
   type PerspectiveCamera, type WebGLRenderer,
 } from "three";
 import { coverFraction, type CloudLayer } from "../../../metarSky";
@@ -83,9 +83,13 @@ export function noiseMaps() {
 // ---- Shared shading --------------------------------------------------------------------------
 
 export const SKY = /* glsl */ `
-  uniform vec3 uSunAt; uniform float uExposure, uHold; uniform vec3 uGrade;
-  vec3 film(vec3 c) { c *= uExposure * uGrade; c = clamp(c * (2.51 * c + 0.03) / (c * (2.43 * c + 0.59) + 0.14), 0.0, 1.0); c = pow(c, vec3(1.22)) * 1.02; c = clamp(mix(vec3(dot(c, vec3(0.3, 0.59, 0.11))), c, 1.04), 0.0, 1.0);
+  uniform vec3 uSunAt; uniform float uExposure, uHold, uLift; uniform vec3 uGrade;
+  vec3 film(vec3 c, float lift) { c *= uExposure * uGrade; c = clamp(c * (2.51 * c + 0.03) / (c * (2.43 * c + 0.59) + 0.14), 0.0, 1.0); c = pow(c, vec3(1.22)) * 1.02; c = clamp(mix(vec3(dot(c, vec3(0.3, 0.59, 0.11))), c, 1.04), 0.0, 1.0);
+    if (lift > 0.0) { float l = dot(c, vec3(0.2126, 0.7152, 0.0722)), up = lift * exp(-l / lift); c += mix(c * (up / max(l, 0.02)), vec3(0.94, 1.0, 1.06) * up, 0.6); }
     float top = max(c.r, max(c.g, c.b)); return top > 0.18 ? c * mix(1.0, (0.18 + 0.09 * (1.0 - exp((0.18 - top) / 0.09))) / top, uHold) : c; }
+  vec3 film(vec3 c) { return film(c, uLift); }
+  /** The picture is kept in 8 bits, spaced as a screen spaces them, so a smooth tone is broken up by half a step before it is stored. */
+  vec3 kept(vec3 c) { return c + (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) / 255.0 * 2.27 * pow(max(c, 1e-4), vec3(0.583)); }
   vec3 skyAt(vec3 d) {
     float e = uSunAt.y;
     float day = smoothstep(-0.14, 0.2, e);
@@ -108,6 +112,8 @@ export function createLight(dark: boolean) {
     uExposure: { value: 1 }, uGrade: { value: new Vector3() }, uNight: { value: 0 },
     // Pale text stands straight on the dark theme's day, so there snow and cloud stop short of white.
     uHold: { value: 0 }, hold: { value: 0 },
+    // Dark text does on the light theme's, so there shade and the deep of the sky stop short of black. The cabin has its own hold: on a phone the text lies over it.
+    uLift: { value: 0 }, uCabinHold: { value: 0 }, uCabinDay: { value: 1 },
     day: { value: 0 }, dayGrade: { value: new Vector3() },
   };
   holdDay(light, dark);
@@ -157,7 +163,7 @@ const SKY_FRAG = /* glsl */ `
       float r = spark(id); vec2 at = vec2(spark(id + 3.1), spark(id + 7.7)) * 0.7 + 0.15;
       c += vec3(0.8, 0.88, 1.0) * step(0.965, r) * smoothstep(0.16, 0.0, length(fract(q) - at)) * (0.5 + 0.5 * sin(uTime * 0.7 + r * 900.0) * 0.5) * uNight * smoothstep(0.0, 0.12, d.y);
     }
-    gl_FragColor = vec4(film(c), 1.0);
+    gl_FragColor = vec4(kept(film(c)), 1.0);
   }
 `;
 
@@ -239,7 +245,9 @@ const FINAL_FRAG = /* glsl */ `
   float away(vec2 uv) { float z = texture2D(uDepth, uv).r; return uNearFar.x * uNearFar.y / (uNearFar.y - z * (uNearFar.y - uNearFar.x)); }
   void main() {
     vec3 c = texture2D(uScene, vUv).rgb;
-    if (uHasCloud > 0.5) {
+    // Five reads find the open sky and clear ground, which is most of the picture; only where cloud is near is it worked out.
+    vec2 rim = uTexel * 0.9;
+    if (uHasCloud > 0.5 && texture2D(uCloud, vUv).a + texture2D(uCloud, vUv + rim).a + texture2D(uCloud, vUv - rim).a + texture2D(uCloud, vUv + vec2(rim.x, -rim.y)).a + texture2D(uCloud, vUv + vec2(-rim.x, rim.y)).a > 0.0) {
       // Nine taps settle the march's grain. A tap that stopped at another distance belongs to another surface and hardly counts.
       vec4 k = vec4(0.0); float total = 0.0, here = away(vUv);
       for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) {
@@ -293,7 +301,7 @@ export function createAir(o: { light: Light; decks: Deck[]; drift: Vector2; spee
   const finalMat = new ShaderMaterial({ vertexShader: SCREEN, fragmentShader: FINAL_FRAG, depthTest: false, depthWrite: false, blending: NoBlending, uniforms: { uScene: { value: null }, uCloud: { value: null }, uDepth: { value: null }, uNearFar: { value: new Vector2() }, uTexel: { value: new Vector2() }, uHasCloud: { value: 0 } } });
   const cloudScene = pass(cloudMat), finalScene = pass(finalMat);
 
-  const main = new WebGLRenderTarget(4, 4, { type: HalfFloatType, samples: 4, depthTexture: new DepthTexture(4, 4) });
+  const main = new WebGLRenderTarget(4, 4, { colorSpace: SRGBColorSpace, samples: 4, depthTexture: new DepthTexture(4, 4) });
   const cloud = new WebGLRenderTarget(4, 4, { type: HalfFloatType, depthBuffer: false });
   const size = new Vector2();
   return {
@@ -323,6 +331,8 @@ export function createAir(o: { light: Light; decks: Deck[]; drift: Vector2; spee
       inverse.uInvView.value = camera.matrixWorld;
       inverse.uInvProj.value = camera.projectionMatrixInverse;
       const show = o.decks.length > 0 && (cloudMat.uniforms.uFade.value as number) > 0.01;
+      // Distance is only read where there is cloud to set into it.
+      main.resolveDepthBuffer = show;
       renderer.setRenderTarget(main);
       renderer.clear();
       renderer.render(scene, camera);

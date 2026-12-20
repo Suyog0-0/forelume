@@ -3,7 +3,8 @@
  * and which values stand side by side. No DOM and no WebGL, so it can be tested.
  *
  * Progress `g` runs 0 to 16. Chapter i is on stage from 2i to 2i + 1, and 2i + 1 to 2i + 2 is the
- * stretch where it leaves and the next one arrives. The visitor's scroll chooses a rest; time plays the way there.
+ * stretch where it leaves and the next one arrives. A wheel or trackpad gesture chooses a rest and time plays the way
+ * there; a finger moves the journey itself, as far as it moves the page.
  */
 import type { NepalWeatherResponse } from "./contracts";
 import { parseNptIso, type ComparisonSummary } from "./simpleComparison.ts";
@@ -41,7 +42,75 @@ export const monotone = (xs: number[]) => (ys: number[]) => {
 /** Where the journey can stand still: the composed views. */
 export const RESTS = [0, 1, 2.15, 2.5, 3, 4.5, 6.5, 8.4, 10.55, 11, 12, 12.5, 13, 14.07, 16] as const;
 /** Seconds each stretch between two rests is given, forwards. */
-const STRETCH = [9.2, 3.8, 3.4, 4.6, 14, 11, 4.2, 4.4, 3.6, 4.4, 6.2, 6.2, 4.7, 7] as const;
+const STRETCH = [9.2, 5, 3.4, 4.6, 14, 11, 4.2, 4.4, 3.6, 4.4, 6.2, 6.2, 4.7, 8.6] as const;
+/**
+ * Where each rest lives in the page's scroll, in screens. A stretch with more to see takes a longer way, so under a finger
+ * every part of the journey passes at about the pace it was made for.
+ */
+export const WAY: readonly number[] = STRETCH.reduce<number[]>((way, secs) => [...way, way[way.length - 1] + 0.9 + 0.1 * secs], [0]);
+/** Round each rest the view holds still for a little of the scroll, so that it is easy to stop where it is composed. It answers at once when left going on. */
+const HOLD = 0.03, REACH = 0.9;
+
+/** How many rests along the way a scroll position is, fractions included. */
+export function alongAt(screens: number): number {
+  const last = WAY.length - 1;
+  if (screens <= 0) return 0;
+  if (screens >= WAY[last]) return last;
+  const i = WAY.findIndex((w) => w > screens) - 1;
+  return i + clamp01(((screens - WAY[i]) / (WAY[i + 1] - WAY[i]) - HOLD) / REACH);
+}
+/** And back: the scroll position of a place along the way. */
+export function wayTo(along: number): number {
+  const i = Math.min(WAY.length - 2, Math.floor(along)), f = along - i;
+  return WAY[i] + (WAY[i + 1] - WAY[i]) * (f <= 0 ? 0 : f >= 1 ? 1 : HOLD + f * REACH);
+}
+/**
+ * How progress runs between two rests, for a share `u` of the way: off at once, then most of it to settle. Time and a finger both
+ * run it, so nothing on the way looks different. Two have their own. Coming down to the waiting aircraft is one long turn, so it goes
+ * evenly. And the last needs little for the glass to go down and most of itself for the way out of the window and back to the valley.
+ */
+const outAgain = monotone([0, 0.24, 0.5, 0.7, 0.86, 1])([RESTS[13], 15, 15.36, 15.64, 15.86, END]);
+const RUNS: Array<(u: number) => number> = STRETCH.map((_, i) => {
+  if (i === 3) return (u) => RESTS[3] + (RESTS[4] - RESTS[3]) * u;
+  if (i === 13) return outAgain;
+  const run = glide(RESTS[i], 0, RESTS[i + 1], 1);
+  return (u) => run(u).g;
+});
+export function progressAt(along: number): number {
+  const i = Math.min(RUNS.length - 1, Math.max(0, Math.floor(along)));
+  return RUNS[i](clamp01(along - i));
+}
+export function alongOf(g: number): number {
+  const i = Math.min(RUNS.length - 1, restIndex(g));
+  let lo = 0, hi = 1;
+  if (g <= RESTS[i]) return i;
+  if (g >= RESTS[i + 1]) return i + 1;
+  for (let k = 0; k < 24; k += 1) { const mid = (lo + hi) / 2; if (RUNS[i](mid) < g) lo = mid; else hi = mid; }
+  return i + (lo + hi) / 2;
+}
+
+/**
+ * A movement along the way from `from` to `to`, starting as fast as the last one was going. Onward each stretch brings its own
+ * settling; coming back it has none at that end, so the movement does. A trip over a rest slows there of itself, and shows it.
+ */
+export function sail(from: number, speed: number, to: number, secs: number): (t: number) => number {
+  const d = to - from, start = speed === 0 ? (Number.isInteger(from) ? 1 : 0.4) : Math.max(-1.5, Math.min(3, (speed * secs) / d)), stop = d > 0 ? 1 : 0;
+  return (t) => { const u = clamp01(t / secs), u2 = u * u, u3 = u2 * u; return from + d * ((u3 - 2 * u2 + u) * start + (3 * u2 - 2 * u3) + (u3 - u2) * stop); };
+}
+
+/** How fast the journey may go under a finger, in rests a second: a hard flick is followed, not obeyed. */
+const paceAt = (along: number) => 1 / (0.8 + 0.1 * STRETCH[Math.min(STRETCH.length - 1, Math.max(0, Math.floor(along)))]);
+/**
+ * One step of the journey toward where the finger has put it. It has weight but no bounce: it starts and stops softly, turns
+ * round without a jolt, and arrives when the page does.
+ */
+export function follow(at: number, speed: number, aim: number, dt: number): { at: number; speed: number } {
+  const W = 8, gap = at - aim, push = speed + W * gap, fade = Math.exp(-W * dt);
+  const next = aim + (gap + push * dt) * fade, top = paceAt(at) * (1 + Math.max(0, Math.abs(gap) - 0.8));
+  if (Math.abs(next - at) > top * dt) { const v = Math.sign(next - at) * top; return { at: at + v * dt, speed: v }; }
+  return { at: next, speed: (speed - W * push * dt) * fade };
+}
+
 /** Scroll this short is a nudge, not an intention. */
 export const NUDGE_PX = 34;
 
@@ -62,8 +131,8 @@ export function playTime(a: number, b: number): number {
   const sum = STRETCH.reduce<number>((s, secs, i) => s + secs * clamp01((hi - RESTS[i]) / (RESTS[i + 1] - RESTS[i])) - secs * clamp01((lo - RESTS[i]) / (RESTS[i + 1] - RESTS[i])), 0);
   // One stretch plays at its own pace; only trips across several are pressed together.
   const one = hi <= RESTS[Math.min(RESTS.length - 1, restIndex(lo) + 1)] + 1e-6;
-  const long = sum > 5.6 && !one ? 5.6 + (sum - 5.6) * 0.05 : sum;
-  return Math.max(0.9, long * (b < a ? 0.72 : 1));
+  const long = sum > 7.5 && !one ? 7.5 + (sum - 7.5) * 0.03 : sum;
+  return Math.max(0.9, long * (b < a ? 0.85 : 1));
 }
 
 /**

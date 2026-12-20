@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { CHAPTERS, chapterOf, END, glide, nearestTurn, pairAt, panelAt, playTime, presence, RESTS, restFrom, restIndex, scaleFor, stepsFor, textAt, unrolled, widestPair } from "../src/journey.ts";
+import { alongAt, alongOf, CHAPTERS, chapterOf, END, follow, glide, nearestTurn, pairAt, panelAt, playTime, presence, progressAt, RESTS, restFrom, restIndex, sail, scaleFor, stepsFor, textAt, unrolled, WAY, wayTo, widestPair } from "../src/journey.ts";
 
 test("one gesture earns one rest, and only a long one earns more", () => {
   assert.equal(stepsFor(10, 900), 0);
@@ -34,6 +34,38 @@ test("a movement always arrives, never jumps, and keeps its speed when redirecte
 test("long trips are shortened, and going back is quicker", () => {
   assert.ok(playTime(0, END) < 10);
   assert.ok(playTime(3, 4.5) > playTime(4.5, 3));
+});
+
+test("under a finger every place in the scroll is one place in the journey, and back", () => {
+  assert.equal(WAY.length, RESTS.length);
+  RESTS.forEach((r, i) => { assert.equal(alongAt(WAY[i]), i); assert.equal(progressAt(i), r); assert.equal(alongOf(r), i); });
+  let last = -1;
+  for (let y = -1; y <= WAY[WAY.length - 1] + 1; y += 0.01) { const g = progressAt(alongAt(y)); assert.ok(g >= last && g <= END, `back at ${y}`); last = g; }
+  for (let a = 0; a <= RESTS.length - 1; a += 0.13) { assert.ok(Math.abs(alongAt(wayTo(a)) - a) < 1e-9); assert.ok(Math.abs(progressAt(alongOf(progressAt(a))) - progressAt(a)) < 1e-5); }
+});
+
+test("it follows a finger without overshoot, stops soon after it, and never rushes a hard flick", () => {
+  for (const flick of [0.2, 1, 2.4, -1.5]) {
+    let at = 3, speed = 0, secs = 0;
+    const aim = 3 + flick;
+    while (Math.abs(aim - at) > 0.01 && secs < 9) {
+      const next = follow(at, speed, aim, 1 / 60);
+      assert.ok((aim - next.at) * Math.sign(flick) > -1e-9, "past the finger");
+      assert.ok(Math.abs(next.at - at) * 60 < 2.6, "rushed");
+      ({ at, speed } = next); secs += 1 / 60;
+    }
+    assert.ok(secs < (Math.abs(flick) < 0.5 ? 0.9 : 4), `${flick} took ${secs}`);
+  }
+});
+
+test("a played movement arrives, both ways, and bends when it is turned round", () => {
+  for (const [a, b] of [[4, 5], [5, 4], [2.4, 1]]) {
+    const at = sail(a, 0, b, 3); let last = a;
+    for (let t = 0; t <= 3; t += 1 / 60) { const v = at(t); assert.ok((v - last) * Math.sign(b - a) >= -1e-9); last = v; }
+    assert.ok(Math.abs(at(3) - b) < 1e-9);
+  }
+  const back = sail(4.5, 0.3, 4, 2);
+  assert.ok(back(1 / 60) > 4.5 && Math.abs(back(2) - 4) < 1e-9);
 });
 
 test("no two chapters show text at once, and each is fully there at its rests", () => {

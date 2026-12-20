@@ -27,6 +27,7 @@ import {
   WebGLRenderer,
 } from "three";
 import type { PageId } from "../../pages";
+import { advance } from "./journeyStore";
 import { disposeTree, NOISE, RAD, readPalette, type Palette } from "./kit";
 
 export interface Pose {
@@ -111,6 +112,10 @@ export interface Stage {
 }
 
 const FOV = 30;
+/** The most a frame is drawn with. A large window at full density costs twice a laptop's and looks no finer at arm's length. */
+const PIXELS = 4.2e6, LEAST_RATIO = 1.25;
+/** Nobody has touched anything for this long: the slow drift that is left needs half the frames; and after a minute it comes to rest, and nothing is drawn at all. */
+const QUIET_MS = 3000, ASLEEP_MS = 60_000;
 const UP = new Vector3(0, 1, 0), RIGHT = new Vector3(1, 0, 0), head = new Quaternion(), nod = new Quaternion();
 const damp = (from: number, to: number, rate: number, dt: number) => to + (from - to) * Math.exp(-rate * dt);
 
@@ -145,6 +150,8 @@ export function createStage(o: {
   renderer.autoClear = false;
   const maxRatio = Math.min(window.devicePixelRatio || 1, window.matchMedia("(pointer: coarse)").matches ? 1.5 : 1.75);
   let ratio = maxRatio;
+  /** Taken off for a device that cannot keep up. */
+  let thrift = 1;
 
   const scene = new Scene();
   const camera = new PerspectiveCamera(FOV, 1, 0.5, 900);
@@ -309,7 +316,7 @@ export function createStage(o: {
     const item = items.find((i) => i.inspect?.id === id)?.inspect ?? null;
     for (const i of items) if (i.inspect) i.el.setAttribute("aria-pressed", String(i.inspect.id === id));
     o.onSelect(item);
-    wake();
+    stir();
   };
 
   const placeOf = (l: Label) => (typeof l.at === "function" ? l.at() : l.at);
@@ -407,7 +414,8 @@ export function createStage(o: {
   let avoid: DOMRect[] = [];
   let avoidAge = 99;
   const layoutLabels = () => {
-    if ((avoidAge += 1) > (env?.journey ? 2 : 8)) {
+    // Without motion only a frame or two follows a change, so each must see the text where it now is.
+    if ((avoidAge += 1) > (!motion ? 0 : env?.journey ? 2 : 8)) {
       avoidAge = 0;
       measureClear();
       avoid = [...document.querySelectorAll("[data-world-avoid]")].filter((el) => !el.closest(".ch:not([data-active])")).map((el) => el.getBoundingClientRect());
@@ -449,14 +457,23 @@ export function createStage(o: {
   let pointerOver = false;
   let dragging: { x: number; at: number } | null = null;
 
+  let stirred = performance.now();
+  /** How much the scene moves by itself: 1, or on its way to 0 once nobody is there. */
+  let life = 1;
+  const stir = () => { stirred = performance.now(); wake(); };
+
   const tick = (now: number) => {
     raf = 0;
     if (!onScreen || document.hidden) { last = 0; return; }
+    if (env?.journey) advance(now);
+    const idle = now - stirred, quiet = motion && idle > QUIET_MS && mist === 0 && opening === 1 && !pending && !coming;
+    if (quiet && last && now - last < 30) { wake(); return; }
     const raw = last ? (now - last) / 1000 : 1 / 60;
     const dt = Math.min(0.15, raw);
     last = now;
     const animate = motion;
-    if (animate) t += dt;
+    life = idle > ASLEEP_MS ? Math.max(0, life - dt / 2.5) : Math.min(1, life + dt / 0.8);
+    if (animate) t += dt * life;
 
     // Mist: thickens until the old environment is out of sight, and clears only once the new one has been drawn.
     if (pending && !coming && (!env || mist >= 1 || !animate)) {
@@ -476,17 +493,17 @@ export function createStage(o: {
     const moving = draw(dt);
 
     // Step resolution down if this device cannot keep up. It never steps back up, so it can't oscillate.
-    if (animate && opened && raw < 0.25 && (frames += 1) > 40) {
+    if (animate && opened && !quiet && raw < 0.25 && (frames += 1) > 40) {
       // A slow frame counts for more than a quick one: one dropped in nine already reads as lag.
       slow = raw > 1 / 42 ? slow + 8 : Math.max(0, slow - 1);
-      if (slow > 60 && ratio > 0.8) { ratio = Math.max(0.8, ratio * 0.85); slow = 0; resize(); }
+      if (slow > 60 && ratio > 0.8) { thrift *= 0.85; slow = 0; resize(); }
     }
-    if (animate || moving || pending || mist > 0 || opening < 1) wake();
+    if ((animate && life > 0) || moving || pending || mist > 0 || opening < 1) wake();
     else last = 0;
   };
   /** One frame, now. Returns true while the camera still has somewhere to go. */
   const draw = (dt: number): boolean => {
-    env?.frame(t, motion ? dt : 0, hold);
+    env?.frame(t, motion ? dt * life : 0, hold);
     const moving = moveCamera(dt, t, dt > 0 && !motion && !dragging);
     if (env?.draw) env.draw(renderer, scene, camera);
     else { renderer.setRenderTarget(null); renderer.clear(); renderer.render(scene, camera); }
@@ -507,12 +524,13 @@ export function createStage(o: {
     const r = canvas.getBoundingClientRect();
     ray.set(((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2, 0.5).unproject(camera).sub(camera.position);
     env.point(camera.position, ray);
-    wake();
+    stir();
   };
   const onLeave = (e: PointerEvent) => { if (e.pointerType === "mouse") { env?.point?.(null); lean.x = lean.y = 0; } };
   const onDown = (e: PointerEvent) => {
     pointAt(e); dragging = { x: e.clientX, at: performance.now() }; spin = 0; canvas.setPointerCapture(e.pointerId); };
   const onMove = (e: PointerEvent) => {
+    stir();
     if (e.pointerType === "mouse") { const b = canvas.getBoundingClientRect(); lean.x = ((e.clientX - b.left) / b.width) * 2 - 1; lean.y = ((e.clientY - b.top) / b.height) * 2 - 1; }
     if (!dragging) { pointAt(e); return; }
     const now = performance.now();
@@ -520,7 +538,7 @@ export function createStage(o: {
     yaw += dx;
     spin = motion ? Math.max(-4, Math.min(4, dx / Math.max(1, (now - dragging.at) / 16.7))) : 0;
     dragging = { x: e.clientX, at: now };
-    wake();
+    stir();
   };
   const onUp = (e: PointerEvent) => {
     if (dragging && performance.now() - dragging.at > 90) spin = 0;
@@ -538,7 +556,7 @@ export function createStage(o: {
   canvas.addEventListener("pointercancel", onUp);
   labels.addEventListener("pointerover", onOver);
   labels.addEventListener("pointerout", onOver);
-  labels.addEventListener("focusin", wake);
+  labels.addEventListener("focusin", stir);
   window.addEventListener("keydown", onKey);
 
   let lastY = window.scrollY;
@@ -554,21 +572,22 @@ export function createStage(o: {
       else if (Math.abs(window.scrollY - selectedAt) > 80) select(null);
       const sheet = document.querySelector(".simple-page .sheet"); // not the next page's, while this scene is still leaving
       onScreen = !sheet || sheet.getBoundingClientRect().top > host.getBoundingClientRect().top + 1;
-      if (onScreen) wake();
+      if (onScreen) stir();
       return;
     }
     scroll = Math.min(1, Math.max(0, window.scrollY / Math.max(1, height)));
     const visible = scroll < 1;
-    if (visible) wake();
+    if (visible) stir();
     onScreen = visible;
   };
   window.addEventListener("scroll", onScroll, { passive: true });
-  const onVisibility = () => { if (!document.hidden) wake(); };
+  const onVisibility = () => { if (!document.hidden) stir(); };
   document.addEventListener("visibilitychange", onVisibility);
 
   const resize = () => {
     width = Math.max(1, host.clientWidth);
     height = Math.max(1, host.clientHeight);
+    ratio = Math.max(Math.min(0.8, maxRatio), Math.min(maxRatio, Math.max(LEAST_RATIO, Math.sqrt(PIXELS / (width * height)))) * thrift);
     renderer.setPixelRatio(ratio);
     renderer.setSize(width, height, false);
     camera.aspect = width / height;
@@ -577,7 +596,7 @@ export function createStage(o: {
     resolution.value.set(width, height);
     mistMat.uniforms.uAspect.value = width / height;
     for (const l of items) l.w = 0;
-    wake();
+    stir();
   };
   // Resizing empties the canvas, so it is filled again before the browser can show it.
   const ro = new ResizeObserver(() => { if (host.clientWidth === width && host.clientHeight === height) return; resize(); onScroll(); avoidAge = 99; if (env && onScreen) { measureClear(); draw(0); } });
@@ -588,7 +607,7 @@ export function createStage(o: {
     // Built and drawn in one go, so the page and the scene change in the same frame. The programs are already there.
     if (envId && factoryNow && !pending && !coming) { install(make(envId, factoryNow), false); draw(0); }
     else applyPalette();
-    wake();
+    stir();
   });
   mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
   const onLost = (e: Event) => { e.preventDefault(); onScreen = false; o.onLost(); };
@@ -598,11 +617,12 @@ export function createStage(o: {
   onScroll();
 
   return {
-    veil() { onScreen = true; veiled = true; pending = null; if (coming) giveUp(); select(null); wake(); },
+    veil() { onScreen = true; veiled = true; pending = null; if (coming) giveUp(); select(null); stir(); },
     show(id, factory) {
+      // Newer data for the view already there is drawn, but is nobody's hand: it does not keep a resting scene awake.
+      if (envId === id && onScreen && !veiled) wake(); else stir();
       onScreen = true;
       veiled = false;
-      wake();
       if (pending?.id === id || coming?.id === id) return;
       scrubbed = null;
       if (coming) giveUp();
@@ -615,13 +635,13 @@ export function createStage(o: {
       else if (coming?.id === id) { const { fresh } = coming; giveUp(); void prepare({ id, factory }, fresh).catch(o.onLost); }
       else if (envId === id && !pending && !coming) void prepare({ id, factory }, false).catch(o.onLost);
     },
-    open() { opened = true; last = 0; wake(); },
-    turn(deg) { spin = 0; yaw += deg; wake(); },
-    reset() { spin = 0; yaw = 0; select(null); wake(); },
+    open() { opened = true; last = 0; stir(); },
+    turn(deg) { spin = 0; yaw += deg; stir(); },
+    reset() { spin = 0; yaw = 0; select(null); stir(); },
     select,
-    scrub(value) { scrubbed = value; env?.scrub?.(value); wake(); },
-    nudge() { if (onScreen) wake(); },
-    setMotion(on) { motion = on; last = 0; wake(); },
+    scrub(value) { scrubbed = value; env?.scrub?.(value); stir(); },
+    nudge() { if (onScreen) stir(); },
+    setMotion(on) { motion = on; last = 0; stir(); },
     dispose() {
       cancelAnimationFrame(raf);
       raf = -1; // blocks any late wake()
@@ -639,7 +659,7 @@ export function createStage(o: {
       canvas.removeEventListener("webglcontextlost", onLost);
       labels.removeEventListener("pointerover", onOver);
       labels.removeEventListener("pointerout", onOver);
-      labels.removeEventListener("focusin", wake);
+      labels.removeEventListener("focusin", stir);
       if (env) { disposeTree(env.group); env.dispose?.(); }
       disposeTree(mistScene);
       sun.shadow.map?.dispose();

@@ -8,7 +8,7 @@
  */
 import {
   BoxGeometry, BufferGeometry, CanvasTexture, ConeGeometry, CylinderGeometry, DepthTexture, DoubleSide, ExtrudeGeometry, Float32BufferAttribute, Group, IcosahedronGeometry, InstancedBufferAttribute,
-  InstancedBufferGeometry, LatheGeometry, LinearFilter, LinearMipmapLinearFilter, Matrix4, Mesh, NearestFilter, OrthographicCamera, PlaneGeometry, Points, Quaternion, Scene, ShaderMaterial, Shape, SRGBColorSpace,
+  InstancedBufferGeometry, LatheGeometry, LinearFilter, LinearMipmapLinearFilter, Matrix4, Mesh, NearestFilter, OrthographicCamera, PlaneGeometry, Points, Quaternion, Scene, ShaderMaterial, Shape, Sphere, SRGBColorSpace,
   Vector2, Vector3, Vector4, WebGLRenderTarget, type WebGLRenderer,
 } from "three";
 import { seeded } from "../kit";
@@ -555,7 +555,8 @@ export function createAirport(o: { layout: Layout; light: Light; standing: strin
   const sweep = { value: -0.2 }, lit = { value: 0 };
   const lamps = groundLights(o.layout, f, o.groundY, o.pointScale)(o.standing, o.light, sweep, lit, o.low);
   const group = new Group();
-  for (const m of [blocks, solids]) { m.frustumCulled = false; group.add(m); }
+  // Where each building stands is worked out on the GPU, so the space they take is given here.
+  for (const m of [blocks, solids]) { m.geometry.boundingSphere = new Sphere(new Vector3(f.cx, o.groundY(f.cx, f.cz), f.cz), f.len / 2 + CITY_KM + 0.3); group.add(m); }
   group.add(lamps);
   let signAt: Vector3 | null = null;
   if (built.sign) {

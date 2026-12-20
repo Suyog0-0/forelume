@@ -21,6 +21,8 @@ import { clock, cloudName, skyLines, visibilityLine, windLine } from "../words";
 
 /** The glass goes down before the flight deck is left. */
 const LEAVING = 15.01;
+/** How far the light theme's shade is kept from black, in luminance, so that dark text can stand on it. */
+const LIFTED = 0.18;
 /** Height of the glass against its length: low enough to leave the land above it in view, taller where a narrow screen makes it short. */
 const LOW = 0.8, LOW_NARROW = 1.5;
 
@@ -245,7 +247,7 @@ export const valley = (full: JourneyData | null, terrain: Terrain, layout: Layou
   const landing = { wide: flight(false), narrow: flight(true) };
   const eyeAt = new Vector3(), aimAt = new Vector3(), orbitEye = new Vector3();
   /** How far the view is flown rather than orbited: 1 from the valley's rim to the composed view, then handed back on the way up. */
-  const flown = (at: number) => ramp(0.02, 0.3, at) * (1 - ramp(1.02, 1.5, at));
+  const flown = (at: number) => ramp(0.02, 0.3, at) * (1 - ramp(1.02, 1.85, at));
   let lastBearing = openB;
 
   // Always turn the short way.
@@ -289,11 +291,11 @@ export const valley = (full: JourneyData | null, terrain: Terrain, layout: Layou
       if (w > 0) {
         // Eye and aim are flown; the stage still gets them as an orbit, so turning and leaning work here as everywhere.
         (narrow ? landing.narrow : landing.wide)(at, eyeAt, aimAt);
-        const e = elev * RAD, b = bearing * RAD, d = dist * length;
-        orbitEye.set(look.x + d * Math.cos(e) * Math.sin(b), look.y + d * Math.sin(e), look.z - d * Math.cos(e) * Math.cos(b));
-        orbitEye.lerp(eyeAt, w); look.lerp(aimAt, w);
-        const dx = orbitEye.x - look.x, dy = orbitEye.y - look.y, dz = orbitEye.z - look.z, far = Math.hypot(dx, dy, dz);
-        bearing = nearestTurn(lastBearing, Math.atan2(dx, -dz) / RAD); elev = Math.asin(dy / far) / RAD; dist = far / length;
+        // Turn, height and distance go over each by itself, the distance by the same share each moment: two places mixed would keep all the turning for the last of the way.
+        const dx = eyeAt.x - aimAt.x, dy = eyeAt.y - aimAt.y, dz = eyeAt.z - aimAt.z, far = Math.hypot(dx, dy, dz), d = dist * length;
+        bearing += (nearestTurn(bearing, Math.atan2(dx, -dz) / RAD) - bearing) * w; elev += (Math.asin(dy / far) / RAD - elev) * w;
+        dist = (d * (far / d) ** w) / length; look.lerp(aimAt, w);
+        bearing = nearestTurn(lastBearing, bearing);
       } else if (Math.abs(nearestTurn(bearing, lastBearing) - bearing) < 60) bearing = nearestTurn(lastBearing, bearing);
       lastBearing = bearing;
       if (trip.active(at)) {
@@ -360,6 +362,12 @@ export const valley = (full: JourneyData | null, terrain: Terrain, layout: Layou
       }
       holdDay(light, p.dark || onSide.matches);
       setLight(light, sunNow);
+      const seated = upright ? ramp(3.3, 3.9, at) * (1 - ramp(15.1, 15.4, at)) : 0, inDay = 1 - light.uNight.value;
+      // More of it where text lies over the land itself: at the terminal, whose hill is in shade all afternoon, and on a narrow screen.
+      const overLand = Math.max(upright ? 1 : 0, ramp(0.35, 0.62, at) * (1 - ramp(1.5, 1.8, at)));
+      light.uLift.value = light.hold.value ? 0 : LIFTED * (1 + 0.4 * overLand) * inDay * (1 - seated);
+      const held = light.hold.value ? 0 : inDay * seated * ramp(5.2, 6.2, at);
+      light.uCabinHold.value = Math.max(light.uHold.value, held); light.uCabinDay.value = light.uExposure.value * (1 - 0.42 * held);
       // Text stands straight on the scene, so it is pale when what is behind it is dark: at night, and on a narrow screen, where it
       // lies over the runway and then over the cabin itself. On a wide one it stays within the window, against the land.
       // On its side a phone has no quiet place for it, so there the day itself is held back, as in the dark theme.

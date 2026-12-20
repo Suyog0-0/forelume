@@ -72,7 +72,7 @@ export function createAircraft(o: { light: Light; dark: boolean; small: boolean;
   scene.add(craft); craft.add(model);
   const camera = new PerspectiveCamera(30, 1, 0.03, 4000);
   const at = new Vector3(); // in the valley's kilometres
-  const shared = { uSunAt: o.light.uSunAt, uExposure: o.light.uExposure, uGrade: o.light.uGrade, uHold: o.light.uHold, uNight: o.light.uNight, uFill: { value: new Vector3() }, uYard: { value: new Vector3() }, uTail: { value: new Color(FINISH.fin.color) }, uFrame: { value: new Matrix4() } };
+  const shared = { uSunAt: o.light.uSunAt, uExposure: o.light.uCabinDay, uGrade: o.light.uGrade, uHold: o.light.uCabinHold, uLift: { value: 0 }, uNight: o.light.uNight, uFill: { value: new Vector3() }, uYard: { value: new Vector3() }, uTail: { value: new Color(FINISH.fin.color) }, uFrame: { value: new Matrix4() } };
 
   const sun = new DirectionalLight(0xffffff, Math.PI);
   sun.castShadow = true; sun.shadow.mapSize.set(o.small ? 1024 : 2048, o.small ? 1024 : 2048); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.012; sun.shadow.radius = 2.5;

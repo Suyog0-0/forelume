@@ -3,7 +3,7 @@
  * Literal: every height, the layout of the airport (see airport.ts), the direction of the light.
  * Illustrative: ground cover, which follows height and slope, and the lights of the city at night.
  */
-import { BufferAttribute, BufferGeometry, DataTexture, DataUtils, Float32BufferAttribute, HalfFloatType, LinearFilter, LinearMipmapLinearFilter, Mesh, NoBlending, OrthographicCamera, PlaneGeometry, RedFormat, RepeatWrapping, RGBAFormat, Scene, ShaderMaterial, UnsignedByteType, Vector2, Vector3, WebGLRenderTarget, type WebGLRenderer } from "three";
+import { BufferAttribute, BufferGeometry, Box3, DataTexture, DataUtils, Float32BufferAttribute, Group, HalfFloatType, LinearFilter, LinearMipmapLinearFilter, Mesh, NoBlending, OrthographicCamera, PlaneGeometry, RedFormat, RepeatWrapping, RGBAFormat, Scene, ShaderMaterial, Sphere, UnsignedByteType, Vector2, Vector3, WebGLRenderTarget, type WebGLRenderer } from "three";
 import { clamp01, ramp } from "../../../journey";
 import { RAD, seeded, type Palette } from "../kit";
 import { noiseMaps, SKY, type Light } from "./air";
@@ -179,7 +179,7 @@ const FRAG = /* glsl */ `
     float built = (1.0 - smoothstep(float(CITY_KM) - 0.12, float(CITY_KM), length(vec2(rw.x, max(abs(rw.y) - uRunway.y, 0.0))))) * (1.0 - smoothstep(8.0, 17.0, length(uEye)));
     vec3 yard = mix(streets * 1.12, vec3(0.20, 0.205, 0.12), smoothstep(0.45, 0.62, c.g) * 0.7) * (0.85 + 0.3 * b.g);
     col = mix(col, mix(mix(streets, roofs, roof.g) * (0.86 + 0.28 * c.g), yard, built * (1.0 - smoothstep(0.1, 0.7, uLow))), max(town * 0.9, built * step(steep, 0.2) * 0.8));
-    vec4 laid = vec4(0.0);
+    vec4 laid = vec4(0.0); float hard = 0.0;
     if (max(abs(rw.x) - uHalf.x, abs(rw.y) - uHalf.y) < 0.0) {
       laid = texture2D(uField, rw / (2.0 * uHalf) + 0.5);
       laid *= 1.0 - smoothstep(0.85, 1.0, max(abs(rw.x) / uHalf.x, abs(rw.y) / uHalf.y));
@@ -189,6 +189,7 @@ const FRAG = /* glsl */ `
       // Grain finer than either, only where the eye is close enough to see it.
       float close1 = 1.0 - smoothstep(0.15, 0.9, vDepth); vec3 g1 = texture2D(uNoise, rw * 9.0).rgb, g2 = texture2D(uNoise, rw * 61.0).rgb;
       float green = smoothstep(0.02, 0.10, laid.g - laid.b * 1.12);
+      hard = laid.a * (1.0 - green);
       laid.rgb = mix(vec3(dot(laid.rgb, vec3(0.3, 0.6, 0.1))), laid.rgb, 1.0 - 0.3 * green);
       laid.rgb *= 1.0 + close1 * ((g1.r - 0.5) * mix(0.35, 0.9, green) + (g2.g - 0.5) * mix(0.35, 0.9, green));
       col = col * (1.0 - laid.a) + laid.rgb * (0.9 + 0.2 * c.g);
@@ -244,12 +245,12 @@ const FRAG = /* glsl */ `
     away *= 1.0 - 0.38 * smoothstep(1.5, 11.0, vAt.y);
     lit = mix(lit, far * 0.92 + uAmbient * 0.12, mist);
     lit = mix(lit, far, clamp(max(away, smoothstep(uEdge * 0.8, uEdge * 0.98, max(abs(q.x), abs(q.y)))), 0.0, 1.0));
-    vec3 shown = film(lit);
+    vec3 shown = film(lit, uLift * (1.0 - hard)); // asphalt stays dark
     // Under the instrument the ground steps back, so values read against something quiet.
     shown = mix(shown, mix(vec3(dot(shown, vec3(0.3, 0.6, 0.1))), uGround, 0.32 * (1.0 - uNight)), uLow * 0.36 * (1.0 - smoothstep(15.0, 34.0, r)));
     // A ring travels from the airport out to the reported visibility, then fades there.
     if (uVis > 0.0 && uPulse > 0.001) shown = mix(shown, uObs, exp(-pow((r - uPulse * uVis) * 8.0, 2.0)) * 0.5 * (1.0 - uPulse));
-    gl_FragColor = vec4(shown, 1.0);
+    gl_FragColor = vec4(kept(shown), 1.0);
   }
 `;
 
@@ -270,7 +271,7 @@ const SHADE_FRAG = /* glsl */ `
   }
 `;
 
-let groundCache: { relief: Relief; elevM: number; small: boolean; geo: BufferGeometry; heights: DataTexture } | null = null;
+let groundCache: { relief: Relief; elevM: number; small: boolean; tiles: BufferGeometry[]; heights: DataTexture } | null = null;
 const FIELD = 384;
 
 function build(relief: Relief, elevM: number, small: boolean) {
@@ -308,21 +309,35 @@ function build(relief: Relief, elevM: number, small: boolean) {
     }
     open[i] = (seen / 8) ** 1.5;
   }
-  const index = new Uint32Array((n - 1) * (rows - 1) * 6);
-  for (let r = 0, k = 0; r < rows - 1; r += 1) for (let c = 0; c < n - 1; c += 1, k += 6) { const a = r * n + c; index.set([a, a + n, a + 1, a + 1, a + n, a + n + 1], k); }
+  const cells = (r0: number, r1: number, c0: number, c1: number) => {
+    const index = new Uint32Array((r1 - r0) * (c1 - c0) * 6);
+    for (let r = r0, k = 0; r < r1; r += 1) for (let c = c0; c < c1; c += 1, k += 6) { const a = r * n + c; index.set([a, a + n, a + 1, a + 1, a + n, a + n + 1], k); }
+    return new BufferAttribute(index, 1);
+  };
   const geo = new BufferGeometry();
   geo.setAttribute("position", new Float32BufferAttribute(pos, 3));
   geo.setAttribute("aHeight", new Float32BufferAttribute(hs, 1));
   geo.setAttribute("aOpen", new Float32BufferAttribute(open, 1));
-  geo.setIndex(new BufferAttribute(index, 1));
+  geo.setIndex(cells(0, rows - 1, 0, n - 1));
   geo.computeVertexNormals();
+  // The same points in tiles, so what is out of view is not drawn and what is near is drawn first.
+  const tiles: BufferGeometry[] = [], TILES = 7, cut = (k: number, of: number) => Math.round((k * (of - 1)) / TILES);
+  for (let i = 0; i < TILES; i += 1) for (let j = 0; j < TILES; j += 1) {
+    const r0 = cut(i, rows), r1 = cut(i + 1, rows), c0 = cut(j, n), c1 = cut(j + 1, n), tile = new BufferGeometry();
+    for (const k of Object.keys(geo.attributes)) tile.setAttribute(k, geo.attributes[k]);
+    tile.setIndex(cells(r0, r1, c0, c1));
+    const box = new Box3(new Vector3(xs[c0], 0, zs[r0]), new Vector3(xs[c1], 0, zs[r1])); // from the level the land is lowered to
+    for (let r = r0; r <= r1; r += 1) for (let c = c0; c <= c1; c += 1) { const y = pos[(r * n + c) * 3 + 1]; box.min.y = Math.min(box.min.y, y); box.max.y = Math.max(box.max.y, y); }
+    tile.boundingSphere = box.getBoundingSphere(new Sphere());
+    tiles.push(tile);
+  }
 
   const field = new Uint16Array(FIELD * FIELD);
   const span = 2 * relief.near;
   for (let r = 0; r < FIELD; r += 1) for (let c = 0; c < FIELD; c += 1) field[r * FIELD + c] = DataUtils.toHalfFloat(yOf(relief.heightAt(((c + 0.5) / FIELD - 0.5) * span, ((r + 0.5) / FIELD - 0.5) * span)));
   const heights = new DataTexture(field, FIELD, FIELD, RedFormat, HalfFloatType);
   Object.assign(heights, { magFilter: LinearFilter, minFilter: LinearFilter, needsUpdate: true });
-  groundCache = { relief, elevM, small, geo, heights };
+  groundCache = { relief, elevM, small, tiles, heights };
   return groundCache;
 }
 
@@ -334,7 +349,7 @@ export const groundwork = (terrain: Terrain, layout: Layout, small: boolean): Ar
 ];
 
 export function createLand(o: { relief: Relief; elevM: number; light: Light; palette: Palette; drift: Vector2; speed: number; threshold: number; cover: number; haze: number; visKm: number; reach: number; small: boolean; layout: Layout; pointScale: { value: number } }) {
-  const { geo, heights } = build(o.relief, o.elevM, o.small);
+  const { tiles, heights } = build(o.relief, o.elevM, o.small);
   const span = 2 * o.relief.near;
   const shade = new WebGLRenderTarget(o.small ? 512 : 1024, o.small ? 512 : 1024, { depthBuffer: false });
   const low = { value: 0 }, eye = { value: new Vector3() };
@@ -349,8 +364,7 @@ export function createLand(o: { relief: Relief; elevM: number; light: Light; pal
       uRange: range, uPulse: { value: 0 }, uVis: { value: o.reach }, uSpan: { value: span }, uEdge: { value: o.relief.edge }, uLow: low, uPlane: { value: null }, uPlaneView: { value: null }, uPlaneOn: { value: 0 }, uPlaneSoft: { value: 0 },
     },
   });
-  const mesh = new Mesh(geo, material);
-  mesh.frustumCulled = false;
+  const mesh = new Group().add(...tiles.map((tile) => new Mesh(tile, material)));
   const shadeMat = new ShaderMaterial({
     vertexShader: "varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }", fragmentShader: SHADE_FRAG, blending: NoBlending, depthTest: false, depthWrite: false,
     uniforms: { uHeights: { value: heights }, uKey: { value: new Vector3() }, uSpan: { value: span } },

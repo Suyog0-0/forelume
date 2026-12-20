@@ -13,6 +13,8 @@ import type { Frame } from "./airport";
 const M = 0.001, RAD = Math.PI / 180;
 /** When the flight deck is left again, and when the view has gone back to the whole valley. */
 const LEAVE = 15, WIDE = 15.96;
+/** Until here it is not drawn, nor its shadow. */
+const SHOWN = 2.2;
 
 /** x right, y up, z back, in metres from where the main wheels stand; then degrees right of the nose, degrees up, and the lens. */
 type Row = [when: number, x: number, y: number, z: number, right: number, up: number, lens: number];
@@ -32,7 +34,7 @@ const SEATED = curveOf([
 ]);
 /** Out through the captain's window without turning round, and left behind: the aircraft goes on toward the mountains. */
 const LEAVING = curveOf([
-  [LEAVE, 0.33, 4.71, -14.60, 3, -8, 49], [15.13, -0.62, 4.70, -14.98, 6, -5, 49], [15.24, -1.74, 4.69, -15.16, 16, -4, 47], [15.31, -4.8, 5.1, -13.5, 40, -3, 46], [15.4, -11.5, 6.4, 2, 48, -5, 44], [15.5, -17, 8.6, 26, 33, -8, 42], [15.62, -17, 12.5, 58, 17, -9, 38], [16, -10, 22, 130, 6, -9, 32],
+  [LEAVE, 0.33, 4.71, -14.60, 3, -8, 49], [15.13, -0.62, 4.70, -14.98, 6, -5, 49], [15.24, -1.74, 4.69, -15.16, 14, -4, 47], [15.31, -4.8, 5.1, -13.5, 29, -3, 46], [15.4, -11.5, 6.4, 2, 43, -5, 44], [15.5, -17, 8.6, 26, 33, -8, 42], [15.62, -17, 12.5, 58, 17, -9, 38], [16, -10, 22, 130, 6, -9, 32],
 ]);
 /**
  * The two recorders the weather is read on, each a housing built into the model (aircraft.py, `recorder`) with a slot that its glass
@@ -89,6 +91,7 @@ export function createDeparture(o: { light: Light; dark: boolean; small: boolean
       metres = (place.y - under) / M;
       within = g < 10 ? ramp(5.84, 5.92, g) : 1 - ramp(15.2, 15.25, g);
       craft.place(place, Math.max(0, metres), t, within);
+      if (g <= SHOWN) craft.cast.uPlaneOn.value = 0;
     },
     /** Sets the glass on the recorder in use, risen by `v`, 0 to 1. Returns how large it is drawn there. */
     project(v: number, g: number, upright: boolean): number {
@@ -116,8 +119,8 @@ export function createDeparture(o: { light: Light; dark: boolean; small: boolean
         to.copy(valleyEye).sub(p).divideScalar(M);
         const a = from.length(), b = to.length(), far = a * (b / a) ** join;
         from.normalize().lerp(to.normalize(), join).normalize().multiplyScalar(far);
-        here.copy(from).multiplyScalar(M).add(p);
-        look.lookAt(here, valleyAim, Y); lookTurn.setFromRotationMatrix(look); turn.slerp(lookTurn, ramp(0.25, 1, join)); lens += (30 - lens) * join;
+        // Place and gaze swing round together, from one end's to the other's. Aimed afresh on the way, it would whip round as it passes.
+        look.lookAt(valleyEye, valleyAim, Y); lookTurn.setFromRotationMatrix(look); turn.slerp(lookTurn, join); lens += (30 - lens) * join;
       }
       eye.copy(from).multiplyScalar(M).add(p);
       const clear = (eye.y - o.groundAt(eye.x, eye.z)) / M;
@@ -131,7 +134,7 @@ export function createDeparture(o: { light: Light; dark: boolean; small: boolean
       craft.prepare(renderer);
     },
     render(renderer: WebGLRenderer, camera: PerspectiveCamera, g: number, t: number) {
-      if (g <= 2.2 || (!craft.ready && !stand.visible)) return;
+      if (g <= SHOWN || (!craft.ready && !stand.visible)) return;
       const dx = f.cx - place.x, dz = f.cz - place.z, bearing = Math.atan2(dx, -dz) / RAD;
       craft.render(renderer, camera, place, { right: ((bearing - place.heading + 540) % 360) - 180, km: Math.hypot(dx, dz) }, t);
     },
