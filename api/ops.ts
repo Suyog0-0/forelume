@@ -1,5 +1,5 @@
 import { getOps } from "../lib/queries.ts";
-import type { ApiHandler } from "./http.ts";
+import type { ApiHandler } from "./_http.ts";
 import { logApiFailure } from "../lib/diagnostics.ts";
 import { guardApiRequest } from "../lib/security.ts";
 

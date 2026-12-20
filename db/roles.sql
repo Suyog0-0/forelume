@@ -14,3 +14,6 @@ GRANT EXECUTE ON FUNCTION refresh_forecast_error() TO ingest_writer;
 
 -- The public application only reads.
 GRANT SELECT ON station, model, observation, forecast, ingest_run, dq_issue, mv_forecast_error, v_scoreboard TO api_reader;
+-- Enforced by the server for every session of this role, also behind a connection pooler.
+ALTER ROLE api_reader SET default_transaction_read_only = on;
+ALTER ROLE api_reader SET statement_timeout = '12s';

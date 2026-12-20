@@ -13,26 +13,26 @@ export interface CacheOptions {
   allowStaleOnError?: boolean;
 }
 
-const MAX_ENTRIES = 250;
+// Per key family (the part before the first ":"), so request-chosen keys can neither fill memory nor evict other families.
+const MAX_ENTRIES_PER_FAMILY = 25;
 const store = new Map<string, CacheEntry<unknown>>();
 const inFlight = new Map<string, Promise<unknown>>();
 
-function pruneIfNeeded(): void {
-  if (store.size < MAX_ENTRIES) return;
+const familyOf = (key: string): string => key.split(":", 1)[0];
+
+function pruneFor(key: string): void {
   const now = Date.now();
-  for (const [key, entry] of store) {
-    if (entry.staleUntil <= now) store.delete(key);
+  for (const [existing, entry] of store) {
+    if (entry.staleUntil <= now) store.delete(existing);
   }
-  while (store.size >= MAX_ENTRIES) {
-    const oldest = store.keys().next().value;
-    if (oldest === undefined) break;
-    store.delete(oldest);
-  }
+  const family = familyOf(key);
+  const siblings = [...store.keys()].filter((existing) => existing !== key && familyOf(existing) === family);
+  for (const oldest of siblings.slice(0, Math.max(0, siblings.length - MAX_ENTRIES_PER_FAMILY + 1))) store.delete(oldest);
 }
 
 function setEntry<T>(key: string, value: T, freshMs: number, staleMs: number): T {
   const now = Date.now();
-  pruneIfNeeded();
+  pruneFor(key);
   store.delete(key);
   store.set(key, {
     value,

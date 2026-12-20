@@ -1,7 +1,7 @@
 import { logApiFailure } from "../lib/diagnostics.ts";
 import { getCanonicalStationSnapshot, normalizeLiveMetar } from "../lib/station-live.ts";
 import { guardApiRequest, isTruthyQueryFlag } from "../lib/security.ts";
-import type { ApiHandler } from "./http.ts";
+import type { ApiHandler } from "./_http.ts";
 
 export { normalizeLiveMetar };
 

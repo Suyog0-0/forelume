@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import type { ApiHandler, ApiRequest, ApiResponse } from "../api/http.ts";
+import type { ApiHandler, ApiRequest, ApiResponse } from "../api/_http.ts";
 import healthHandler from "../api/health.ts";
 import latestHandler from "../api/latest.ts";
 import compareHandler from "../api/compare.ts";
@@ -18,7 +18,7 @@ import { sanitizeLogMessage } from "../lib/diagnostics.ts";
 import { getJson } from "../lib/http.ts";
 import { BadFileError, processWrapper } from "../lib/pipeline.ts";
 import { getCompare, getHealth, getScoreboard, getWeatherAnalysis } from "../lib/queries.ts";
-import { clearRateLimitBuckets, getClientIp, isTruthyQueryFlag } from "../lib/security.ts";
+import { clearRateLimitBuckets, getClientIp, isTruthyQueryFlag, rateLimitSubject } from "../lib/security.ts";
 import { fetchMetar } from "../lib/sources/awc.ts";
 import { normalizeLiveMetar } from "../lib/station-live.ts";
 
@@ -313,4 +313,44 @@ test("production HTML and vercel.json enforce strict CSP without inline script e
   assert.ok(csp.includes("frame-ancestors 'none'"));
   assert.ok(rootHeaders.some((h) => h.key === "Strict-Transport-Security"));
   assert.ok(rootHeaders.some((h) => h.key === "X-Content-Type-Options" && h.value === "nosniff"));
+});
+
+test("rate limits treat one IPv6 /64 as one client", () => {
+  assert.equal(rateLimitSubject("203.0.113.5"), "203.0.113.5");
+  assert.equal(rateLimitSubject("::ffff:203.0.113.5"), "203.0.113.5");
+  assert.equal(rateLimitSubject("2001:db8:1:2:aaaa::1"), "2001:db8:1:2::/64");
+  assert.equal(rateLimitSubject("2001:0DB8:0001:0002:1:2:3:4"), "2001:db8:1:2::/64");
+  assert.equal(rateLimitSubject("2001:db8::9"), "2001:db8:0:0::/64");
+  assert.equal(rateLimitSubject("2001:db8::"), "2001:db8:0:0::/64");
+  assert.equal(rateLimitSubject("::1"), "0:0:0:0::/64");
+  assert.equal(rateLimitSubject("64:ff9b::192.0.2.1"), "64:ff9b:0:0::/64");
+  assert.notEqual(rateLimitSubject("2001:db8:1:3::1"), rateLimitSubject("2001:db8:1:2::1"));
+});
+
+test("log messages hide a connection string whose password contains URL delimiters", () => {
+  const line = sanitizeLogMessage("failed: postgresql://writer:pa/ss@db.example.test/forelume timed out");
+  assert.equal(line, "failed: postgresql://[REDACTED]@db.example.test/forelume timed out");
+});
+
+test("an upstream body without a content-length stops at the size limit", async () => {
+  const originalFetch = globalThis.fetch;
+  let sent = 0;
+  globalThis.fetch = (async () => new Response(new ReadableStream<Uint8Array>({
+    pull(controller) { sent += 1; controller.enqueue(new Uint8Array(1024 * 1024)); },
+  }), { headers: { "Content-Type": "application/json" } })) as typeof fetch;
+  try {
+    const result = await getJson("https://aviationweather.gov/api/data/metar?ids=VNKT", {}, { maxAttempts: 1 });
+    assert.equal(result.ok, false);
+    if (!result.ok) assert.match(result.error, /size limit/);
+    assert.ok(sent <= 5, `read ${sent} MB`);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("every deployed file in api/ is a handler", async () => {
+  for (const file of fs.readdirSync("api").filter((name) => name.endsWith(".ts") && !name.startsWith("_"))) {
+    const module = (await import(`../api/${file}`)) as { default?: unknown };
+    assert.equal(typeof module.default, "function", file);
+  }
 });

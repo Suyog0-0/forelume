@@ -60,3 +60,14 @@ test("cached falls back to stale entry when allowStaleOnError is enabled", async
   assert.equal(forced.cacheState, "stale");
   assert.equal(forced.value.temp, 18);
 });
+
+test("request-chosen keys are bounded and cannot evict another family", async () => {
+  clearServerCache();
+  let calls = 0;
+  const loader = async () => ++calls;
+  await cached("test-ops", loader, { freshMs: 60_000 });
+  for (let i = 0; i < 300; i += 1) await cached(`test-flood:${i}`, loader, { freshMs: 60_000 });
+  assert.equal((await cached("test-ops", loader, { freshMs: 60_000 })).cacheState, "hit");
+  assert.equal((await cached("test-flood:275", loader, { freshMs: 60_000 })).cacheState, "hit");
+  assert.equal((await cached("test-flood:274", loader, { freshMs: 60_000 })).cacheState, "miss");
+});

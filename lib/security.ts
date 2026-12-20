@@ -1,5 +1,5 @@
 import net from "node:net";
-import type { ApiRequest, ApiResponse } from "../api/http.ts";
+import type { ApiRequest, ApiResponse } from "../api/_http.ts";
 import { logApiFailure } from "./diagnostics.ts";
 
 export interface RateLimitConfig {
@@ -54,6 +54,19 @@ export function getClientIp(request: ApiRequest): string {
   const socketIp = request.socket?.remoteAddress?.trim();
   if (isValidIp(socketIp)) return socketIp;
   return "unknown";
+}
+
+/** One IPv6 customer controls at least a /64, so the limit applies to the /64 rather than to each address in it. */
+export function rateLimitSubject(ip: string): string {
+  if (!net.isIPv6(ip)) return ip;
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(ip);
+  if (mapped) return mapped[1];
+  const [head, tail] = ip.split("%")[0].split("::").map((part) => part.split(":").filter(Boolean));
+  // A dotted IPv4 tail fills two of the eight groups.
+  const tailGroups = (tail ?? []).flatMap((group) => (group.includes(".") ? ["0", "0"] : [group]));
+  const zeros = Array<string>(tail ? 8 - head.length - tailGroups.length : 0).fill("0");
+  const prefix = [...head, ...zeros, ...tailGroups].slice(0, 4).map((group) => Number.parseInt(group, 16).toString(16));
+  return `${prefix.join(":")}::/64`;
 }
 
 function configuredAllowedOrigins(request: ApiRequest): Set<string> {
@@ -225,8 +238,7 @@ export async function guardApiRequest(request: ApiRequest, response: ApiResponse
 
   if (options.rateLimit) {
     const { bucket, limit, windowMs } = options.rateLimit;
-    const ip = getClientIp(request);
-    const key = `rl:${bucket}:${ip}`;
+    const key = `rl:${bucket}:${rateLimitSubject(getClientIp(request))}`;
     const result = (await checkDistributedRateLimit(key, limit, windowMs)) ?? checkLocalRateLimit(key, limit, windowMs);
     response.setHeader("X-RateLimit-Limit", String(limit));
     response.setHeader("X-RateLimit-Remaining", String(result.remaining));

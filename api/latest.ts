@@ -1,5 +1,5 @@
 import { getLatest } from "../lib/queries.ts";
-import type { ApiHandler } from "./http.ts";
+import type { ApiHandler } from "./_http.ts";
 import { logApiFailure } from "../lib/diagnostics.ts";
 import { guardApiRequest, isTruthyQueryFlag, singleQueryString } from "../lib/security.ts";
 

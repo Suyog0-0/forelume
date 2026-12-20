@@ -1,4 +1,5 @@
 import pg from "pg";
+import { sanitizeLogMessage } from "./diagnostics.ts";
 
 export type PoolKind = "writer" | "reader" | "admin";
 const pools: Partial<Record<PoolKind, pg.Pool>> = {};
@@ -19,8 +20,10 @@ export function strictConnectionString(value: string, kind: PoolKind = "writer")
     throw new Error(`Unsupported database protocol for '${kind}'. Expected postgresql:// or postgres://.`);
   }
   const isLocal = url.hostname === "localhost" || url.hostname === "127.0.0.1" || url.hostname === "::1" || url.hostname === "[::1]";
-  const mode = url.searchParams.get("sslmode");
-  if (["prefer", "require", "verify-ca"].includes(mode ?? "") || (!mode && (url.hostname.endsWith(".neon.tech") || (!isLocal && process.env.NODE_ENV === "production")))) {
+  // Off this machine the certificate is always verified, whatever the URL asks for (disable and no-verify included).
+  if (!isLocal) {
+    url.searchParams.delete("ssl");
+    url.searchParams.delete("uselibpqcompat");
     url.searchParams.set("sslmode", "verify-full");
   }
   return url.toString();
@@ -46,6 +49,9 @@ export function getPool(kind: PoolKind = "writer"): pg.Pool {
   if (!connectionString) {
     throw new Error(`No database URL set for '${kind}' (expected ${expectedEnvDescription(kind)}). Check server or workflow environment configuration.`);
   }
+  if (kind === "reader" && !cleanEnv(process.env.DATABASE_URL_READONLY)) {
+    console.warn(JSON.stringify({ operation: "reader-pool", phase: "configuration", message: "DATABASE_URL_READONLY is not set; read-only queries are using the writer credential" }));
+  }
   const pool = new pg.Pool({
     connectionString: strictConnectionString(connectionString, kind),
     max: kind === "reader" ? 6 : 1,
@@ -58,7 +64,7 @@ export function getPool(kind: PoolKind = "writer"): pg.Pool {
     query_timeout: 15_000,
   });
   pool.on("error", (error: Error & { code?: string }) => {
-    console.error(JSON.stringify({ operation: "idle-pool-client", phase: "connection", code: error.code ?? null, message: error.message }));
+    console.error(JSON.stringify({ operation: "idle-pool-client", phase: "connection", code: error.code ?? null, message: sanitizeLogMessage(error.message) }));
   });
   pools[kind] = pool;
   return pool;

@@ -47,3 +47,24 @@ test("urlFor trims whitespace and strictConnectionString enforces Neon SSL witho
     (err: Error) => err.message.includes("Invalid database connection URI") && !err.message.includes("secret"),
   );
 });
+
+test("every remote connection verifies the server certificate, whatever the URL asks for", () => {
+  for (const query of ["", "?sslmode=disable", "?sslmode=no-verify", "?sslmode=require&uselibpqcompat=true", "?ssl=0"]) {
+    const url = new URL(strictConnectionString(`postgresql://user:secret@db.example.test/forelume${query}`));
+    assert.equal(url.searchParams.get("sslmode"), "verify-full", query);
+    assert.equal(url.searchParams.has("uselibpqcompat"), false);
+    assert.equal(url.searchParams.has("ssl"), false);
+  }
+});
+
+test("the reader falling back to the writer credential is logged, without the credential", async (t) => {
+  const warn = t.mock.method(console, "warn", () => undefined);
+  await withEnv({ DATABASE_URL: "postgresql://writer:hidden@localhost:5432/forelume", DATABASE_URL_READONLY: undefined }, async () => {
+    getPool("reader");
+    await closePool("reader");
+  });
+  assert.equal(warn.mock.callCount(), 1);
+  const line = String(warn.mock.calls[0].arguments[0]);
+  assert.match(line, /DATABASE_URL_READONLY is not set/);
+  assert.ok(!line.includes("hidden"));
+});

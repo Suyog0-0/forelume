@@ -15,15 +15,16 @@ Vercel serverless API + Neon PostgreSQL + raw-first ingestion core. All storage/
 | `/api/nepal-weather`, `/api/nepal-locations` | `nepal-weather.ts`, `nepal-locations.ts` | Open-Meteo forecast + station report for the dashboard |
 | `/api/source-performance` | `source-performance.ts` | Source freshness and model-run verification analysis |
 
-Shared plumbing: `api/http.ts` (CORS, JSON, param clamping) and `lib/http.ts`. Read-only; uses `DATABASE_URL_READONLY` when available. Query params are whitelisted/clamped; column names are never interpolated from unvalidated input.
+Shared plumbing: `api/_http.ts` (request/response types; the underscore keeps Vercel from deploying it as a function), `lib/security.ts` (headers, CORS, methods, rate limits) and `lib/http.ts`. Read-only; uses `DATABASE_URL_READONLY` when available and logs a `reader-pool` warning when it falls back to `DATABASE_URL`. Query params are whitelisted/clamped; column names are never interpolated from unvalidated input.
 
 ## Data access (`lib/`)
 
-- `db.ts` — `getPool("writer" | "reader" | "admin")` boundary pools.
+- `db.ts` — `getPool("writer" | "reader" | "admin")` boundary pools; every non-local connection uses `sslmode=verify-full`.
 - `queries.ts`, `sql.ts` — whitelisted-identifier query builders.
 - `params.ts` — request parameter clamping.
-- `cache.ts` — optional Upstash Redis response cache.
-- `security.ts` — SSRF guards for upstream fetches.
+- `cache.ts` — in-process response cache, at most 25 entries per key family.
+- `http.ts` — upstream host allow-list (SSRF guard), timeouts, 2 MB response limit.
+- `security.ts` — API request guard; the rate limit is per IPv4 address or IPv6 /64, shared across instances only when Upstash is configured.
 - `pipeline.ts` — fetch → save raw → parse → validate → idempotent upsert (single transaction) → refresh scoring view.
 - `rawstore.ts` — `RAW_STORE=s3|db|none`; raw wrapper saved before parsing so replay is always possible.
 - `sources/` — adapters for AWC METAR, Open-Meteo (one model per call), DHM MFD WebSocket feed.
@@ -37,7 +38,7 @@ Shared plumbing: `api/http.ts` (CORS, JSON, param clamping) and `lib/http.ts`. R
 
 ## Ingestion runners
 
-- GitHub Actions is the only scheduler. `.github/workflows/ingest.yml` runs `scripts/run-ingest.ts` with `RAW_STORE=db`: METAR at `:10`/`:40` UTC with a 24-hour lookback (scheduled runs can start hours late or be skipped), forecasts at `:17` every 3 h; manual runs take a `metar`/`forecast` input. `health.yml` calls `/api/health` hourly. Secrets: `DATABASE_URL`, `SITE_URL`.
+- GitHub Actions is the only scheduler. `.github/workflows/ingest.yml` runs `scripts/run-ingest.ts` with `RAW_STORE=db`: METAR at `:10`/`:40` UTC with a 24-hour lookback (scheduled runs can start hours late or be skipped), forecasts at `:17` every 3 h; manual runs take a `metar`/`forecast` input. `health.yml` runs hourly (started by cron-job.org; GitHub's own schedule is the fallback): it first calls `ingest.yml` (`workflow_call`) for METAR, then `/api/health`, even if the collection failed. Secrets: `DATABASE_URL`, `SITE_URL`.
 - `scripts/run-ingest.ts` modes: `metar [hours]` (default 3, max 168 for a seven-day backfill), `forecast` (4-day response, retain ≤72 h ahead).
 - `lambda/ingest.ts` and the S3 raw-store mode are unused code; no AWS resources are deployed.
 

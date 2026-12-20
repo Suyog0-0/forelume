@@ -25,6 +25,24 @@ export function assertTrustedUpstreamUrl(rawUrl: string): URL {
   return parsed;
 }
 
+/** Reads a body while counting, so a response without a content-length cannot grow past the limit. Null when it does. */
+async function readLimited(response: Response): Promise<string | null> {
+  const reader = response.body?.getReader();
+  if (!reader) return "";
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return new TextDecoder().decode(Buffer.concat(chunks));
+    size += value.byteLength;
+    if (size > MAX_RESPONSE_BYTES) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+}
+
 export type JsonResult = { ok: true; status: number; payload: unknown } | { ok: false; status: number; error: string };
 export interface JsonRequestOptions { timeoutMs?: number; maxAttempts?: number }
 
@@ -49,8 +67,8 @@ export async function getJson(url: string, headers: HeadersInit = {}, options: J
           lastError = "Upstream response did not have JSON content-type";
           break;
         }
-        const text = await response.text();
-        if (Buffer.byteLength(text, "utf8") > MAX_RESPONSE_BYTES) {
+        const text = await readLimited(response);
+        if (text === null) {
           return { ok: false, status: response.status, error: "Upstream response exceeded size limit" };
         }
         try {
@@ -61,7 +79,7 @@ export async function getJson(url: string, headers: HeadersInit = {}, options: J
           break;
         }
       }
-      lastError = (await response.text()).slice(0, 300);
+      lastError = (await readLimited(response) ?? "").slice(0, 300);
       if (response.status !== 429 && response.status < 500) break;
     } catch (error: unknown) {
       lastError = error instanceof Error ? error.message : "Network request failed";

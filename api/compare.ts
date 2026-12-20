@@ -1,6 +1,6 @@
 import { getCompare, getWeatherAnalysis } from "../lib/queries.ts";
 import { clampInt } from "../lib/params.ts";
-import type { ApiHandler } from "./http.ts";
+import type { ApiHandler } from "./_http.ts";
 import { logApiFailure } from "../lib/diagnostics.ts";
 import { guardApiRequest, singleQueryString } from "../lib/security.ts";
 

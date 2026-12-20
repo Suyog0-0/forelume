@@ -1,6 +1,6 @@
 export function sanitizeLogMessage(raw: string): string {
   return raw
-    .replace(/\b(postgres(?:ql)?|mysql|mongodb(?:\+srv)?):\/\/[^:\s/@]+:[^@\s/]+@/gi, "$1://[REDACTED]:[REDACTED]@")
+    .replace(/\b(postgres(?:ql)?|mysql|mongodb(?:\+srv)?):\/\/\S*@/gi, "$1://[REDACTED]@")
     .replace(/\b(Bearer\s+)[A-Za-z0-9._~+/=-]+/gi, "$1[REDACTED]")
     .replace(/([?&](?:api_key|apikey|token|secret|password)=)[^&\s]+/gi, "$1[REDACTED]")
     .slice(0, 300);

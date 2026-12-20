@@ -4,7 +4,7 @@ import { fetchMetar } from "../lib/sources/awc.ts";
 import { getLatestAirportTemperature } from "../lib/queries.ts";
 import { logApiFailure } from "../lib/diagnostics.ts";
 import { guardApiRequest, isTruthyQueryFlag } from "../lib/security.ts";
-import type { ApiHandler } from "./http.ts";
+import type { ApiHandler } from "./_http.ts";
 
 const MAX_AGE_MINUTES = 120;
 const PAIR_WINDOW_MINUTES = 60;

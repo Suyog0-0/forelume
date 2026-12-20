@@ -1,5 +1,5 @@
 import express from "express";
-import type { ApiHandler, ApiRequest, ApiResponse } from "../api/http.ts";
+import type { ApiHandler, ApiRequest, ApiResponse } from "../api/_http.ts";
 import health from "../api/health.ts";
 import latest from "../api/latest.ts";
 import compare from "../api/compare.ts";

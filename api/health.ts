@@ -2,7 +2,7 @@ import { getHealth } from "../lib/queries.ts";
 import { healthOutcome, probeWeatherSources } from "../lib/health.ts";
 import { logApiFailure } from "../lib/diagnostics.ts";
 import { guardApiRequest } from "../lib/security.ts";
-import type { ApiHandler } from "./http.ts";
+import type { ApiHandler } from "./_http.ts";
 
 const handler: ApiHandler = async (request, response) => {
   if (await guardApiRequest(request, response, { rateLimit: { bucket: "health", limit: 60, windowMs: 60_000 } })) {

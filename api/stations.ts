@@ -2,7 +2,7 @@ import { cached } from "../lib/cache.ts";
 import { getPool } from "../lib/db.ts";
 import { logApiFailure } from "../lib/diagnostics.ts";
 import { guardApiRequest } from "../lib/security.ts";
-import type { ApiHandler } from "./http.ts";
+import type { ApiHandler } from "./_http.ts";
 
 const handler: ApiHandler = async (request, response) => {
   if (await guardApiRequest(request, response, { rateLimit: { bucket: "stations", limit: 60, windowMs: 60_000 } })) {

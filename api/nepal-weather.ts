@@ -1,5 +1,5 @@
 import { stations as configuredStations } from "../config/index.ts";
-import type { ApiHandler } from "./http.ts";
+import type { ApiHandler } from "./_http.ts";
 import { cached } from "../lib/cache.ts";
 import { fetchNepalWeather } from "../lib/sources/nepal-weather.ts";
 import { logApiFailure } from "../lib/diagnostics.ts";

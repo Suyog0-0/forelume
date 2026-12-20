@@ -1,4 +1,4 @@
-import type { ApiHandler } from "./http.ts";
+import type { ApiHandler } from "./_http.ts";
 import { cached } from "../lib/cache.ts";
 import { searchNepalPlaces } from "../lib/sources/nepal-weather.ts";
 import { guardApiRequest, singleQueryString } from "../lib/security.ts";
