@@ -1,6 +1,6 @@
 /**
  * Bakes the real layout of Tribhuvan International and the city around it for the 3D valley: runway, taxiways,
- * aprons, terminal footprints, tower, roads, woodland, and the outline of every mapped building near the fence.
+ * aprons, terminal footprints, tower, roads, car parks, woodland, and the outline of every mapped building near the fence.
  * Run rarely; output is committed. Source: OpenStreetMap, via the public Overpass API.
  * Data © OpenStreetMap contributors, available under the Open Database Licence (ODbL).
  * Usage: node --experimental-strip-types scripts/fetch-airport.ts
@@ -20,7 +20,7 @@ const query = `[out:json][timeout:120];(
  way["aeroway"](${BOX}); way["building"](${BOX}); relation["building"](${BOX});
  way["highway"~"^(trunk|primary|secondary|tertiary|residential|unclassified|service|trunk_link|primary_link)$"](${BOX});
  way["natural"="wood"](${BOX}); way["landuse"="forest"](${BOX}); relation["natural"="wood"](${BOX}); relation["landuse"="forest"](${BOX}); way["leisure"="golf_course"](${BOX});
- way["waterway"="river"](${BOX});
+ way["waterway"="river"](${BOX}); way["amenity"="parking"](${BOX});
 );out geom;`;
 const res = await fetch("https://overpass-api.de/api/interpreter", { method: "POST", headers: { "User-Agent": "airport-layout-fetch/1.0" }, body: new URLSearchParams({ data: query }) });
 if (!res.ok) throw new Error(`Overpass request failed: HTTP ${res.status}`);
@@ -71,6 +71,12 @@ boxes.forEach((b, i) => {
 
 const round = (pts: Point[]) => pts.map(([x, z]) => [Math.round(x), Math.round(z)]);
 const near = (pts: Point[], m: number) => pts.some((p) => toRunway(p) < m);
+const LOOSE = /^(dirt|ground|gravel|unpaved|compacted|earth)/;
+/** Metres across: as mapped, else from the mapped lanes, else what is usual for that kind of road. */
+function widthOf(t: Record<string, string>): number {
+  const usual = { trunk: 22, primary: 16, secondary: 12, tertiary: 9, trunk_link: 8, primary_link: 8 }[t.highway] ?? 5, told = parseFloat(t.width ?? "");
+  return told >= 3 && told <= 30 ? told : Math.max(usual, Math.min(22, 3.4 * (Number(t.lanes) || 0)));
+}
 const tower = shape(of("tower")[0]);
 const out = {
   source: "© OpenStreetMap contributors (ODbL), via Overpass API", center: CENTER,
@@ -81,11 +87,12 @@ const out = {
   stands: of("parking_position").map((e) => round(shape(e))),
   terminals: of("terminal").map((e) => ({ name: e.tags.name ?? "", pts: shape(e) })),
   tower: [tower.reduce((s, p) => s + p[0], 0) / tower.length, tower.reduce((s, p) => s + p[1], 0) / tower.length].map(Math.round),
-  roads: elements.filter((e) => e.tags.highway).map((e) => ({ w: { trunk: 22, primary: 16, secondary: 12, tertiary: 9, trunk_link: 8, primary_link: 8 }[e.tags.highway] ?? 5, pts: round(shape(e)) })).filter((r) => r.pts.length > 1 && near(r.pts as Point[], 1000)),
+  roads: elements.filter((e) => e.tags.highway).map((e) => ({ w: widthOf(e.tags), ...(LOOSE.test(e.tags.surface ?? "") ? { loose: true } : {}), pts: round(shape(e)) })).filter((r) => r.pts.length > 1 && near(r.pts as Point[], 1000)),
+  parking: elements.filter((e) => e.tags.amenity === "parking").map((e) => round(shape(e))).filter((p) => p.length > 3 && near(p as Point[], 900)),
   woods: elements.filter((e) => e.tags.natural === "wood" || e.tags.landuse === "forest").map((e) => round(shape(e))).filter((p) => p.length > 3 && near(p as Point[], 1300)),
   golf: elements.filter((e) => e.tags.leisure === "golf_course").map((e) => round(shape(e))),
   rivers: elements.filter((e) => e.tags.waterway).map((e) => round(shape(e))),
   buildings: packed.toString("base64"),
 };
 await fs.writeFile(FILE, JSON.stringify(out));
-console.log(`runway ${Math.round(longest)} m, ${out.taxiways.length} taxiways, ${out.aprons.length} aprons, ${out.terminals.length} terminals, ${out.roads.length} roads, ${out.woods.length} woods, ${out.golf.length} golf, ${out.rivers.length} rivers, ${boxes.length} buildings (${boxes.filter((b) => b.levels).length} with mapped storeys)`);
+console.log(`runway ${Math.round(longest)} m, ${out.taxiways.length} taxiways, ${out.aprons.length} aprons, ${out.terminals.length} terminals, ${out.roads.length} roads, ${out.parking.length} car parks, ${out.woods.length} woods, ${out.golf.length} golf, ${out.rivers.length} rivers, ${boxes.length} buildings (${boxes.filter((b) => b.levels).length} with mapped storeys)`);

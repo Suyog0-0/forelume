@@ -4,7 +4,7 @@
  * It changes on every frame of a movement, so components subscribe to a derived primitive, not to all of it.
  */
 import { useSyncExternalStore } from "react";
-import { arriving, asked, CH, chapterStart, END, FILM, filmOf, follow, HANDS, leaving, NUDGE_PX, panelAt, progressAt, ramp, restFrom, RESTS, textAt, type Hand, type MeasureId } from "../../journey";
+import { arriving, CH, chapterStart, END, FILM, filmOf, follow, leaving, paceAt, panelAt, progressAt, ramp, stopFrom, stopNear, textAt, touchReader, wheelReader, type MeasureId } from "../../journey";
 
 export type Shown = "both" | "obs" | "fc" | "diff";
 export type AheadMetric = "temperature_2m" | "precipitation_probability" | "precipitation" | "wind_speed_10m";
@@ -74,29 +74,36 @@ const RUNWAY = 0.53;
 
 // ---- From scroll to movement -----------------------------------------------------------------
 // The stage is pinned, so inside it the scroll position shows nothing by itself, and the browser's own scrolling is never blocked.
-// Scroll says which way and how far; the film says how fast. Every hand moves the moment asked for, never more than a second or so beyond
-// the one on show, and the journey follows at the film's own pace. When the hand is off, the scroll position is put where the journey is.
+// A gesture is a request: onward or back, to the next stop. The film then plays there by the clock, with no hand needed. While it plays,
+// turning round takes it back, and one more gesture onward is kept for afterwards; further ones are dropped, so nothing piles up.
+// Wheel, finger and keys are read where they happen, not from how far the page moved, so they work at either end of it and on every
+// device alike. When the page is quiet its scroll position is put where the journey is going.
 // Far jumps (the bar, Home and End, the scrollbar) are not played fast: the view goes under mist and comes back there.
 
 const QUIET_MS = 150;
-/** A browser eases the page along for a moment after a key. */
-const KEY_MS = 700;
-/** Scroll that stands for a second of the film: the track is as long as the film. A finger gets more of it. */
-export const COARSE = typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches;
-const PX = COARSE ? 190 : 120;
+/** Scroll that stands for a second of the film: the track is as long as the film. */
+const PX = 120;
+/** Asked again the same way within this long (ms), it is still the same wish. */
+const SAME_MS = 900;
+/** Further back than this, in seconds, it cuts: nobody wants to watch a whole landing backwards. */
+const REWIND = 20;
+/** The way home begins only from here, at rest, never because someone hurried through what comes before it. */
+const GATE = 14.07;
 /** How much of the last view is added to the track, so that the page below cannot come up before the film is over. */
 const TAIL = 0.5;
 export const trackOf = `calc(${Math.round(FILM * PX)}px + var(--stage-h) * ${1 + TAIL})`;
-/** The page can reach its top a little before the film does. From here, in seconds, it then goes on home by itself. */
-const HOMEWARD = 4;
-/** Asked to go further than this, in seconds, by a button or the scrollbar, it cuts. */
+/** Asked to go further than this, in seconds, by a button, it cuts. */
 const CUT = 9;
+
+const TOUCHES = ["touchstart", "touchmove", "touchend", "touchcancel"] as const;
 
 let view = 1;
 /** Where the film is, how fast it runs, and where it has been asked to be. */
 let at = 0, speed = 0, aim = 0;
 /** The moment being cut to, and whether it may be shown yet. */
 let cut: number | null = null, held = false;
+/** When it was last asked to go somewhere, the stop on the way it will not wait at because one more was asked for, and since when it stands still. */
+let askedAt = -Infinity, passing: number | null = null, stoodAt = 0;
 /** 1 once the movement has come to rest. Text caught halfway in or out then finishes, so none is left half there. */
 let calm = 0;
 let raf = 0, last = 0;
@@ -117,9 +124,12 @@ const sync = (t = at) => {
 
 const show = (t: number) => { at = t; journey.set({ film: t, g: progressAt(t) }); };
 const busy = () => cut !== null || state.veil > 0 || (!state.still && (at !== aim || speed !== 0 || calm < 1));
-/** One step of the journey, once a frame whoever asks first. The scene asks before it draws, so text and camera always show the same moment. */
-export function advance(now: number) {
-  if (now === last || !busy()) return;
+/**
+ * One step of the journey, once a frame whoever asks first. The scene asks before it draws, so text and camera always show the same moment.
+ * True while it is under way.
+ */
+export function advance(now: number): boolean {
+  if (now === last || !busy()) return busy();
   // Counted in frames shown, so a stall pauses the film rather than skipping part of it.
   const dt = last && now - last < 250 ? Math.min(0.05, (now - last) / 1000) : 1 / 60;
   last = now;
@@ -129,14 +139,17 @@ export function advance(now: number) {
     if (veil === 1 && !held) { aim = cut; speed = 0; calm = 1; cut = null; show(aim); sync(); }
   } else {
     if (state.veil > 0) journey.set({ veil: Math.max(0, state.veil - dt / 0.7) });
-    const next = follow(at, speed, aim, dt);
+    const next = follow(at, speed, aim, dt, paceAt(at, aim < at));
     speed = next.speed;
     if (Math.abs(aim - next.at) < 2e-3 && Math.abs(speed) < 4e-3) { next.at = aim; speed = 0; }
+    if (next.at !== aim) stoodAt = now;
+    if (passing !== null && (passing - next.at) * (aim - next.at) <= 0) passing = null;
     const slow = Math.abs(speed) < 0.03 && Math.abs(aim - next.at) < 0.02;
     calm = slow ? Math.min(1, calm + dt / 0.35) : Math.max(0, calm - dt / 0.15);
     show(next.at);
   }
   onMove();
+  return true;
 }
 const run = () => { if (!raf && busy()) raf = requestAnimationFrame((now) => { raf = 0; advance(now); run(); }); };
 
@@ -149,8 +162,25 @@ function goTo(t: number) {
   if (Math.abs(t - at) > CUT) cut = t; else { cut = null; aim = t; }
   run();
 }
+/** Onward (1) or back (-1) to the next stop. */
+function ask(dir: number) {
+  const now = performance.now(), going = Math.sign((cut ?? aim) - at);
+  if (state.probeMs !== null) journey.set({ probeMs: null });
+  let to: number;
+  if (going === dir) {
+    const next = progressAt(cut ?? aim);
+    if (passing !== null || cut !== null || now - askedAt < SAME_MS || (dir > 0 && Math.abs(next - GATE) < 1e-6)) return;
+    to = stopFrom(next, dir); passing = aim;
+  } else { to = stopFrom(state.g, dir, state.still); passing = null; }
+  askedAt = now;
+  const t = filmOf(to);
+  held = false;
+  if (state.still) { place(t); sync(); return; }
+  if (t < at - REWIND) cut = t; else { cut = null; aim = t; }
+  run();
+}
 /** Go to a point of the journey, e.g. from the chapter bar or an hour button. */
-export function travel(g: number) { held = false; goTo(filmOf(g)); }
+export function travel(g: number) { held = false; passing = null; askedAt = performance.now(); goTo(filmOf(g)); }
 
 /** Plays the journey from native scroll over the pinned stage inside `root`. Returns its cleanup. */
 export function trackJourney(root: HTMLElement): () => void {
@@ -215,82 +245,74 @@ export function trackJourney(root: HTMLElement): () => void {
   };
 
   lastY = window.scrollY;
-  let lastAt = 0, from = lastY;   // when the page last moved, and where this gesture began
-  let dir = 0, spent = 0;         // which way it goes, and how much of it counted for nothing yet
-  let wheel: Hand | null = null, wheelAt = -Infinity;
-  let key = "", keyAt = -Infinity, handled = false;
-  let fingers = 0, pinched = false, limit: [number, number] | null = null;
+  let handAt = -Infinity; // when the page was last moved by a wheel or a key
+  let fingers = 0, touched = false, pinched = false; // `touched` lasts through the momentum after a swipe
   let quiet = 0;
-  const finger = () => (Math.min(window.innerWidth, window.innerHeight) < 600 ? HANDS.phone : HANDS.tablet);
+  const readWheel = wheelReader(), finger = touchReader();
+  const below = () => window.scrollY > end() + 1;
+  const ours = () => !state.noScene && !below();
+  const stood = (now: number) => (cut === null && at === aim ? now - stoodAt : -1);
+  /** Something under the hand that scrolls that way itself, or that takes the keys or the drag for its own use. */
+  const taken = (target: EventTarget | null, dir: number) => {
+    for (let el = target instanceof Element ? target : null; el && el !== document.body; el = el.parentElement) {
+      if (el.matches("input, select, textarea, dialog, [contenteditable]")) return true;
+      const room = el.scrollHeight - el.clientHeight;
+      if (room > 1 && (dir > 0 ? el.scrollTop < room - 1 : el.scrollTop > 1) && /auto|scroll/.test(getComputedStyle(el).overflowY)) return true;
+    }
+    return false;
+  };
 
   const onScroll = () => {
-    const y = window.scrollY, now = performance.now(), dy = y - lastY;
-    if (wasSynced(y)) { lastY = y; from = y; return; }
+    const y = window.scrollY, dy = y - lastY;
+    lastY = y;
+    if (wasSynced(y) || state.noScene) return;
     synced = null;
     if (dy === 0) return;
-    if (now - lastAt > QUIET_MS || Math.sign(dy) !== dir) { from = lastY; spent = 0; }
-    dir = Math.sign(dy); lastAt = now; lastY = y;
     window.clearTimeout(quiet);
     quiet = window.setTimeout(settle, QUIET_MS);
-    if (pinched) return; // two fingers look closer, they do not travel
-    if (y > end() + 1 && at >= FILM - 0.02 && cut === null) return; // the page below, with the last view above it
-    if (state.probeMs !== null && Math.abs(y - from) > NUDGE_PX) journey.set({ probeMs: null });
-
-    if (state.still) {
-      const t = Math.min(FILM, y / PX), near = RESTS.reduce<number>((best, r) => (Math.abs(filmOf(r) - t) < Math.abs(filmOf(best) - t) ? r : best), 0);
-      if (near !== state.g) place(filmOf(near));
+    if (below() && at === FILM && cut === null) { stoodAt = performance.now(); return; } // the page below, with the last view above it
+    if (touched || performance.now() - handAt < 900) {
+      // What a hand wants is read below. The page may only not run to its end before the film does; under a finger it is left alone.
+      if (fingers === 0 && (y > end() - 1 ? at < FILM : !touched && Math.abs(y - homeOf(aim)) > view * TAIL)) sync(cut ?? aim);
       return;
     }
-    if (now - keyAt < KEY_MS && !/^Arrow/.test(key)) {
-      if (handled) return;
-      handled = true; held = false;
-      if (key === "Home") goTo(0); else if (key === "End") goTo(FILM);
-      else { cut = null; aim = filmOf(restFrom(state.g, dir)); if (state.probeMs !== null) journey.set({ probeMs: null }); run(); }
-      return;
-    }
-    const hand = fingers > 0 || limit ? finger() : now - keyAt < KEY_MS ? HANDS.arrows : now - wheelAt < 400 ? wheel : null;
-    if (!hand) {
-      // The scrollbar, or the browser itself: this one does say where. Until it is let go the view waits under mist.
-      const t = Math.min(FILM, Math.max(0, y / PX));
-      if (cut !== null || Math.abs(t - at) > CUT || y > end()) { cut = y > end() ? FILM : t; held = y <= end(); } else aim = t;
-      run();
-      return;
-    }
-    cut = null;
-    const whole = Math.abs(spent), used = Math.max(0, whole + Math.abs(dy) - hand.slop) - Math.max(0, whole - hand.slop);
-    spent += dy;
-    aim = asked(aim, at, dir * used, hand);
-    if (limit) aim = Math.min(limit[1], Math.max(limit[0], aim));
-    if (y <= 0 && at < HOMEWARD) aim = 0;
+    // The scrollbar, or the browser itself: this one does say where. The nearest stop to it, under mist until it is let go.
+    const near = filmOf(stopNear(y / PX, state.still));
+    if (state.still) { if (near !== at) place(near); return; }
+    if (near === at) { cut = null; aim = at; } else { cut = near; held = true; }
     run();
-    // The page may not run far ahead of the film, or it would come to its end first. Not under a finger, which holds the page itself.
-    if (y > end() - 1 ? at < FILM - 0.02 : fingers === 0 && Math.abs(y - homeOf(at)) > view * TAIL) sync();
   };
   const settle = () => {
     if (fingers > 0) return;
-    limit = null; pinched = false; held = false;
-    if (cut === null && lastY <= end() + 1) sync(aim);
+    touched = held = false;
+    if (!below()) sync(cut ?? aim);
     run();
   };
 
   const onWheel = (e: WheelEvent) => {
-    if (e.ctrlKey) return;
-    const now = performance.now();
-    // A wheel comes in whole, large steps; a trackpad in many small ones. Judged once a gesture.
-    if (now - wheelAt > 250) wheel = e.deltaMode === 0 && (Math.abs(e.deltaY) < 40 || !Number.isInteger(e.deltaY)) ? HANDS.trackpad : HANDS.wheel;
-    wheelAt = now; keyAt = -Infinity; limit = null;
+    if (e.ctrlKey || state.noScene) return; // pinching
+    const now = performance.now(), dir = readWheel(e.deltaY * (e.deltaMode === 1 ? 30 : e.deltaMode === 2 ? view : 1), now, below() ? -1 : stood(now));
+    handAt = now; touched = false;
+    if (dir !== 0 && !below() && !taken(e.target, dir)) ask(dir);
   };
-  const onKey = (e: KeyboardEvent) => { if (/^(Arrow(Up|Down)|Page(Up|Down)|Home|End| )$/.test(e.key)) { key = e.key; keyAt = performance.now(); handled = false; limit = null; } };
+  const onKey = (e: KeyboardEvent) => {
+    if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || state.noScene) return;
+    const dir = e.key === "ArrowDown" || e.key === "PageDown" || (e.key === " " && !e.shiftKey) ? 1 : e.key === "ArrowUp" || e.key === "PageUp" || e.key === " " ? -1 : 0;
+    const jump = e.key === "Home" ? 0 : e.key === "End" ? FILM : null;
+    if ((dir === 0 && jump === null) || taken(e.target, dir) || (e.key === " " && e.target instanceof Element && e.target.closest("button, a, summary"))) return;
+    if (jump === FILM && (at === FILM || below())) return;
+    if (jump === null && below()) return;
+    handAt = performance.now();
+    if (jump !== null) { held = false; passing = null; goTo(jump); } else if (!e.repeat || stood(handAt) > 500) ask(dir);
+  };
   const onTouch = (e: TouchEvent) => {
-    const was = fingers;
-    fingers = e.touches.length; keyAt = wheelAt = -Infinity;
-    if (fingers > 1) pinched = true;
-    if (fingers === 1 && was === 0) { pinched = false; limit = null; spent = 0; from = lastY; if (lastY > 0 || at > HOMEWARD) aim = cut === null ? at + Math.max(-0.15, Math.min(0.15, aim - at)) : aim; } // a finger laid down stops what still runs
-    if (fingers === 0) {
-      const { after } = finger();
-      limit = [lastY <= 0 && at < HOMEWARD ? 0 : at - after, at + after];
-      window.clearTimeout(quiet); quiet = window.setTimeout(settle, QUIET_MS * 2);
-    }
+    const t = e.touches[0] ?? e.changedTouches[0], was = fingers;
+    fingers = e.touches.length;
+    if (fingers > 1) pinched = true; // two fingers look closer, they do not travel
+    if (e.type === "touchstart" && was === 0) { touched = true; pinched = !ours(); finger.down(t.clientX, t.clientY, e.timeStamp); }
+    const dir = pinched ? 0 : e.type === "touchmove" ? finger.move(t.clientX, t.clientY) : e.type === "touchend" ? finger.up(e.timeStamp) : 0;
+    if (dir !== 0 && ours() && !taken(e.target, dir)) ask(dir);
+    if (fingers === 0) { window.clearTimeout(quiet); quiet = window.setTimeout(settle, QUIET_MS * 2); }
   };
 
   const measure = () => {
@@ -300,7 +322,7 @@ export function trackJourney(root: HTMLElement): () => void {
     const nav = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--nav-room")) || 0;
     // Where the text stands in the stage, with room to breathe between it and the view.
     const from = stage?.getBoundingClientRect().top ?? 0, topOf = (el: Element | null | undefined) => (el?.getBoundingClientRect().top ?? from) - from, AIR = 22;
-    const bands = bodies.map((el, i) => (i === 0 || i === CH.return ? { top: Math.min(topOf(el) + el.offsetHeight + AIR, view - nav - 56), bottom: view - nav } : { top: 24, bottom: Math.max(170, topOf(el) - AIR - 8) }));
+    const bands = bodies.map((el, i) => (i === 0 || i === CH.return ? { top: Math.min(topOf(el) + el.offsetHeight + AIR, view - nav - 56), bottom: view - nav } : { top: 112, bottom: Math.max(170, topOf(el) - AIR - 8) }));
     const temp = root.querySelector<HTMLElement>(".sw-temp"), place = root.querySelector<HTMLElement>(".ch-place");
     wide = bodies.length > 0 && getComputedStyle(bodies[CH.report].parentElement!).alignItems !== "end";
     lift = wide && temp ? temp.offsetTop + topOf(temp.offsetParent) - topOf(bodies[0].firstElementChild) : 0;
@@ -313,9 +335,9 @@ export function trackJourney(root: HTMLElement): () => void {
       el.toggleAttribute("data-on-dark", wide && line.offsetTop + topOf(el) - topOf(line) + el.offsetHeight / 2 > view * HOOD);
     }
     journey.set({ bands, arrived: Math.min(view - 190, (temp && place ? topOf(place.offsetParent) + temp.offsetTop + temp.offsetHeight * SETTLED + 14 + place.offsetHeight : 0) + AIR) });
-    if (was !== view && cut === null) sync();
+    if (was !== view && fingers === 0) sync(cut ?? aim);
   };
-  const onReduce = () => { journey.set({ still: reduce.matches }); if (reduce.matches) { journey.set({ veil: 0 }); place(filmOf(RESTS.reduce<number>((best, r) => (Math.abs(filmOf(r) - at) < Math.abs(filmOf(best) - at) ? r : best), 0))); sync(); } shown.length = 0; paint(); };
+  const onReduce = () => { journey.set({ still: reduce.matches }); if (reduce.matches) { journey.set({ veil: 0 }); place(filmOf(stopNear(at, true))); sync(); } shown.length = 0; paint(); };
   // Tabbing can reach a chapter before the scroll does: go straight there, so focus is never on unseen text.
   const onFocus = (e: FocusEvent) => {
     const body = (e.target as Element).closest<HTMLElement>(".ch-body");
@@ -335,15 +357,13 @@ export function trackJourney(root: HTMLElement): () => void {
   // Arriving with a scroll position already (reload, back): be there, without playing the way.
   journey.set({ still: reduce.matches });
   lastY = window.scrollY;
-  place(reduce.matches ? filmOf(RESTS.reduce<number>((best, r) => (Math.abs(filmOf(r) * PX - lastY) < Math.abs(filmOf(best) * PX - lastY) ? r : best), 0)) : Math.min(FILM, lastY / PX));
+  place(filmOf(stopNear(lastY / PX, reduce.matches)));
   paint();
   root.addEventListener("focusin", onFocus);
   window.addEventListener("scroll", onScroll, { passive: true });
   window.addEventListener("wheel", onWheel, { passive: true });
   window.addEventListener("keydown", onKey);
-  window.addEventListener("touchstart", onTouch, { passive: true });
-  window.addEventListener("touchend", onTouch, { passive: true });
-  window.addEventListener("touchcancel", onTouch, { passive: true });
+  for (const kind of TOUCHES) window.addEventListener(kind, onTouch, { passive: true });
   reduce.addEventListener("change", onReduce);
   const offScene = journey.subscribe(() => { if (state.noScene) bodies.forEach((b) => { b.style.opacity = ""; for (const el of b.children) (el as HTMLElement).style.cssText = ""; }); });
   return () => {
@@ -351,14 +371,12 @@ export function trackJourney(root: HTMLElement): () => void {
     offScene();
     cancelAnimationFrame(raf);
     window.clearTimeout(quiet);
-    raf = 0; at = speed = aim = last = 0; cut = null; held = false; synced = null; onMove = () => {};
+    raf = 0; at = speed = aim = last = 0; askedAt = -Infinity; passing = null; cut = null; held = false; synced = null; onMove = () => {};
     root.removeEventListener("focusin", onFocus);
     window.removeEventListener("scroll", onScroll);
     window.removeEventListener("wheel", onWheel);
     window.removeEventListener("keydown", onKey);
-    window.removeEventListener("touchstart", onTouch);
-    window.removeEventListener("touchend", onTouch);
-    window.removeEventListener("touchcancel", onTouch);
+    for (const kind of TOUCHES) window.removeEventListener(kind, onTouch);
     reduce.removeEventListener("change", onReduce);
     journey.set({ g: 0, film: 0, veil: 0, probeMs: null });
   };

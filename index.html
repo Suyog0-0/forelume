@@ -44,10 +44,12 @@
       @keyframes boot-late { from { opacity: 0; visibility: hidden; } to { opacity: 1; visibility: visible; } }
       .boot-failed { display: none; }
       html[data-boot="failed"] .boot-failed { display: block; }
-      html[data-boot="failed"] :is(.boot-now, .boot-slow), html[data-boot="open"] .boot-say { display: none; }
+      html[data-boot="failed"] :is(.boot-now, .boot-slow), html:is([data-boot="form"], [data-boot="open"]) .boot-say { display: none; }
       html[data-boot="failed"] .boot-run i { animation: none; }
-      /* Handing over: the ground sinks away from the view behind it, and the sun goes to its place in the mark (boot.ts). */
-      html[data-boot="open"] #boot { pointer-events: none; }
+      /* Handing over: the sun becomes the core of the Forelume mark, the ground sinks away from the view behind it, and the mark goes to the bar (boot.ts). */
+      .boot-logo { color: var(--text); font: 500 1.3125rem/1 var(--font-display); letter-spacing: -0.02em; position: absolute; transform-origin: 0 0; white-space: nowrap; }
+      html:is([data-boot="form"], [data-boot="open"]) .brand .forelume-logo { opacity: 0; }
+      html:is([data-boot="form"], [data-boot="open"]) #boot { pointer-events: none; }
       html[data-boot="open"] :is(.boot-back, .boot-glow, .boot-far, .boot-land) { opacity: 0; }
       html[data-boot="open"] :is(.boot-far, .boot-land) { transform: translateY(36px); }
       @media (prefers-reduced-motion: reduce) { #boot * { transition-property: opacity !important; } .boot-run i { animation: none; } html[data-boot="open"] .boot-sun { opacity: 0; } }

@@ -67,9 +67,11 @@ export function createDeparture(o: { light: Light; dark: boolean; small: boolean
   const start = { x: f.cx + f.ux * along, y: 0, z: f.cz + f.uz * along };
   const flight = flightFrom(start, north + 180, along * 1000), flownAt = timetable(flight);
   /** Which way the rows of the way in are laid: with the aircraft in the air and on the runway, then round to the stand at an even pace. */
-  const stood = flight.at(flight.length).heading, facing = (g: number) => (g < 17 ? place.heading : place.heading + (runwayIn + (stood - runwayIn) * ramp(17, 17.95, g) - place.heading) * ramp(17, 17.04, g));
+  const stood = flight.at(flight.length).heading, facing = (g: number) => (g < OFF ? runwayIn - 360 : g < 17 ? place.heading : place.heading + (runwayIn + (stood - runwayIn) * ramp(17, 17.95, g) - place.heading) * ramp(17, 17.04, g));
   const runwayIn = north + 540;
   const craft = createAircraft({ light: o.light, dark: o.dark, small: o.small, deck: o.deck, runway: { heading: north, len: f.len } });
+  /** The holding point: the eye waits there while the aircraft is still lining up. */
+  const held = new Vector3(start.x, o.groundAt(start.x, start.z), start.z);
   /** The ground under the wheels while there is any, then the height at which it left it. */
   const lifted = flight.at(LIFT), base = o.groundAt(lifted.x, lifted.z);
 
@@ -128,7 +130,7 @@ export function createDeparture(o: { light: Light; dark: boolean; small: boolean
     },
     /** The camera here, given where the valley's own camera would be. */
     camera(g: number, film: number, narrow: boolean, valleyEye: Vector3, valleyAim: Vector3): { eye: Vector3; turn: Quaternion; lens: number; near: number } {
-      const p = craft.at;
+      const p = g < OFF ? held : craft.at;
       if (g < CLIMB) ROLLING(clockAt(film), row); else if (g < BOARD) BOARDING(g, row); else if (g < LEAVE) SEATED(g, row);
       else LEAVING(g, row);
       const seated = g < 10 ? ramp(5.9, 6.4, g) : 1 - ramp(15, 15.2, g);

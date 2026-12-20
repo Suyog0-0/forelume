@@ -20,12 +20,13 @@ export function skyLines(sky: SkyReport): string[] {
   return ["Cloud not in this report"];
 }
 
-export function windLine(d: Pick<SkyData, "windKmh" | "windVariable" | "windFromDeg">): string {
+export function windLine(d: Pick<SkyData, "windKmh" | "windVariable" | "windFromDeg" | "gustKmh">): string {
   if (d.windKmh === null) return "Not reported";
   const kmh = Math.round(d.windKmh);
   if (kmh === 0) return "Calm";
-  if (d.windVariable || d.windFromDeg === null) return `Variable, ${kmh} km/h`;
-  return `From the ${cardinal(d.windFromDeg)}, ${kmh} km/h`;
+  const gust = d.gustKmh === null ? "" : `, gusts ${Math.round(d.gustKmh)}`;
+  if (d.windVariable || d.windFromDeg === null) return `Variable, ${kmh} km/h${gust}`;
+  return `From the ${cardinal(d.windFromDeg)}, ${kmh} km/h${gust}`;
 }
 
 export function visibilityLine(d: Pick<SkyData, "visibilityM" | "visibilityCapped">): string {

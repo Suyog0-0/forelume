@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { coverFraction, parseSky } from "../src/metarSky.ts";
+import { coverFraction, gustKmh, parseSky } from "../src/metarSky.ts";
 
 test("reads every observed layer with its base in feet", () => {
   const sky = parseSky("METAR VNKT 181245Z 24008KT 6000 FEW020 SCT035CB BKN100 18/09 Q1016 NOSIG");
@@ -25,4 +25,10 @@ test("ignores cloud in trend groups and handles clear and obscured skies", () =>
 test("cover fraction follows the okta ranges", () => {
   assert.equal(coverFraction("OVC"), 1);
   assert.equal(coverFraction("FEW"), 3 / 16);
+});
+
+test("a gust is read from the wind group, and only from there", () => {
+  assert.equal(gustKmh("METAR VNKT 200900Z 23012G25KT 7000 FEW015 18/02 Q1019"), 25 * 1.852);
+  assert.equal(gustKmh("METAR VNKT 200900Z VRB08G20KT CAVOK"), 20 * 1.852);
+  assert.equal(gustKmh("METAR VNKT 200900Z 23003KT 7000 FEW015 18/02 Q1019 NOSIG"), null);
 });

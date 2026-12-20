@@ -1,12 +1,13 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from "react";
-import { getCachedResponse, getLatest, getNepalWeather, getOps, getScoreboard, getStations, getStationReport, isAbortError } from "../api";
+import { getCachedResponse, getCompare, getLatest, getNepalWeather, getOps, getReportComparison, getScoreboard, getStations, getStationReport, getWeatherAnalysis, isAbortError } from "../api";
 import type { AnalysisStation, LatestResponse, NepalWeatherResponse, OpsResponse, ScoreboardResponse, StationReportResponse } from "../contracts";
 import { modelName } from "../displayNames";
 import { buildSimpleComparison, formatRelativeMinutes } from "../simpleComparison";
 import { formatTempWhole, pickNewestObservation } from "../weatherTruth";
 import LiveCard from "./LiveCard";
 import LiveComparisonAnalytics from "./LiveComparisonAnalytics";
-import WeatherWorkspace from "./WeatherWorkspace";
+import WeatherWorkspace, { openingAnalysis } from "./WeatherWorkspace";
+import type { PageId } from "../pages";
 import { NavigationIcon } from "./icons/AppIcon";
 import Panel from "./ui/Panel";
 import Skeleton from "./ui/Skeleton";
@@ -74,6 +75,16 @@ const MASTHEADS: Record<DetailedView, { title: string; lede: string }> = {
     lede: "The app, its database, the outside weather sources, the collection jobs, and data age, each checked on its own so one problem is never mistaken for another.",
   },
 };
+
+/** Asks for what a page opens with before it is opened. Everything goes through the cache, so nothing is asked twice. */
+export function warmPage(page: PageId): void {
+  const shared = [() => getStationReport(false), () => getNepalWeather({ includeReport: false })];
+  const wanted: Record<PageId, Array<() => Promise<unknown>>> = {
+    simple: shared, detailed: [() => getLatest("VNKT"), ...shared], live: shared, scoreboard: [() => getScoreboard("temp")], operations: [() => getOps(), () => getReportComparison(), ...shared],
+    history: [() => getCompare("temp", 6, 48), () => getStations().then(({ stations }) => (stations.length ? getWeatherAnalysis(openingAnalysis(stations)) : undefined))],
+  };
+  for (const ask of wanted[page]) void ask().catch(() => undefined); // the page itself reports what fails
+}
 
 export default function DetailedWeather({
   view,

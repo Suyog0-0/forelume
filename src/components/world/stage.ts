@@ -237,20 +237,31 @@ export function createStage(o: {
   const resolution = { value: new Vector2(1, 1) };
   const ctx: EnvContext = { get palette() { return palette; }, pointScale, resolution, label: addLabel, bearing: () => cam.bearing, renderer, sun, fill: hemi };
 
-  interface Built { env: Environment; items: Label[]; set: HTMLElement; id: PageId; factory: EnvFactory }
+  interface Built { env: Environment; items: Label[]; set: HTMLElement; id: PageId; factory: EnvFactory; /** Puts the stage's two lights back as this view had them. */ light: () => void }
+  let shown: Built | null = null;
+  /** Views left behind, whole, so that going back to one builds nothing. Fewer on a phone, where memory is short. */
+  const kept = new Map<PageId, Built>(), KEPT = window.matchMedia("(pointer: coarse)").matches ? 2 : 5;
   const make = (id: PageId, factory: EnvFactory): Built => {
     applyPalette();
     building = { items: [], set: document.createElement("div") };
     building.set.className = "world-label-set";
-    return { env: factory(ctx), items: building.items, set: building.set, id, factory };
+    const env = factory(ctx), at = sun.position.clone(), lit = [sun.intensity, hemi.intensity] as const, hues = [sun.color, hemi.color, hemi.groundColor].map((c) => c.clone());
+    return { env, items: building.items, set: building.set, id, factory, light: () => { sun.position.copy(at); [sun.intensity, hemi.intensity] = lit; [sun.color, hemi.color, hemi.groundColor].forEach((c, i) => c.copy(hues[i])); } };
   };
   const discard = (e: Environment) => { disposeTree(e.group); e.dispose?.(); };
+  const forget = (id: PageId) => { const k = kept.get(id); if (k) { kept.delete(id); discard(k.env); } };
+  const keep = (b: Built) => {
+    forget(b.id);
+    scene.remove(b.env.group); b.env.point?.(null); kept.set(b.id, b);
+    for (const id of kept.keys()) if (kept.size > KEPT) forget(id);
+  };
 
   /** Puts a finished environment in place of the last one. `fresh` is a new view, not the same one with newer data or colours. */
   const install = (next: Built, fresh: boolean) => {
-    const keep = fresh ? null : selected;
+    const reading = fresh ? null : selected;
     const focused = document.activeElement instanceof HTMLElement && labels.contains(document.activeElement) ? document.activeElement.textContent : null;
-    const old = env;
+    const old = shown;
+    shown = next;
     env = next.env; envId = next.id; factoryNow = next.factory; items = next.items; set_ = next.set;
     labels.replaceChildren(set_);
     scene.add(env.group);
@@ -260,16 +271,17 @@ export function createStage(o: {
     o.onBackdrop(env.backdrop ?? "");
     o.onIndex(env.journey ? [] : env.index ?? items.flatMap((l) => (l.inspect ? [{ id: l.inspect.id, text: l.el.children[0].textContent ?? "", sub: l.el.children[1].textContent ?? "", kind: l.el.className.replace(/.*is-/, "") }] : [])));
     // A data refresh must not drop what someone was reading or had focused.
-    select(keep && items.some((i) => i.inspect?.id === keep) ? keep : null);
+    select(reading && items.some((i) => i.inspect?.id === reading) ? reading : null);
     if (focused) items.find((i) => i.el.textContent === focused)?.el.focus({ preventScroll: true });
     // The old one's programs are let go only now: the new one shares most of them, and would otherwise compile them all again.
-    if (old) { discard(old); }
+    if (old && fresh && old.id !== next.id) keep(old); else if (old) discard(old.env);
     if (fresh) { measureClear(); moveCamera(1, t, true); moveCamera(1, t, true); }
   };
 
   /** Builds out of sight, compiles without blocking where the browser can, then installs and draws. */
   const prepare = async (next: { id: PageId; factory: EnvFactory }, fresh: boolean) => {
-    const mine = (build += 1);
+    const mine = (build += 1), whole = kept.get(next.id);
+    if (fresh && whole) { kept.delete(next.id); applyPalette(); whole.light(); install(whole, true); draw(0); wake(); return; }
     coming = { ...next, fresh };
     let built: Built | null = null;
     try {
@@ -306,7 +318,8 @@ export function createStage(o: {
   let drawn = false;
   let selected: string | null = null;
   let scrubbed: number | null = null;
-  let scroll = 0;
+  /** 0 in the opening view, up to 1 further down. A page that scrolls has two composed views: a gesture sets off for the other, and the clock takes it there. */
+  let scroll = 0, scrollTo = 0;
   let width = 1;
   let height = 1;
 
@@ -465,7 +478,7 @@ export function createStage(o: {
   const tick = (now: number) => {
     raf = 0;
     if (!onScreen || document.hidden) { last = 0; return; }
-    if (env?.journey) advance(now);
+    if (env?.journey && advance(now)) stirred = now; // a movement plays on without a hand, and at full rate
     const idle = now - stirred, quiet = motion && idle > QUIET_MS && mist === 0 && opening === 1 && !pending && !coming;
     if (quiet && last && now - last < 30) { wake(); return; }
     const raw = last ? (now - last) / 1000 : 1 / 60;
@@ -474,6 +487,7 @@ export function createStage(o: {
     const animate = motion;
     life = idle > ASLEEP_MS ? Math.max(0, life - dt / 2.5) : Math.min(1, life + dt / 0.8);
     if (animate) t += dt * life;
+    if (scroll !== scrollTo) { scroll += Math.sign(scrollTo - scroll) * Math.min(Math.abs(scrollTo - scroll), dt * 0.6); stirred = now; }
 
     // Mist: thickens until the old environment is out of sight, and clears only once the new one has been drawn.
     if (pending && !coming && (!env || mist >= 1 || !animate)) {
@@ -566,7 +580,7 @@ export function createStage(o: {
     if (env?.journey) {
       const moved = Math.abs(window.scrollY - lastY);
       lastY = window.scrollY;
-      scroll = 0;
+      scroll = scrollTo = 0;
       // Scrolling on takes the camera back to its path, whatever was dragged or opened.
       yaw *= Math.exp(-moved / 450);
       if (selected === null) selectedAt = window.scrollY;
@@ -576,8 +590,9 @@ export function createStage(o: {
       if (onScreen) stir();
       return;
     }
-    scroll = Math.min(1, Math.max(0, window.scrollY / Math.max(1, height)));
-    const visible = scroll < 1;
+    const gone = window.scrollY / Math.max(1, height), visible = gone < 1;
+    scrollTo = gone > (scrollTo ? 0.05 : 0.1) ? 0.55 : 0;
+    if (!motion || !visible) scroll = scrollTo;
     if (visible) stir();
     onScreen = visible;
   };
@@ -604,6 +619,7 @@ export function createStage(o: {
   ro.observe(host);
 
   const mo = new MutationObserver(() => {
+    for (const id of [...kept.keys()]) forget(id); // in the other theme's colours
     if (coming) { const again = coming; giveUp(); void prepare(again, again.fresh).catch(o.onLost); }
     // Built and drawn in one go, so the page and the scene change in the same frame. The programs are already there.
     if (envId && factoryNow && !pending && !coming) { install(make(envId, factoryNow), false); draw(0); }
@@ -631,6 +647,7 @@ export function createStage(o: {
       pending = envId === id ? null : { id, factory };
     },
     refresh(id, factory) {
+      if (id !== envId) forget(id); // built from older data
       if (pending?.id === id) pending = { id, factory };
       // Still being built: start over with the newer data, as nobody has seen the other.
       else if (coming?.id === id) { const { fresh } = coming; giveUp(); void prepare({ id, factory }, fresh).catch(o.onLost); }
@@ -661,7 +678,8 @@ export function createStage(o: {
       labels.removeEventListener("pointerover", onOver);
       labels.removeEventListener("pointerout", onOver);
       labels.removeEventListener("focusin", stir);
-      if (env) { disposeTree(env.group); env.dispose?.(); }
+      if (env) discard(env);
+      for (const id of [...kept.keys()]) forget(id);
       disposeTree(mistScene);
       sun.shadow.map?.dispose();
       renderer.dispose();

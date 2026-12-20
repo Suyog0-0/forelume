@@ -435,7 +435,7 @@ summary::-webkit-details-marker { display: none; }
    Theme switch: the new theme spreads from the toggle. Both are skipped under reduced motion (in JS). */
 html[data-vt="page"] .topbar { view-transition-name: topbar; }
 html[data-vt="page"] .bottomnav { view-transition-name: bottomnav; }
-html[data-vt="page"] .nav-link[aria-current="page"]::after { view-transition-name: nav-mark; }
+html[data-vt="page"] .nav-link:is([aria-current="page"], [data-current])::after { view-transition-name: nav-mark; }
 /* The 3D world is its own layer: no snapshot of it ever shows, so its canvas keeps running while the text changes. */
 html[data-vt="page"] .world { view-transition-name: world; }
 html[data-vt="page"] .page { view-transition-name: page; }

@@ -31,7 +31,8 @@ export type AppIconName =
   | "trending-down"
   | "theme-light"
   | "theme-dark"
-  | "external";
+  | "external"
+  | "more";
 
 interface AppIconProps extends SVGProps<SVGSVGElement> {
   name: AppIconName;
@@ -215,6 +216,9 @@ export function AppIcon({ name, size = 16, label, className = "", ...props }: Ap
           <path d="M3.5 20.5h17" {...s} strokeOpacity="0.45" />
         </>
       );
+      break;
+    case "more":
+      paths = <path d="M5 12h.01M12 12h.01M19 12h.01" {...s} strokeWidth={2.8} />;
       break;
     case "sliders":
       paths = <path d="M4.5 20.5v-6.5M4.5 9.5V3.5M12 20.5v-8.5M12 7.5V3.5M19.5 20.5v-4.5M19.5 11.5V3.5M2 14h5M9.5 7.5h5M17 16h5" {...s} />;

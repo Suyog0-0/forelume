@@ -163,7 +163,7 @@ export const valley = (full: JourneyData | null, terrain: Terrain, layout: Layou
     group.add(sock.mesh);
     ctx.label({ text: "Wind", sub: windLine(data), kind: "obs", when: windTold, at: sock.name });
     if (windy) {
-      lowWind = windField({ towardDeg: toward, speed: 0.006 + data.windKmh! * 0.0011, count: 64, radius: 0.15, yMin: 0.0012, yMax: 0.016, length: 0.02 + Math.min(40, data.windKmh!) * 0.0007, width: 2.4, wobble: 0.0006, seed: 21, res: ctx.resolution, color: p.obs.clone().lerp(new Color("#ffffff"), 0.35), opacity: 0.9 });
+      lowWind = windField({ towardDeg: toward, speed: 0.006 + data.windKmh! * 0.0011, count: 96, radius: 0.15, yMin: 0.0012, yMax: 0.016, length: 0.02 + Math.min(40, data.windKmh!) * 0.0007, width: 3.4, wobble: 0.0006, seed: 21, res: ctx.resolution, color: p.obs.clone().lerp(new Color("#ffffff"), p.dark ? 0.35 : 0.08), opacity: 1 });
       lowWind.mesh.position.copy(beside(-12, 900, 0)); clocks.push(lowWind.uniforms.uTime as { value: number }); group.add(lowWind.mesh);
     }
   }
@@ -334,7 +334,7 @@ export const valley = (full: JourneyData | null, terrain: Terrain, layout: Layou
       camera.updateMatrixWorld();
       trip.load(renderer);
       trip.prepare(renderer, seconds);
-      land.prepare(renderer, camera.position);
+      land.prepare(renderer, camera);
       air3.render(renderer, scene, camera);
       trip.render(renderer, camera, g(), seconds);
     },
@@ -370,7 +370,7 @@ export const valley = (full: JourneyData | null, terrain: Terrain, layout: Layou
       for (const m of visMarks) { const v = Math.max(onVis, m === visMarks[0] ? 0.7 * airA * (1 - near) * (1 - ramp(1, 1.5, at)) : 0); m.set(v); m.group.visible = v > 0.01; }
       ground.uVeil.value = data?.visibilityCapped ? 0 : onVis;
       if (sock) { sock.mesh.visible = at > 2.7 && (at < 5 || at > 15.9); sock.set(t); }
-      if (lowWind) { lowWind.uniforms.uOpacity.value = 0.9 * onWind; lowWind.mesh.visible = onWind > 0.01; }
+      if (lowWind) { lowWind.uniforms.uOpacity.value = onWind; lowWind.mesh.visible = onWind > 0.01; }
       // An upright screen is seen from further off, which would thicken the mist for no reason in the weather.
       ground.uHaze.value = haze * (0.35 + 0.65 * airA) * (upright ? 0.5 : 1);
       ground.uRange.value = clearRange * (upright ? 1.9 : 1);

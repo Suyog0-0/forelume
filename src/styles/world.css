@@ -16,7 +16,7 @@
 [data-theme="dark"] .world[data-backdrop="column"] { --sky: linear-gradient(#1b2637 0%, var(--bg) 62%); }
 [data-theme="dark"] .world:is([data-backdrop="deck"], [data-backdrop="archive"], [data-backdrop="anemometer"], [data-backdrop="pipeline"]) { --sky: radial-gradient(90% 80% at 66% 42%, #182132 0%, var(--bg) 70%); }
 
-.world-canvas { cursor: grab; display: block; height: 100%; inset: 0; position: absolute; touch-action: pan-y; width: 100%; }
+.world-canvas { cursor: grab; display: block; height: 100%; inset: 0; position: absolute; touch-action: pan-y pinch-zoom; width: 100%; }
 .world-canvas:active { cursor: grabbing; }
 .world:is([data-status="unsupported"], [data-status="error"]) .world-canvas { visibility: hidden; }
 /* The room the journey's text takes. Nothing is drawn here on any page: text stands straight on the scene. */
@@ -326,6 +326,19 @@ button.world-label:focus-visible { opacity: 1; outline: 2px solid var(--focus); 
 .ch-bar-track { background: color-mix(in srgb, var(--text) 34%, transparent); border-radius: 2px; display: block; height: 3px; overflow: hidden; transition: background-color 150ms ease; }
 @media (hover: hover) and (pointer: fine) { .ch-bar button:hover .ch-bar-track { background: color-mix(in srgb, var(--text) 45%, transparent); } }
 .ch-bar-track i { background: var(--text); display: block; height: 100%; transform: scaleX(0); transform-origin: left; }
+/* The two sources, for the whole flight: figures set straight on the view, up in the sky across from the text. */
+.ch-ref { border-spacing: 0; top: calc(var(--bar-h) + clamp(10px, 3svh, 28px)); color: var(--text); font: 500 12.5px/1.45 var(--font-sans); font-variant-numeric: tabular-nums; opacity: 0; pointer-events: none; position: absolute; right: 0; transition: opacity 350ms ease, visibility 0s 350ms; visibility: hidden; }
+.ch-ref[data-left] { left: 0; right: auto; }
+@media (min-width: 1024px) { .ch-ref[data-inset] { left: 11vw; } }
+.ch-ref[data-on] { opacity: 1; transition: opacity 450ms ease 150ms; visibility: visible; }
+.ch-ref caption { color: var(--text-2); font-size: 11.5px; padding-bottom: 4px; text-align: left; }
+.ch-ref :is(th, td) { font-weight: 500; padding: 1px 0 1px 22px; text-align: left; white-space: nowrap; }
+.ch-ref tr > :first-child { padding-left: 0; }
+.ch-ref thead th, .ch-ref .is-apart { color: var(--text-2); }
+.ch-ref .is-obs :is(th, td) { color: var(--obs-color); font-weight: 600; }
+.ch-ref .is-fc :is(th, td) { color: var(--fc-color); font-weight: 600; }
+.ch-ref time { color: var(--text); font-weight: 500; }
+.ch-ref i { display: none; }
 .ch-bar-label { color: var(--text); font: 500 12px/1 var(--font-sans); margin-left: 10px; min-width: 4.6rem; }
 /* Reached with the keyboard only: the scene itself carries no playback controls. */
 .world-calm:not(:focus-visible) { clip-path: inset(50%); height: 1px; min-width: 0; overflow: hidden; padding: 0; width: 1px; }
@@ -340,12 +353,19 @@ button.world-label:focus-visible { opacity: 1; outline: 2px solid var(--focus); 
   .ch .ch-pin, .ch[data-side="right"] .ch-pin { align-items: end; justify-content: start; padding: calc(var(--bar-h) + 12px) 0 calc(var(--nav-room) + var(--space-4) + env(safe-area-inset-bottom)); }
   /* Coming home the town is below, so the words stand on the sky. */
   .ch:is(.ch-now, .ch-return) > .ch-pin { align-items: start; padding-top: calc(var(--bar-h) + 34px); }
+  .ch.ch-return > .ch-pin { padding-top: calc(var(--bar-h) + 112px); } /* below the readings */
   .ch-body, .ch[data-side="right"] .ch-body { gap: var(--space-3); max-width: 36rem; }
   .ch-report .ch-note { margin-left: 0; }
   .ch-bar { bottom: auto; left: 0; padding: 0; right: 0; top: env(safe-area-inset-top); transform: translateY(var(--bar-h)); transition: transform 320ms var(--ease-out); }
   :root[data-nav="hidden"] .ch-bar { transform: none; }
   .ch-bar button { flex: 1; padding: 10px 2px 22px; width: auto; }
   .ch-bar-label { display: none; }
+  .ch-ref { font-size: 11.5px; left: 0; line-height: 1.35; top: calc(env(safe-area-inset-top) + 34px); transform: translateY(var(--bar-h)); transition: opacity 350ms ease, visibility 0s 350ms, transform 320ms var(--ease-out); width: 100%; }
+  .ch-ref[data-on] { transition: opacity 450ms ease 150ms, transform 320ms var(--ease-out); }
+  :root[data-nav="hidden"] .ch-ref { transform: none; }
+  .ch-ref :is(th, td) { padding-left: 8px; }
+  .ch-ref tbody th span { display: none; }
+  .ch-ref i { display: inline; font-style: normal; }
   .world[data-page="simple"] .world-foot { align-items: end; bottom: auto; top: 40px; }
   .world[data-page="simple"] .world-card { bottom: auto; top: 96px; }
 }
@@ -417,6 +437,12 @@ button.world-label:focus-visible { opacity: 1; outline: 2px solid var(--focus); 
   .ch-week .sw-day-temps { gap: 6px; grid-template-columns: 24px minmax(0, 1fr) 24px; }
   .ch-week .sw-day-cond > span:last-child { display: none; }
   .ch .sw-temp { font-size: 3rem; }
+  .ch-ref { font-size: 10.5px; max-width: 49%; top: calc(var(--bar-h) + 4px); }
+  .ch-ref[data-left="above"] { left: auto; right: 0; }
+  .ch-ref caption { font-size: 10px; }
+  .ch-ref :is(th, td) { padding-left: 8px; }
+  .ch-ref tbody th span { display: none; }
+  .ch-ref i { display: inline; font-style: normal; }
   .ch-bar { bottom: 4px; }
   .ch-bar button { padding: 8px 3px; }
   .ch-bar-label, .ch-cue { display: none; }

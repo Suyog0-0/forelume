@@ -15,7 +15,7 @@ import Skeleton from "./ui/Skeleton";
 import Panel from "./ui/Panel";
 import DeferredSection from "./ui/DeferredSection";
 import StatusBadge from "./ui/StatusBadge";
-import { AheadChapter, BehindChapter, Chapter, ChapterBar, CloseChapter, ReadingsChapter, ReportChapter, WeekChapter, DeckChapter, DepartureChapter, ReturnChapter } from "./simple/Chapters";
+import { AheadChapter, BehindChapter, Chapter, ChapterBar, CloseChapter, ReadingsChapter, Reference, ReportChapter, WeekChapter, DeckChapter, DepartureChapter, ReturnChapter } from "./simple/Chapters";
 import SkyFacts from "./world/SkyFacts";
 import { skyDataFrom } from "./world/fromReport";
 import { trackJourney, trackOf, travel, useJourney } from "./world/journeyStore";
@@ -108,7 +108,7 @@ function HeroWeather({ weather, loading, todayIndex, now }: { weather: NepalWeat
         {sky && <div><dt>Visibility</dt><dd>{visibilityLine(sky)}</dd></div>}
         <div><dt>Above sea level</dt><dd>{Math.round(station.elev_m).toLocaleString("en-GB")} m</dd></div>
       </dl>
-      <p className="ch-note">Runways, aprons and building outlines are mapped, © OpenStreetMap contributors. The terminal, its sign and the tower follow photographs, with the sign enlarged about three times. Building heights, colours and parked aircraft are illustrative.</p>
+      <p className="ch-note">Runways, aprons and building outlines are mapped, © OpenStreetMap contributors. The terminal, its sign and the tower follow photographs, with the sign enlarged about three times. Building heights, colours, parked aircraft and cars are illustrative.</p>
     </div>
   );
   const modelTime = typeof current.time === "string" && validTime(current.time) ? current.time : null;
@@ -342,6 +342,7 @@ export default function SimpleWeather({ active = false, onStatusChange }: { acti
       <h1 className="visually-hidden">Simple weather</h1>
       <div className="ch-track" data-ready={ready ? "" : undefined} style={{ "--track": trackOf } as CSSProperties}><div className={night ? "ch-stage night" : "ch-stage"}>
       {ready && <ChapterBar />}
+      {weather && scene && <Reference sky={scene.sky} measures={scene.measures} current={weather.forecast.current} ageMinutes={comparison?.latestObs?.age_minutes ?? reportAgeMinutes} />}
       <Chapter id="now" label="Now">
       {state.weatherError && !weather && (
         <div className="simple-state-gap" data-early="">

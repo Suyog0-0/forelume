@@ -14,6 +14,8 @@ export interface SkyData {
   windFromDeg: number | null;
   windKmh: number | null;
   windVariable: boolean;
+  /** Only where the report gives one. */
+  gustKmh: number | null;
   visibilityM: number | null;
   visibilityCapped: boolean;
   airportElevM: number;
@@ -89,10 +91,16 @@ export function onWorldData(listener: (id: PageId) => void): () => void {
   return () => { listeners.delete(listener); };
 }
 
-/** Pass a memoised value: every new reference rebuilds that page's scene objects. */
+/** Whether two versions would be drawn alike. The moment they were made may differ by two minutes: less than any scene shows. */
+function alike(a: unknown, b: unknown): boolean {
+  const plain = (v: unknown) => JSON.stringify(v, (k, x: unknown) => (k === "nowMs" ? undefined : x)), at = (v: unknown) => (v as { nowMs?: number } | null)?.nowMs ?? 0;
+  return a === b || (Boolean(a && b) && Math.abs(at(a) - at(b)) < 120_000 && plain(a) === plain(b));
+}
+
+/** Newer data rebuilds that page's scene objects; the same data again, as when coming back to a page, does not. */
 export function useWorldData<K extends PageId>(id: K, data: WorldData[K] | null | undefined): void {
   useEffect(() => {
-    if (data === undefined) return;
+    if (data === undefined || (id in entries && alike(entries[id], data))) return;
     (entries as Record<PageId, WorldData[PageId] | null>)[id] = data;
     for (const listener of listeners) listener(id);
   }, [id, data]);

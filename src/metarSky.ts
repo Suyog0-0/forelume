@@ -38,3 +38,6 @@ export const coverLabel = (cover: CloudCover) => COVER_LABEL[cover];
 export const coverOktas = (cover: CloudCover) => COVER_OKTAS[cover];
 /** Midpoint share of sky covered, used only to set how much of a drawn layer is filled. */
 export const coverFraction = (cover: CloudCover) => (COVER_OKTAS[cover][0] + COVER_OKTAS[cover][1]) / 16;
+
+/** "23012G25KT": the gust, which is kept only in the report's own text. */
+export const gustKmh = (raw: string) => { const kt = /\b(?:\d{3}|VRB)\d{2,3}G(\d{2,3})KT\b/.exec(raw)?.[1]; return kt ? Number(kt) * 1.852 : null; };

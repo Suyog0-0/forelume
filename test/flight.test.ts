@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { flightFrom, HOME, LIFT, rolled, spareAt, STANDS, TAXI, timetable, TOUCHDOWN } from "../src/flight.ts";
+import { flightFrom, HOME, LIFT, LINE_UP, rolled, spareAt, STANDS, TAXI, timetable, TOUCHDOWN } from "../src/flight.ts";
 import { FILM, filmOf, RESTS } from "../src/journey.ts";
 
 const start = { x: 0.3, y: 0, z: -0.8 }, HEADING = 202, flight = flightFrom(start, HEADING, 900), at = timetable(flight);
@@ -16,14 +16,23 @@ test("it stays on the runway until it lifts off, then climbs away", () => {
 });
 
 test("one way through the film: forward only, without a jump or a jolt, and it stops where it stands", () => {
-  let last = 0, pace = 0;
+  let last = at(0), pace = 0;
   for (let t = 0; t <= FILM; t += 0.05) {
     const s = at(t), v = (s - last) / 0.05;
-    assert.ok(s >= last - 1e-9, `back at ${t}`); assert.ok(v < 0.46, `${v} km/s at ${t}`); assert.ok(t < 0.1 || Math.abs(v - pace) < 0.012, `jolt at ${t}`);
+    assert.ok(s >= last - 1e-9, `back at ${t}`); assert.ok(v < 0.5, `${v} km/s at ${t}`); assert.ok(t < 0.1 || Math.abs(v - pace) < 0.012, `jolt at ${t}`);
     last = s; pace = v;
   }
   assert.ok(Math.abs(at(TOUCHDOWN) - flight.touch) < 1e-6);
   assert.ok(Math.abs(at(STANDS) - flight.length) < 1e-6 && at(FILM) === at(STANDS));
+});
+
+test("it lines up on the runway: rolling slower and slower, straightening out, and standing before the brakes are tried", () => {
+  const wide = onRunway(-LINE_UP), near = flight.at(-1e-6);
+  assert.ok(Math.abs(wide.off) < 0.0225 - 0.004, "wheels stay on the tarmac"); // half of a 45 m runway, less the wheels' own track
+  assert.ok(Math.hypot(near.x - start.x, near.z - start.z) < 1e-5 && Math.abs(near.heading - HEADING) < 1e-6);
+  let last = Infinity;
+  for (let t = filmOf(2.5); t < filmOf(3); t += 0.1) { const v = at(t + 0.1) - at(t); assert.ok(v >= 0 && v <= last + 1e-9 && v < 0.0013, `${t}`); last = v; }
+  assert.equal(Math.abs(at(filmOf(3))), 0);
 });
 
 test("the path has no break in it: place, heading, height and attitude all run on", () => {

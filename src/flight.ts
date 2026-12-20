@@ -82,6 +82,12 @@ export function flightFrom(start: { x: number; y: number; z: number }, heading: 
   return {
     length: touch + rolling, touch,
     at(s) {
+      if (s < 0) {
+        let x = start.x, z = start.z;
+        const parts = 24, d = -s / parts;
+        for (let i = 0; i < parts; i += 1) { const a = (heading - skewed((i + 0.5) * d)) * RAD; x -= Math.sin(a) * d; z += Math.cos(a) * d; }
+        return { x, y: start.y, z, heading: heading - skewed(-s), pitch: 0, bank: 0, curve: ((skewed(-s + 1e-4) - skewed(-s - 1e-4)) * RAD) / 2e-4 };
+      }
       if (s >= touch) { const q = s - touch; return { x: roll(gx, q), y: start.y, z: roll(gz, q), heading: roll(gh, q) / RAD, pitch: attitude(q), bank: 0, curve: roll(gk, q) }; }
       const home = ramp(HOME, HOME + 2.4, s), curve = path.at(s);
       return {
@@ -93,6 +99,13 @@ export function flightFrom(start: { x: number; y: number; z: number }, heading: 
     },
   };
 }
+
+/**
+ * Lining up: so far before the holding point, in km, it is still rolling, at first so many degrees short of the runway's direction. The turn is
+ * made on the runway itself and is over 8 m before it stops, so it needs no taxiway that is not on the map.
+ */
+export const LINE_UP = 0.032;
+const ASKEW = 48, skewed = (q: number) => ASKEW * ramp(0.008, LINE_UP, q);
 
 /** Seconds into the take-off before the brakes are let go, and the speed it is flown away at, km/s. */
 const HOLD = 1.1, AWAY = 0.12;
@@ -125,7 +138,8 @@ export function timetable(flight: Flight): (film: number) => number {
   const out = paced((v) => [[climb, AWAY], [climb + 3, v], [startOf(BOARD) - 1, v], [startOf(8.4), 0.17], [home, 0.15]], HOME - ROLLED);
   const back = paced((v) => [[home, 0.15], [home + 5, v], [startOf(16) - 4, v], [TOUCHDOWN - 8, 0.13], [TOUCHDOWN - 2, 0.1], [TOUCHDOWN, LAND]], flight.touch - HOME);
   const ground = paced((v) => [[TOUCHDOWN, LAND], [TOUCHDOWN + 10.5, 0.026], [TOUCHDOWN + 14, v], [STANDS - 2.5, v], [STANDS, 0]], rolling);
-  return (t) => (t <= ROLL_FROM ? 0 : t <= climb ? rolled(t - ROLL_FROM) : t <= home ? ROLLED + gone(out, t) : t <= TOUCHDOWN ? HOME + gone(back, t) : flight.touch + gone(ground, t));
+  const lined = startOf(2.5), stops = ROLL_FROM - 0.4;
+  return (t) => (t <= ROLL_FROM ? -LINE_UP * clamp01((stops - t) / (stops - lined)) ** 1.5 : t <= climb ? rolled(t - ROLL_FROM) : t <= home ? ROLLED + gone(out, t) : t <= TOUCHDOWN ? HOME + gone(back, t) : flight.touch + gone(ground, t));
 }
 /** How far it may fly on by itself while the visitor stays where they are: it slows so gently that it never seems to stop. Not near the ground. */
 export const spareAt = (g: number) => 0.8 * ramp(4.2, CLIMB, g) * (1 - ramp(CLIMB, 5.4, g)) + 0.8 * ramp(5.9, BOARD, g) * (1 - ramp(15, 15.8, g)) + 0.16 * ramp(15.8, 16, g) * (1 - ramp(16.02, 16.24, g));

@@ -10,7 +10,8 @@ import RefreshControl from "../ui/RefreshControl";
 import Segmented from "../ui/Segmented";
 import StatusBadge from "../ui/StatusBadge";
 import { journey, travel, useJourney, type AheadMetric, type Shown } from "../world/journeyStore";
-import { clock, skyLines, visibilityLine, windLine } from "../world/words";
+import { coverOktas } from "../../metarSky";
+import { cardinal, clock, skyLines, visibilityLine, windLine } from "../world/words";
 import type { JourneyData, SkyData } from "../world/worldData";
 
 const signed = (v: number, digits: number) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v).toFixed(digits)}`;
@@ -37,6 +38,42 @@ export function ChapterBar() {
       ))}
       <span className="ch-bar-label" aria-hidden="true">{CHAPTERS[here].label}</span>
     </nav>
+  );
+}
+
+/** A reading older than this many minutes says so wherever it is shown. */
+const OLD = 90;
+/**
+ * What the airport reported and what Open-Meteo modelled, side by side, for the whole flight. Both belong to the ground at the airport and say so.
+ * A difference stands only where the two can honestly be subtracted (`measuresNow`); cloud is counted in eighths by one and in per cent by the other.
+ */
+export function Reference({ sky, measures, current, ageMinutes }: { sky: SkyData | null; measures: Measure[]; current: NepalWeatherResponse["forecast"]["current"]; ageMinutes: number | null }) {
+  // Not over the opening view, nor beside the chapter that is this comparison.
+  // On the left where the text is on the right, or low enough to leave room over it and the window frame crosses the right.
+  const left = useJourney((s) => { const c = chapterOf(s.g); return c === CH.report ? "across" : c === CH.deck || c === CH.behind ? "above" : null; });
+  const inset = useJourney((s) => chapterOf(s.g) === CH.behind); // clear of the window frame in the corner
+  const on = useJourney((s) => s.g > 1.75 && s.g < 17.2 && !(s.g > 7.7 && s.g < 9.1) && s.veil === 0);
+  const [temperature, wind, visibility] = (["temperature", "wind", "visibility"] as const).map((id) => measures.find((m) => m.id === id)!);
+  const number = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+  const obsMs = wind.obsMs ?? temperature.obsMs, fcMs = wind.fcMs ?? temperature.fcMs, from = number(current.wind_direction_10m), cover = number(current.cloud_cover);
+  const deepest = sky?.sky.kind === "layers" ? sky.sky.layers.map((l) => coverOktas(l.cover)).sort((a, b) => b[1] - a[1])[0] : undefined;
+  const value = (m: Measure, side: "obs" | "fc") => { const v = m[side]; return v === null ? "–" : `${v.toFixed(m.digits)} ${m.unit}`; };
+  const columns: Array<{ name: string; obs: string; fc: string; apart: string }> = [
+    { name: "Temperature", obs: value(temperature, "obs"), fc: value(temperature, "fc"), apart: temperature.diff === null ? "–" : `${signed(temperature.diff, 1)} °C` },
+    { name: "Wind", obs: sky ? windLine(sky).replace("From the ", "").replace(",", "") : "–", fc: wind.fc === null ? "–" : `${from === null ? "" : `${cardinal(from)} `}${wind.fc} km/h`, apart: wind.diff === null ? "–" : `${signed(wind.diff, 0)} km/h` },
+    { name: "Visibility", obs: sky ? visibilityLine(sky) : "–", fc: value(visibility, "fc"), apart: visibility.diff === null ? "–" : `${signed(visibility.diff, 1)} km` },
+    { name: "Cloud", obs: deepest ? `${[...new Set(deepest)].join("–")} of 8` : sky?.sky.kind === "clear" ? "None" : "–", fc: cover === null ? "–" : `${Math.round(cover)}%`, apart: "–" },
+  ];
+  return (
+    <table className="ch-ref" data-on={on ? "" : undefined} data-left={left ?? undefined} data-inset={inset ? "" : undefined} data-world-avoid={on ? "" : undefined}>
+      <caption>On the ground at the airport, not at the aircraft.{temperature.fcMs !== null && temperature.fcMs !== fcMs && ` Open-Meteo temperature is for ${clock(temperature.fcMs)}.`}{ageMinutes !== null && ageMinutes > OLD && ` Old report: ${formatRelativeMinutes(ageMinutes).toLowerCase()}.`}</caption>
+      <thead><tr><td />{columns.map((c) => <th key={c.name} scope="col">{c.name}</th>)}</tr></thead>
+      <tbody>
+        <tr className="is-obs"><th scope="row">VNKT<span> report</span> <time>{obsMs === null ? "no time" : clock(obsMs)}</time></th>{columns.map((c) => <td key={c.name}>{c.obs}</td>)}</tr>
+        <tr className="is-fc"><th scope="row">Open-Meteo <time>{fcMs === null ? "no time" : clock(fcMs)}</time></th>{columns.map((c) => <td key={c.name}>{c.fc}</td>)}</tr>
+        <tr className="is-apart"><th scope="row">Model <span>minus report</span><i aria-hidden="true">− report</i></th>{columns.map((c) => <td key={c.name}>{c.apart}</td>)}</tr>
+      </tbody>
+    </table>
   );
 }
 

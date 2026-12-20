@@ -3,11 +3,12 @@
  * Literal: every height, the layout of the airport (see airport.ts), the direction of the light.
  * Illustrative: ground cover, which follows height and slope, and the lights of the city at night.
  */
-import { BufferAttribute, BufferGeometry, Box3, DataTexture, DataUtils, Float32BufferAttribute, Group, HalfFloatType, LinearFilter, LinearMipmapLinearFilter, Mesh, NoBlending, OrthographicCamera, PlaneGeometry, RedFormat, RepeatWrapping, RGBAFormat, Scene, ShaderMaterial, Sphere, UnsignedByteType, Vector2, Vector3, WebGLRenderTarget, type WebGLRenderer } from "three";
+import { BufferAttribute, BufferGeometry, Box3, DataTexture, DataUtils, Float32BufferAttribute, Group, HalfFloatType, LinearFilter, LinearMipmapLinearFilter, Mesh, NoBlending, OrthographicCamera, PlaneGeometry, RedFormat, RepeatWrapping, RGBAFormat, Scene, ShaderMaterial, Sphere, UnsignedByteType, Vector2, Vector3, WebGLRenderTarget, type PerspectiveCamera, type WebGLRenderer } from "three";
 import { clamp01, ramp } from "../../../journey";
 import { RAD, seeded, type Palette } from "../kit";
 import { noiseMaps, SKY, type Light } from "./air";
-import { CITY_KM, CITY_SHADE, createAirport, frameOf, outsideFence, type Layout, paint } from "./airport";
+import { CITY_KM, CITY_SHADE, createAirport, frameOf, HALF, outsideFence, type Layout, paint } from "./airport";
+import { createGrass, GROUNDS, groundsOf, PAVED, SUNLIT, turfMap } from "./grounds";
 
 /** Degrees from the centre, south to north and west to east; `steps` are metres, each from the sample before it. */
 interface Grid { lat: number[]; lon: number[]; rows: number; cols: number; steps: number[] }
@@ -114,16 +115,22 @@ const VERT = /* glsl */ `
   }
 `;
 const FRAG = /* glsl */ `
+  #define LOOK(map, at) texture2D(map, at)
+  #define GRAIN fwidth(rw.x)
+  #define PLANE 2
   ${SKY} ${CITY_SHADE}
-  uniform sampler2D uNoise, uBumps, uShade, uRoofs, uField, uCore, uNums; uniform vec4 uCoreBox; uniform vec4 uFrame; uniform vec2 uHalf, uRunway;
+  uniform sampler2D uNoise, uBumps, uShade, uRoofs, uField, uCore, uLots, uNums; uniform vec4 uCoreBox, uLotsBox; uniform vec4 uFrame; uniform vec2 uHalf, uRunway;
   uniform vec3 uKey, uKeyColor, uAmbient, uEye, uObs, uGround; uniform vec2 uDrift;
   uniform sampler2D uPlane; uniform mat4 uPlaneView; uniform float uPlaneOn, uPlaneSoft;
   uniform float uNight, uTime, uSpeed, uThreshold, uCover, uHaze, uRange, uPulse, uVis, uVeil, uSpan, uEdge, uLow, uSweep, uLit;
   varying float vH, vOpen, vUp, vDepth; varying vec3 vN, vAt;
   float over(float v, float a, float b, float w) { return clamp((v - a) / w + 0.5, 0.0, 1.0) * clamp((b - v) / w + 0.5, 0.0, 1.0); }
+  ${GROUNDS} ${PAVED} ${SUNLIT}
+  /** A finer picture of part of the field, with how far inside it this place is. */
+  vec4 finer(vec4 laid, sampler2D map, vec4 box, vec2 rw) { vec2 at = (rw - box.xz) / (box.yw - box.xz), rim = min(at, 1.0 - at); return mix(laid, texture2D(map, clamp(at, 0.0, 1.0)), smoothstep(0.0, 0.05, min(rim.x, rim.y))); }
   /** Paint on the runway, in metres across and along from its middle: edge and centre lines, threshold bars, number, touchdown and aiming marks. */
-  float runwayPaint(vec2 m, float half_) {
-    float x = abs(m.x), d = half_ - abs(m.y), wx = fwidth(m.x) + 1e-3, wy = fwidth(m.y) + 1e-3;
+  float runwayPaint(vec2 m, vec2 dx, vec2 dy, float half_) {
+    float x = abs(m.x), d = half_ - abs(m.y), wx = abs(dx.x) + abs(dy.x) + 1e-3, wy = abs(dx.y) + abs(dy.y) + 1e-3;
     float on = over(x, 21.2, 22.1, wx);
     on = max(on, over(x, -1.0, 0.45, wx) * step(78.0, d) * mix(0.6, over(mod(m.y, 50.0), 10.0, 40.0, wy), 1.0 - smoothstep(12.0, 40.0, wy)));
     on = max(on, over(d, 6.0, 36.0, wy) * over(x, 1.8, 21.0, wx) * mix(0.5, over(mod(x, 3.6), 1.8, 3.6, wx), 1.0 - smoothstep(1.0, 3.0, wx)));
@@ -133,7 +140,7 @@ const FRAG = /* glsl */ `
     // The number reads for a pilot landing toward it.
     vec2 n = vec2(m.x * -sign(m.y), d - 48.0) / vec2(9.4, 9.4); bool north = m.y > 0.0;
     vec2 uvN = vec2((n.x + 0.5 + (north ? 1.0 : 0.0)) * 0.5, n.y); float inside = step(abs(n.x), 0.49) * step(0.0, n.y) * step(n.y, 1.0);
-    return max(on, textureGrad(uNums, uvN, vec2(dFdx(m.x), dFdx(m.y)) / vec2(18.8, 9.4), vec2(dFdy(m.x), dFdy(m.y)) / vec2(18.8, 9.4)).r * inside);
+    return max(on, textureGrad(uNums, uvN, dx / vec2(18.8, 9.4), dy / vec2(18.8, 9.4)).r * inside);
   }
   void main() {
     vec2 q = vAt.xz; float r = length(q);
@@ -183,32 +190,25 @@ const FRAG = /* glsl */ `
     if (max(abs(rw.x) - uHalf.x, abs(rw.y) - uHalf.y) < 0.0) {
       laid = texture2D(uField, rw / (2.0 * uHalf) + 0.5);
       laid *= 1.0 - smoothstep(0.85, 1.0, max(abs(rw.x) / uHalf.x, abs(rw.y) / uHalf.y));
-      // Near the terminal the same picture again, finer.
-      vec2 core = (rw - uCoreBox.xz) / (uCoreBox.yw - uCoreBox.xz), rim = min(core, 1.0 - core); float in1 = smoothstep(0.0, 0.05, min(rim.x, rim.y));
-      vec4 fine = texture2D(uCore, clamp(core, 0.0, 1.0)); laid = mix(laid, fine, in1);
-      // Grain finer than either, only where the eye is close enough to see it.
-      float close1 = 1.0 - smoothstep(0.15, 0.9, vDepth); vec3 g1 = texture2D(uNoise, rw * 9.0).rgb, g2 = texture2D(uNoise, rw * 61.0).rgb;
-      float green = smoothstep(0.02, 0.10, laid.g - laid.b * 1.12);
-      hard = laid.a * (1.0 - green);
-      laid.rgb = mix(vec3(dot(laid.rgb, vec3(0.3, 0.6, 0.1))), laid.rgb, 1.0 - 0.3 * green);
-      laid.rgb *= 1.0 + close1 * ((g1.r - 0.5) * mix(0.35, 0.9, green) + (g2.g - 0.5) * mix(0.35, 0.9, green));
+      // Near the terminal and over the car parks the same picture again, finer.
+      laid = finer(finer(laid, uLots, uLotsBox, rw), uCore, uCoreBox, rw);
+      // The picture gives the tone; what is paved and what grows is told apart by distance to the edge, which stays sharp.
+      vec4 pave = texture2D(uPave, rw / (2.0 * uHalf) + 0.5); vec2 m = rw * 1000.0; vec3 pic = laid.rgb / max(laid.a, 0.01);
+      float edge = (pave.r - 0.50196) * 25.5, on = clamp(0.5 - edge / (fwidth(edge) + 0.02), 0.0, 1.0);
+      vec3 turf = lawn(pic, pave, edge, rw), t1 = texture2D(uTurf, m / 2.7).rgb, t2 = texture2D(uTurf, vec2(m.x * 0.8 - m.y * 0.6, m.x * 0.6 + m.y * 0.8) / 13.0).rgb, t3 = texture2D(uTurf, vec2(m.x * 0.5 + m.y * 0.866, m.y * 0.5 - m.x * 0.866) / 47.0).rgb;
+      turf *= (0.26 + 0.55 * t1.r + 0.30 * t2.g + 0.30 * t2.r + 0.62 * t3.r) * (1.0 - 0.3 * smoothstep(0.35, 0.0, edge)); // blades and clumps; and the small shade where it meets paving
+      turf *= 1.0 + 0.11 * gust(q); // a gust lays the blades over and the field pales as it passes
+      hard = laid.a * on * (1.0 - smoothstep(0.26, 0.32, abs(rw.x))); // the airfield's own paving
+      laid.rgb = mix(turf, paved(pic, pave, edge, m), on) * laid.a;
       col = col * (1.0 - laid.a) + laid.rgb * (0.9 + 0.2 * c.g);
-      if (abs(rw.x) < uRunway.x && abs(rw.y) < uRunway.y) col = mix(col, vec3(0.80, 0.80, 0.77) * (0.82 + 0.3 * g1.g), runwayPaint(rw * 1000.0, uRunway.y * 1000.0) * 0.9);
+      vec2 dx = dFdx(m), dy = dFdy(m); // taken before the branch: at its rim they would be wrong, and speckle
+      if (abs(rw.x) < uRunway.x && abs(rw.y) < uRunway.y) col = mix(col, vec3(0.80, 0.80, 0.77) * (0.82 + 0.3 * texture2D(uNoise, rw * 9.0).g), runwayPaint(m, dx, dy, uRunway.y * 1000.0) * 0.9);
       n = normalize(mix(n, normalize(vN), laid.a));
     }
     float strip = smoothstep(0.004, 0.0, abs(rw.x) - uRunway.x) * smoothstep(0.004, 0.0, abs(rw.y) - uRunway.y);
 
     // Light. When the land is lowered its relief stays as shading, like a printed map.
-    float shade = mix(1.0, texture2D(uShade, q / uSpan + 0.5).r, step(max(abs(q.x), abs(q.y)), uSpan * 0.5));
-    shade = mix(1.0, shade, 0.35 + 0.65 * vUp);
-    float over = uCover > 0.001 ? smoothstep(uThreshold, uThreshold + 0.16, texture2D(uNoise, (q + uKey.xz / max(uKey.y, 0.25) * 1.6 - uDrift * uTime * uSpeed) / 46.0).a) * uCover : 0.0;
-    float sun = max(dot(n, uKey), 0.0) * shade * (1.0 - 0.72 * over);
-    if (built > 0.0) sun *= mix(1.0, cityShade(vAt + vec3(0.0, 0.002, 0.0)), built);
-    // The departing aircraft's own shadow, softer the higher it is.
-    if (uPlaneOn > 0.0) {
-      vec2 s = (uPlaneView * vec4(vAt, 1.0)).xy * 0.5 + 0.5;
-      if (max(abs(s.x - 0.5), abs(s.y - 0.5)) < 0.5) { float k = 0.0; for (int i = -2; i <= 2; i++) for (int j = -2; j <= 2; j++) k += texture2D(uPlane, s + vec2(i, j) * uPlaneSoft).r; sun *= 1.0 - 0.94 * uPlaneOn * k / 25.0; }
-    }
+    float sun = max(dot(n, uKey), 0.0) * sunlit(vAt, vUp, built);
     float open = mix(1.0, vOpen, 0.4 + 0.6 * vUp);
     vec3 lit = col * (uKeyColor * sun + uAmbient * open * (0.6 + 0.4 * n.y) * 1.15 + uKeyColor * 0.05 * open);
     vec3 view = normalize(vAt - uEye);
@@ -347,7 +347,7 @@ function build(relief: Relief, elevM: number, small: boolean) {
 export const AIRPORT_M = 1334;
 /** Everything about the ground that no weather changes, in pieces, so it can be made while the page still waits for its data. */
 export const groundwork = (terrain: Terrain, layout: Layout, small: boolean): Array<() => unknown> => [
-  noiseMaps, roofMap, () => reliefOf(terrain, layout), () => build(reliefOf(terrain, layout), AIRPORT_M, small), () => paint(layout, frameOf(layout), small),
+  noiseMaps, roofMap, turfMap, () => reliefOf(terrain, layout), () => build(reliefOf(terrain, layout), AIRPORT_M, small), () => groundsOf(layout, frameOf(layout), HALF), () => paint(layout, frameOf(layout), small),
 ];
 
 export function createLand(o: { relief: Relief; elevM: number; light: Light; palette: Palette; drift: Vector2; speed: number; threshold: number; cover: number; haze: number; visKm: number; reach: number; small: boolean; layout: Layout; pointScale: { value: number } }) {
@@ -366,7 +366,9 @@ export function createLand(o: { relief: Relief; elevM: number; light: Light; pal
       uRange: range, uPulse: { value: 0 }, uVis: { value: o.reach }, uVeil: { value: 0 }, uSpan: { value: span }, uEdge: { value: o.relief.edge }, uLow: low, uPlane: { value: null }, uPlaneView: { value: null }, uPlaneOn: { value: 0 }, uPlaneSoft: { value: 0 },
     },
   });
-  const mesh = new Group().add(...tiles.map((tile) => new Mesh(tile, material)));
+  const groundY = (x: number, z: number) => ((o.relief.heightAt(x, z) - o.elevM) / 1000) * VALLEY_STRETCH;
+  const grass = createGrass({ uniforms: material.uniforms, standing: STANDING, shade: CITY_SHADE, frame: airport.frame, grounds: groundsOf(o.layout, airport.frame, HALF), half: HALF, groundY, pointScale: o.pointScale, small: o.small });
+  const mesh = new Group().add(...tiles.map((tile) => new Mesh(tile, material)), grass.group);
   const shadeMat = new ShaderMaterial({
     vertexShader: "varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }", fragmentShader: SHADE_FRAG, blending: NoBlending, depthTest: false, depthWrite: false,
     uniforms: { uHeights: { value: heights }, uKey: { value: new Vector3() }, uSpan: { value: span } },
@@ -378,9 +380,9 @@ export function createLand(o: { relief: Relief; elevM: number; light: Light; pal
   return {
     mesh, uniforms: material.uniforms, airport,
     /** Call before drawing: refreshes the cast shadows if the light has moved. */
-    prepare(renderer: WebGLRenderer, eye: Vector3) {
-      (material.uniforms.uEye.value as Vector3).copy(eye);
-      airport.prepare(renderer);
+    prepare(renderer: WebGLRenderer, camera: PerspectiveCamera) {
+      eye.value.copy(camera.position);
+      airport.prepare(renderer); grass.look(camera, low.value);
       const key = o.light.uKey.value, was = shadeMat.uniforms.uKey.value as Vector3;
       if (key.distanceToSquared(was) < 4e-6) return;
       was.copy(key);

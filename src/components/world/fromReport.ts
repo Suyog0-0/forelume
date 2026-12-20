@@ -1,5 +1,5 @@
 import type { Observation } from "../../contracts";
-import { parseSky } from "../../metarSky";
+import { gustKmh, parseSky } from "../../metarSky";
 import { parseNptIso } from "../../simpleComparison";
 import { solarPosition } from "../../solar";
 import type { SkyData } from "./worldData";
@@ -12,6 +12,7 @@ export function skyDataFrom(o: Observation, station: { lat: number; lon: number;
     windFromDeg: o.wind_dir_deg,
     windKmh: o.wind_speed_kt === null ? null : o.wind_speed_kt * 1.852,
     windVariable: o.wind_variable,
+    gustKmh: gustKmh(o.raw_metar),
     visibilityM: o.visibility_m,
     visibilityCapped: o.visibility_capped,
     airportElevM: station.elev_m,

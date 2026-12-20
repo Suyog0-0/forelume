@@ -1,29 +1,27 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { asked, CHAPTERS, chapterOf, END, FILM, filmOf, follow, HANDS, nearestTurn, pairAt, panelAt, presence, progressAt, RESTS, restFrom, restIndex, scaleFor, STARTS, textAt, unrolled, widestPair } from "../src/journey.ts";
+import { CHAPTERS, chapterOf, END, FILM, filmOf, follow, nearestTurn, pairAt, panelAt, presence, progressAt, RESTS, scaleFor, STARTS, stopFrom, stopNear, textAt, touchReader, unrolled, wheelReader, widestPair } from "../src/journey.ts";
 
-/** Plays `hands` (seconds, and the scroll that comes in at that moment) at `fps`, and returns every place shown. */
-function play(hands: Array<[t: number, px: number]>, hand: (typeof HANDS)[keyof typeof HANDS], secs: number, from = 40, fps = 60) {
-  let at = from, speed = 0, aim = from, next = 0;
+/** Plays from one moment to another at `fps`, turning to `then` after `turn` seconds, and returns every place shown. */
+function play(from: number, to: number, secs: number, fps = 60, turn = Infinity, then = to) {
+  let at = from, speed = 0;
   const path = [at];
-  for (let f = 1; f <= secs * fps; f += 1) {
-    while (next < hands.length && hands[next][0] <= f / fps) { aim = asked(aim, at, hands[next][1], hand); next += 1; }
-    ({ at, speed } = follow(at, speed, aim, 1 / fps));
-    path.push(at);
-  }
+  for (let f = 1; f <= secs * fps; f += 1) { ({ at, speed } = follow(at, speed, f / fps > turn ? then : to, 1 / fps)); path.push(at); }
   return path;
 }
-const burst = (count: number, px: number, every: number, from = 0): Array<[number, number]> => Array.from({ length: count }, (_, i) => [from + i * every, px]);
 
-test("restFrom moves by rests from anywhere, including between two", () => {
-  assert.equal(restFrom(0, 1), 1);
-  assert.equal(restFrom(1, 1), 2.15);
-  assert.equal(restFrom(1, -1), 0);
-  assert.equal(restFrom(12.3, 1), 12.5);
-  assert.equal(restFrom(12.3, -1), 12);
-  assert.equal(restFrom(END, 1), END);
-  assert.equal(restFrom(0, -1), 0);
-  assert.equal(RESTS[restIndex(12.3)], 12);
+test("from anywhere there is a next stop, and coming home is one movement", () => {
+  assert.equal(stopFrom(0, 1), 1);
+  assert.equal(stopFrom(1, 1), 2.15);
+  assert.equal(stopFrom(1, -1), 0);
+  assert.equal(stopFrom(3.7, 1), 4.5);
+  assert.equal(stopFrom(3.7, -1), 3);
+  assert.equal(stopFrom(14.07, 1), END);
+  assert.equal(stopFrom(END, -1), 14.07);
+  assert.equal(stopFrom(14.07, 1, true), 16); // with nothing playing, the approach is a page of its own
+  assert.equal(stopFrom(END, 1), END);
+  assert.equal(stopFrom(0, -1), 0);
+  assert.equal(stopNear(filmOf(16)), 14.07);
 });
 
 test("the film runs forward only, and every rest has its own moment in it", () => {
@@ -33,37 +31,54 @@ test("the film runs forward only, and every rest has its own moment in it", () =
   for (let g = 0; g <= END; g += 0.07) assert.ok(Math.abs(progressAt(filmOf(g)) - g) < 1e-4, `back at ${g}`);
 });
 
-test("no hand can play it faster than the film, either way", () => {
-  for (const hand of Object.values(HANDS)) for (const sign of [1, -1]) for (const hands of [burst(200, 4000 * sign, 0.016), burst(60, 100 * sign, 0.016), [[0, 1e6 * sign]] as Array<[number, number]>]) {
-    const path = play(hands, hand, 5);
+test("once asked, it plays to the stop by itself, at the pace of the film, and stands there", () => {
+  for (const [from, to] of [[0, 1], [3, 4.5], [4.5, 6.5], [6.5, 4.5], [14.07, 18]]) {
+    const a = filmOf(from), b = filmOf(to), path = play(a, b, Math.abs(b - a) + 3);
+    assert.ok(Math.abs(path.at(-1)! - b) < 0.01);
     for (let i = 1; i < path.length; i += 1) assert.ok(Math.abs(path[i] - path[i - 1]) * 60 <= 1 + 1e-9, "rushed");
   }
 });
 
-test("it stops soon after the hand does, however much was asked for", () => {
-  for (const hand of Object.values(HANDS)) {
-    const path = play(burst(100, 3000, 0.02), hand, 6), released = path[120], end = path[path.length - 1];
-    assert.ok(end - released <= hand.lead + 1e-9 && end - released > 0.3, `${end - released} s still to run`);
-    assert.ok(end - path[120 + 110] < 0.07, "still running after two seconds");
-  }
-});
-
-test("turning round drops what was still owed, without a jolt", () => {
-  const path = play([...burst(50, 2000, 0.02), ...burst(50, -2000, 0.02, 1)], HANDS.wheel, 3);
-  assert.ok(Math.max(...path) - path[60] < 0.25);
+test("turning round on the way goes back to where it came from, without a jolt", () => {
+  const a = filmOf(3), path = play(a, filmOf(4.5), 10, 60, 4, a);
+  assert.ok(Math.abs(path.at(-1)! - a) < 0.01);
   for (let i = 2; i < path.length; i += 1) assert.ok(Math.abs(path[i] - 2 * path[i - 1] + path[i - 2]) * 60 < 0.3, "jolt");
-  assert.ok(path[path.length - 1] < path[60]);
 });
 
 test("it is the same film at any frame rate", () => {
-  const ends = [24, 60, 144].map((fps) => play(burst(12, 100, 0.25), HANDS.wheel, 5, 40, fps)[5 * fps]);
-  for (const e of ends) assert.ok(Math.abs(e - ends[0]) < 0.05, ends.join(" "));
+  const halfway = [24, 60, 144].map((fps) => play(40, 60, 8, fps)[8 * fps]);
+  for (const e of halfway) assert.ok(Math.abs(e - halfway[0]) < 0.05, halfway.join(" "));
 });
 
-test("a small movement of a finger moves it a little, and the same on every screen", () => {
-  const small = play([[0, 24]], HANDS.phone, 2), end = small[small.length - 1] - 40;
-  assert.ok(end > 0.05 && end < 0.15);
-  assert.ok(play([[0, 300]], HANDS.phone, 3).at(-1)! - 40 <= HANDS.phone.lead + 1e-9);
+test("one wheel gesture is one request, however hard and with all its momentum", () => {
+  const read = wheelReader(), asks: number[] = [];
+  for (let t = 0, v = 300; t < 2000; t += 16, v *= 0.96) asks.push(read(v, t, -1)); // a hard trackpad flick and its tail
+  assert.equal(asks.filter((a) => a !== 0).length, 1);
+  assert.equal(read(100, 2400, 900), 1); // after a pause, a new one
+  assert.equal(read(-4, 2420, -1), 0);   // a twitch is not a turn
+  assert.equal(read(-100, 2440, -1), -1);
+  assert.equal(wheelReader()(12, 0, 900), 0);
+});
+
+test("scrolling on without a pause asks again only once the view has been standing", () => {
+  const read = wheelReader();
+  assert.equal(read(100, 0, 900), 1);
+  for (let t = 50; t < 5000; t += 50) assert.equal(read(100, t, -1), 0);
+  assert.equal(read(100, 5000, 100), 0);
+  assert.equal([1, 2, 3].map((i) => read(100, 5000 + i * 50, 600)).filter((a) => a === 1).length, 1);
+});
+
+test("a swipe asks once, a slip of the finger not at all, and turning back takes it back", () => {
+  const swipe = (dx: number, dy: number, ms: number) => { const f = touchReader(), out: number[] = []; f.down(200, 600, 0); for (let i = 1; i <= 10; i += 1) out.push(f.move(200 + (dx * i) / 10, 600 - (dy * i) / 10)); out.push(f.up(ms)); return out.filter((d) => d !== 0); };
+  assert.deepEqual(swipe(0, 8, 120), []);
+  assert.deepEqual(swipe(2, 30, 400), []);   // slow and short
+  assert.deepEqual(swipe(2, 24, 40), [1]);   // short but flicked
+  assert.deepEqual(swipe(5, 80, 300), [1]);
+  assert.deepEqual(swipe(5, 700, 200), [1]); // long and hard is still one
+  assert.deepEqual(swipe(-5, -80, 300), [-1]);
+  assert.deepEqual(swipe(90, 60, 200), []);  // sideways turns the view
+  const f = touchReader(); f.down(0, 500, 0);
+  assert.equal(f.move(0, 400), 1); assert.equal(f.move(0, 430), 0); assert.equal(f.move(0, 460), -1); assert.equal(f.up(900), 0);
 });
 
 test("no two chapters show text at once, and each is fully there at its rests", () => {

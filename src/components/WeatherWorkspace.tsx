@@ -42,6 +42,11 @@ function windowForPreset(stations: AnalysisStation[], preset: Exclude<PeriodPres
   return { from: dateField(new Date(end.getTime() - days * 86400000)), to: dateField(end) };
 }
 
+const analysisParams = (mode: Mode, variable: Variable, icaos: string[], from: string, to: string, lead: number) =>
+  new URLSearchParams({ mode, variable, icaos: icaos.join(","), from: new Date(from).toISOString(), to: new Date(to).toISOString(), lead: String(lead) });
+/** What this page asks for when it opens. */
+export const openingAnalysis = (stations: AnalysisStation[]) => { const { from, to } = windowForPreset(stations, "7d", "history"); return analysisParams("history", "temp", ["VNKT"], from, to, 6); };
+
 export default function WeatherWorkspace({ stations, active: activeExperience = true }: { stations: AnalysisStation[]; active?: boolean }) {
   const [selected, setSelected] = useState<string[]>(["VNKT"]);
   const [mode, setMode] = useState<Mode>("history");
@@ -72,14 +77,7 @@ export default function WeatherWorkspace({ stations, active: activeExperience = 
       setError("");
       return;
     }
-    const params = new URLSearchParams({
-      mode: effectiveMode,
-      variable,
-      icaos: selected.join(","),
-      from: start.toISOString(),
-      to: end.toISOString(),
-      lead: String(lead),
-    });
+    const params = analysisParams(effectiveMode, variable, selected, from, to, lead);
     const cacheKey = `/api/compare?${params}`;
     const cached = getCachedResponse<WeatherAnalysisResponse>(cacheKey);
     if (cached) {

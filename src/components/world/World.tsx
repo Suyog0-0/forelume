@@ -13,10 +13,10 @@ const MOTION_KEY = "forelume:scene-motion";
 /** What in each view is measured and what is not. Shown with the scene, always. */
 const NOTES: Record<PageId, string> = {
   simple: "", // each chapter carries its own note
-  detailed: "Heights are to scale. The moving ring is a guide, not a sounding.",
-  live: "Each slat joins a measurement to the model at that moment. The steeper it tilts, the bigger the error.",
+  detailed: "Heights are drawn about 3.8 times steeper than the land's width. The moving ring is a guide and cloud shapes are illustrative.",
+  live: "Each blade spans from the measurement to the model at that moment: the longer it is, the bigger the error.",
   history: "One ridge per day, midnight to midnight, newest in front. Breaks are reports that were never stored.",
-  scoreboard: "Arm length is average error: shorter is better. The turning is not data.",
+  scoreboard: "Bar length is average error: shorter is better. The steel stop is the error of repeating the last report. The gauge's movement is not data.",
   operations: "Parts move only while their layer reports working. Packets show the route, not live traffic.",
 };
 

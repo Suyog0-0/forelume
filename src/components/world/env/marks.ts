@@ -12,8 +12,8 @@ export interface Marked { group: Group; /** 0 to 1. */ set(v: number): void }
 const fader = (parts: Array<{ opacity: number }>) => { const full = parts.map((m) => m.opacity); return (v: number) => parts.forEach((m, i) => { m.opacity = full[i] * v; }); };
 
 /** How tall the eighths stand, so they are seen from the side as well as from below, in km. */
-const TALL = 0.07;
-/** The ring at a cloud base: eight parts, as many of them solid as the report counts eighths of sky covered. A range ends in a lighter one. */
+const TALL = 0.12;
+/** The ring at a cloud base: eight parts, as many of them solid as the report counts eighths of sky covered. A range ends in a lighter one, and the clear ones are only outlined in a tint. */
 export function baseRing(y: number, cover: CloudCover | null, radius: number, ink: Color): Marked {
   const group = new Group(), [least, most] = cover ? coverOktas(cover) : [8, 8];
   const thin = [0, TALL].map((up) => polyline(circle(radius, y + up, 96), ink, { width: 1.1, opacity: 0.55 }));
@@ -27,7 +27,7 @@ export function baseRing(y: number, cover: CloudCover | null, radius: number, in
     const geo = new BufferGeometry(); geo.setAttribute("position", new Float32BufferAttribute(pos, 3)); geo.setIndex(index);
     return new Mesh(geo, new MeshBasicMaterial({ color: ink, transparent: true, opacity, side: DoubleSide, depthWrite: false }));
   };
-  const bands = [...(least > 0 ? [part(0, least, 0.92)] : []), ...(most > least ? [part(least, most, 0.4)] : [])];
+  const bands = [...(least > 0 ? [part(0, least, 0.92)] : []), ...(most > least ? [part(least, most, 0.5)] : []), ...(most < 8 ? [part(most, 8, 0.13)] : [])];
   group.add(...thin, ...bands);
   return { group, set: fader([...thin, ...bands].map((l) => l.material)) };
 }

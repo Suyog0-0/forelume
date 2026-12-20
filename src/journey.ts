@@ -5,8 +5,8 @@
  * Progress `g` runs 0 to 18. Chapter i is on stage from 2i to 2i + 1, and 2i + 1 to 2i + 2 is the
  * stretch where it leaves and the next one arrives.
  *
- * Under it lies a film with a length in seconds. Whatever moves the page moves the place in the film that is asked for, and the
- * journey goes there no faster than a second of film a second, either way. So nothing can be rushed, however hard someone scrolls.
+ * Under it lies a film with a length in seconds. A gesture asks for the next place to stop; from then on the film plays by the clock,
+ * at its own pace, until it is there. So nothing stops halfway when a hand does, and nothing can be rushed, however hard someone scrolls.
  */
 import type { NepalWeatherResponse } from "./contracts";
 import { parseNptIso, type ComparisonSummary } from "./simpleComparison.ts";
@@ -45,17 +45,24 @@ export const monotone = (xs: number[]) => (ys: number[]) => {
 /** Where the journey can stand still: the composed views. */
 export const RESTS = [0, 1, 2.15, 2.5, 3, 4.5, 6.5, 8.4, 10.55, 11, 12, 12.5, 13, 14.07, 16, 17, 18] as const;
 /** The least seconds each stretch between two rests takes, whoever asks and however hard: the pace it was made for. */
-export const STRETCH = [8.5, 5, 3.4, 4.6, 14, 10, 4.2, 5, 3.6, 6, 5, 5, 4.6, 13, 19, 21] as const;
-/** Seconds each rest lasts when it is passed over. The last day is given the longest, as it must have been seen before the way home begins. */
-const DWELL = [0, 0.5, 0.4, 0.4, 0.5, 0.3, 0.6, 0.7, 0.4, 1.8, 0.5, 0, 0.5, 0.8, 1, 0, 0] as const;
+export const STRETCH = [8.5, 5, 3.4, 4.6, 14, 10, 4.2, 5, 3.6, 6, 5, 5, 4.6, 13, 19, 17] as const;
+/** Where it comes to a stop. Coming home is one movement: the approach and the rollout are passed, never stopped at. */
+const COMPOSED = RESTS.filter((r) => r < 16 || r === END), STILLS = RESTS.filter((r) => r !== 17);
+/** The next stop from `g`, onward (1) or back (-1). With reduced motion nothing plays, so the approach is a stop too. */
+export function stopFrom(g: number, dir: number, still = false): number {
+  const stops = still ? STILLS : COMPOSED;
+  return dir > 0 ? stops.find((r) => r > g + 1e-6) ?? END : stops.filter((r) => r < g - 1e-6).at(-1) ?? 0;
+}
+/** The stop nearest to a moment of the film. */
+export const stopNear = (film: number, still = false): number => (still ? STILLS : COMPOSED).reduce<number>((best, r) => (Math.abs(filmOf(r) - film) < Math.abs(filmOf(best) - film) ? r : best), 0);
 /** When each rest begins, in seconds of film, and how long the whole film is. */
-export const STARTS: readonly number[] = STRETCH.reduce<number[]>((at, secs, i) => [...at, at[i] + DWELL[i] + secs], [0]);
+export const STARTS: readonly number[] = STRETCH.reduce<number[]>((at, secs, i) => [...at, at[i] + secs], [0]);
 export const FILM = STARTS[STARTS.length - 1];
 
 /** How many rests along the way a moment of the film is, fractions included. */
 export function alongAt(t: number): number {
   const i = STARTS.findIndex((s) => s > t) - 1;
-  return t <= 0 ? 0 : i < 0 ? STRETCH.length : i + clamp01((t - STARTS[i] - DWELL[i]) / STRETCH[i]);
+  return t <= 0 ? 0 : i < 0 ? STRETCH.length : i + clamp01((t - STARTS[i]) / STRETCH[i]);
 }
 /**
  * How progress runs between two rests, for a share `u` of the way: off at once, then most of it to settle. Some go evenly instead:
@@ -80,7 +87,7 @@ export function filmOf(g: number): number {
   if (g <= RESTS[i]) return STARTS[i];
   if (g >= RESTS[i + 1]) return STARTS[i + 1];
   for (let k = 0; k < 24; k += 1) { const mid = (lo + hi) / 2; if (RUNS[i](mid) < g) lo = mid; else hi = mid; }
-  return STARTS[i] + DWELL[i] + STRETCH[i] * ((lo + hi) / 2);
+  return STARTS[i] + STRETCH[i] * ((lo + hi) / 2);
 }
 
 /** From one rest to the next: it answers at once, then takes most of its time to settle. */
@@ -89,53 +96,77 @@ function settling(from: number, to: number): (u: number) => number {
   return (u) => { const w = 1 - (1 - clamp01(u)) ** 1.35; return u >= 1 ? to : from + v * w + (10 * d - 6 * v) * w ** 3 + (-15 * d + 8 * v) * w ** 4 + (6 * d - 3 * v) * w ** 5; };
 }
 
-/** How hard the journey is drawn to the place asked for, per second, and how soon it takes up a speed, in seconds. Together they settle without a swing. */
-const DRAW = 2, TAKE_UP = 0.12;
+/** How firmly it brakes, in film seconds per second squared, and how soon it takes up a speed, in seconds. Together they settle without a swing. */
+const BRAKE = 1.2, TAKE_UP = 0.12;
 /**
  * One step of the journey toward the moment asked for, in seconds of film. It gathers way and loses it again softly and turns round without a
- * jolt, and never runs faster than the film itself, whatever is asked. The same in any number of frames.
+ * jolt, and never runs faster than `pace`, whatever is asked. The same in any number of frames.
  */
-export function follow(at: number, speed: number, aim: number, dt: number): { at: number; speed: number } {
+export function follow(at: number, speed: number, aim: number, dt: number, pace = 1): { at: number; speed: number } {
   const parts = Math.max(1, Math.ceil(dt * 120)), h = dt / parts, take = 1 - Math.exp(-h / TAKE_UP);
   for (let i = 0; i < parts; i += 1) {
-    speed += (Math.max(-1, Math.min(1, DRAW * (aim - at))) - speed) * take;
+    const left = aim - at;
+    speed += (Math.sign(left) * Math.min(pace, Math.sqrt(2 * BRAKE * Math.abs(left))) - speed) * take;
     const next = at + speed * h;
-    if ((aim - at) * (aim - next) <= 0 && Math.abs(speed) < 0.3) return { at: aim, speed: 0 };
+    if (left * (aim - next) <= 0 && Math.abs(speed) < 0.3) return { at: aim, speed: 0 };
     at = next;
   }
   return { at, speed };
 }
-
 /**
- * How each kind of hand moves the film. `px`: scroll for one second of it. `lead`: how many seconds may still be asked for beyond where it is,
- * so it stops soon after the hand does. `slop`: scroll at the start of a gesture that is no intention yet. `after`: how much may follow once a finger is lifted.
- * All in CSS px, never in screen heights, so a swipe does the same on a small phone and a tall one.
+ * The pace at a moment of the film: a second a second. Only going back, where the view had long settled before the film reached its stop,
+ * is that stillness gone through quicker, or a gesture back would seem to do nothing.
  */
-export interface Hand { px: number; lead: number; slop: number; after: number }
-export const HANDS = {
-  wheel: { px: 100, lead: 1.1, slop: 0, after: Infinity },
-  trackpad: { px: 130, lead: 0.9, slop: 2, after: Infinity },
-  arrows: { px: 60, lead: 0.9, slop: 0, after: Infinity },
-  phone: { px: 190, lead: 0.7, slop: 8, after: 2 },
-  tablet: { px: 210, lead: 0.8, slop: 8, after: 2.2 },
-} satisfies Record<string, Hand>;
-/** Where a hand's scroll of `px` takes the moment asked for. Turning round drops what was still owed the other way. */
-export function asked(aim: number, at: number, px: number, hand: Hand): number {
-  const from = px * (aim - at) < 0 ? at : aim;
-  return Math.min(FILM, Math.max(0, Math.max(at - hand.lead, Math.min(at + hand.lead, from + px / hand.px))));
+export const paceAt = (film: number, back: boolean) => (back ? 1 + 1.8 * (1 - ramp(0.02, 0.1, Math.abs(progressAt(film) - progressAt(film - 0.5)))) : 1);
+
+/** Wheel and trackpad: so many px are meant; a pause this long (ms) ends a gesture; and scrolling on without one asks again only after a rest (ms) and this much more. */
+const MEANT = 30, PAUSE = 160, REST = 500, ONWARD = 160;
+/**
+ * Reads wheel steps as intentions. One gesture, with all the momentum a trackpad sends after it, is one request.
+ * `rested` is how long the journey has stood still, in ms, or -1 while it moves. Returns 1 (onward), -1 (back) or 0.
+ */
+export function wheelReader(): (dy: number, now: number, rested: number) => number {
+  let dir = 0, sum = 0, back = 0, spent = false, last = -Infinity;
+  return (dy, now, rested) => {
+    if (now - last > PAUSE) { dir = 0; sum = back = 0; spent = false; }
+    last = now;
+    const way = Math.sign(dy);
+    if (way === 0) return 0;
+    if (dir === 0) dir = way;
+    if (way !== dir) { // turned round, once it is more than a twitch
+      back += Math.abs(dy);
+      if (back < MEANT) return 0;
+      dir = way; sum = back; back = 0; spent = false;
+    } else { back = 0; sum += Math.abs(dy); }
+    if (spent && rested < REST) { sum = 0; return 0; }
+    if (sum < (spent ? ONWARD : MEANT)) return 0;
+    spent = true; sum = 0;
+    return dir;
+  };
 }
 
-/** Scroll this short is a nudge, not an intention. */
-export const NUDGE_PX = 34;
+/** A finger: px that are meant, px of a quick flick and its least speed (px/ms), px back that turn it round, and how upright it must be. */
+const SWIPE = 36, FLICK = 16, FLICK_SPEED = 0.4, TURN_BACK = 48, UPRIGHT = 1.3;
+/** Reads one finger as intentions, in CSS px, so a swipe does the same on a small phone and a tall one. One touch is one request, unless it turns round. */
+export function touchReader() {
+  let x0 = 0, y0 = 0, t0 = 0, far = 0, dir = 0, x = 0, y = 0;
+  const upright = () => Math.abs(y0 - y) > UPRIGHT * Math.abs(x0 - x);
+  return {
+    down(px: number, py: number, now: number) { x0 = x = px; y0 = y = py; t0 = now; dir = 0; },
+    move(px: number, py: number): number {
+      x = px; y = py;
+      if (dir === 0) { if (Math.abs(y0 - y) < SWIPE || !upright()) return 0; dir = Math.sign(y0 - y); far = y; return dir; }
+      far = dir > 0 ? Math.min(far, y) : Math.max(far, y);
+      if (Math.abs(y - far) < TURN_BACK) return 0;
+      dir = -dir; far = y;
+      return dir;
+    },
+    up(now: number): number { const d = y0 - y; return dir === 0 && Math.abs(d) >= FLICK && Math.abs(d) / Math.max(1, now - t0) >= FLICK_SPEED && upright() ? Math.sign(d) : 0; },
+  };
+}
 
 /** The last rest at or before `g`: the one its scroll position belongs to. */
 export const restIndex = (g: number) => RESTS.reduce<number>((best, r, i) => (r <= g + 1e-6 ? i : best), 0);
-/** `steps` rests onward (or back, when negative) from wherever `g` is, including between two rests. */
-export function restFrom(g: number, steps: number): number {
-  if (steps === 0) return g;
-  const i = steps > 0 ? restIndex(g) + steps : RESTS.findIndex((r) => r >= g - 1e-6) + steps;
-  return RESTS[Math.max(0, Math.min(RESTS.length - 1, i))];
-}
 /** The chapter being read: it changes halfway through the stretch between two. */
 export const chapterOf = (g: number) => Math.min(CHAPTERS.length - 1, Math.floor((g + 0.5) / 2));
 /** 0 to 1 within a chapter's pinned stretch. */
@@ -231,10 +262,10 @@ const TEXT: ReadonlyArray<readonly [number, number]> = [[0, 1], [2.15, 3], [4.5,
 export const chapterStart = (chapter: number) => TEXT[chapter][0];
 /** How far a chapter's text is there, and whether it is on its way in or out: the scene has the middle of each crossing to itself. */
 /** How long before its first rest a chapter's panel and then its text begin to come, and are there. The take-off has nearly all its movement just before its own. */
-const LEAD = (chapter: number) => (chapter === 2 ? [0.04, 0.012, 0.025, 0.001] : chapter === 3 ? [0.52, 0.2, 0.42, 0.05] : chapter === 8 ? [0.2, 0.08, 0.14, 0.01] : chapter === 9 ? [0.26, 0.1, 0.18, 0.01] : [0.7, 0.25, 0.46, 0.06]);
+const LEAD = (chapter: number) => (chapter === 2 ? [0.04, 0.012, 0.025, 0.001] : chapter === 3 ? [0.52, 0.2, 0.42, 0.05] : chapter === 8 ? [0.36, 0.2, 0.3, 0.14] : chapter === 9 ? [0.26, 0.1, 0.18, 0.01] : [0.7, 0.25, 0.46, 0.06]);
 export const arriving = (g: number, chapter: number) => (chapter === 0 ? 1 : ramp(TEXT[chapter][0] - LEAD(chapter)[2], TEXT[chapter][0] - LEAD(chapter)[3], g));
 /** How long after its last rest the text and then the panel are gone. The flight deck is left quickly, so its text goes with the displays. */
-const LAG = (chapter: number) => (chapter === 7 ? [0.01, 0.16, 0.04, 0.22] : chapter === 8 ? [0.03, 0.2, 0.05, 0.26] : [0.05, 0.5, 0.2, 0.62]);
+const LAG = (chapter: number) => (chapter === 7 ? [0.01, 0.16, 0.04, 0.22] : chapter === 8 ? [0.24, 0.38, 0.26, 0.42] : [0.05, 0.5, 0.2, 0.62]);
 export const leaving = (g: number, chapter: number) => ramp(TEXT[chapter][1] + LAG(chapter)[0], TEXT[chapter][1] + LAG(chapter)[1], g);
 export const textAt = (g: number, chapter: number) => arriving(g, chapter) * (1 - leaving(g, chapter));
 

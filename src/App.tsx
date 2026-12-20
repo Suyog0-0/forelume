@@ -23,10 +23,15 @@ import "./styles/world.css";
 
 const loadSimpleWeather = () => import("./components/SimpleWeather");
 const loadDetailedWeather = () => import("./components/DetailedWeather");
+const warm = (page: PageId) => void loadDetailedWeather().then((m) => m.warmPage(page)).catch(() => undefined);
 const SimpleWeather = lazy(loadSimpleWeather);
 const DetailedWeather = lazy(loadDetailedWeather);
 
 export type { PageId };
+
+/** The phone's bar holds the first four; the rest are one tap further, with room to say what they are. */
+const IN_BAR = 4;
+const MORE: Partial<Record<PageId, string>> = { scoreboard: "How close each model has come", operations: "Whether the app and its sources work" };
 
 const prefersReducedMotion = () => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -114,6 +119,10 @@ export default function App() {
     // Both page bundles are small; fetch the other one while idle so a switch never waits on the network.
     const idle = window.requestIdleCallback ?? ((cb: () => void) => window.setTimeout(cb, 1500));
     idle(() => { void loadSimpleWeather(); void loadDetailedWeather(); });
+    // Then, unless the visitor saves data, what the other pages open with: a touch comes too late to ask ahead as a pointer's hover does.
+    if ((navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData) return;
+    const timer = window.setTimeout(() => idle(() => PAGES.forEach((p) => warm(p.id))), 6000);
+    return () => window.clearTimeout(timer);
   }, []);
 
   useEffect(() => {
@@ -138,14 +147,17 @@ export default function App() {
     return () => window.removeEventListener("hashchange", sync);
   }, [scrollToPageTop]);
 
+  const tucked = PAGES.slice(IN_BAR).find((item) => item.id === page);
   const navLinks = (withIcon: boolean) =>
-    PAGES.map((item, index) => (
+    (withIcon ? PAGES.slice(0, IN_BAR) : PAGES).map((item, index) => (
       <a
         key={item.id}
         className="nav-link"
         href={`#${item.id}`}
         aria-current={page === item.id ? "page" : undefined}
-        // Weather · Verification · System: a hairline marks where each group starts.
+        onPointerEnter={() => warm(item.id)}
+        onFocus={() => warm(item.id)}
+        // Weather · Verification · System: more room where each group starts.
         data-group-start={index > 0 && PAGES[index - 1].group !== item.group ? "" : undefined}
       >
         {withIcon && <NavigationIcon name={item.icon} size={21} />}
@@ -216,7 +228,21 @@ export default function App() {
           )}
         </Suspense>
       </main>
-      <nav className={page === "simple" && night ? "bottomnav night" : "bottomnav"} aria-label="Mobile navigation">{navLinks(true)}</nav>
+      <nav className={page === "simple" && night ? "bottomnav night" : "bottomnav"} aria-label="Mobile navigation">
+        {navLinks(true)}
+        <button type="button" className="nav-link" popoverTarget="nav-more" data-current={tucked ? "" : undefined} aria-label={tucked ? `More pages, ${tucked.label} is open` : "More pages"}>
+          <NavigationIcon name={tucked?.icon ?? "more"} size={21} />
+          <span className="nav-name" data-name={tucked?.short ?? "More"}><span>{tucked?.short ?? "More"}</span></span>
+        </button>
+        <div id="nav-more" className="nav-more" popover="auto">
+          {PAGES.slice(IN_BAR).map((item) => (
+            <a key={item.id} href={`#${item.id}`} aria-current={page === item.id ? "page" : undefined} onClick={(e) => e.currentTarget.parentElement?.hidePopover()}>
+              <NavigationIcon name={item.icon} size={22} />
+              <span><b>{item.label}</b><small>{MORE[item.id]}</small></span>
+            </a>
+          ))}
+        </div>
+      </nav>
     </>
   );
 }

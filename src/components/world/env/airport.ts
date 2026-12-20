@@ -4,7 +4,7 @@
  * After photographs (Wikimedia Commons): the terminal's brick storeys, glazed bays, blue roof edge and lattice roof, the pale tower,
  * the masts on the apron, and the words of the sign and where they stand. The sign is drawn about three times its real width, to be read from the runway.
  * Runway markings follow the ICAO pattern for a runway this size. Illustrative: building heights where none is mapped, parked aircraft,
- * buses and trees. The page says so.
+ * buses, cars and trees. The page says so.
  */
 import { TAXI } from "../../../flight";
 import {
@@ -14,18 +14,20 @@ import {
 } from "three";
 import { seeded } from "../kit";
 import { SKY, type Light } from "./air";
+import { inRunway, taxiWide, within, type Bay } from "./field";
+import { groundsOf, paintRoads, turfMap } from "./grounds";
 
 type Pt = number[]; // metres east and south of the centre
 export interface Layout {
   runway: { ends: Pt[]; width: number }; fence: Pt[]; taxiways: Array<{ ref: string; pts: Pt[] }>; aprons: Pt[][]; stands: Pt[][];
-  terminals: Array<{ name: string; pts: Pt[] }>; tower: Pt; roads: Array<{ w: number; pts: Pt[] }>; woods: Pt[][]; golf: Pt[][]; rivers: Pt[][]; buildings: string;
+  terminals: Array<{ name: string; pts: Pt[] }>; tower: Pt; roads: Array<{ w: number; loose?: boolean; pts: Pt[] }>; parking: Pt[][]; woods: Pt[][]; golf: Pt[][]; rivers: Pt[][]; buildings: string;
 }
 
 const M = 0.001; // metres to world units
 /** Buildings stand half as tall again as they are: less than the land's stretch, or the city would look like towers. */
 const TALL = 1.5 * M;
 /** Half the painted ground around the runway, in km: across it and along it. */
-const HALF = new Vector2(0.95, 1.9);
+export const HALF = new Vector2(0.95, 1.9);
 export const CITY_KM = 0.95;
 
 export function frameOf(layout: Layout) {
@@ -54,14 +56,16 @@ export function outsideFence(layout: Layout) {
 // ---- The ground, drawn from above ------------------------------------------------------------
 
 /** The part of the field around the terminal and its apron, painted again several times finer: west, east, south and north edge, metres from the runway's middle. */
-const CORE = [-430, 60, -90, 500];
+const CORE = [-430, 60, -155, 500];
+/** The car parks and the roads between them, on the city side, the same way. */
+const LOTS = [-615, -330, 190, 830];
 let paintCache: { layout: Layout; small: boolean; maps: CanvasTexture[] } | null = null;
 /** Everything flat, as pictures laid over the land: it follows the ground by itself and costs one texture read each. */
 export function paint(layout: Layout, f: Frame, small: boolean): CanvasTexture[] {
   if (paintCache?.layout === layout && paintCache.small === small) return paintCache.maps;
   paintCache?.maps.forEach((m) => m.dispose());
   const wide = [-HALF.x * 1000, HALF.x * 1000, -HALF.y * 1000, HALF.y * 1000];
-  paintCache = { layout, small, maps: [paintPart(layout, f, small, wide, small ? 0.5 : 1), paintPart(layout, f, small, CORE, small ? 2 : 4)] };
+  paintCache = { layout, small, maps: [paintPart(layout, f, small, wide, small ? 0.5 : 1), paintPart(layout, f, small, CORE, small ? 2 : 4), paintPart(layout, f, small, LOTS, small ? 1.5 : 3)] };
   return paintCache.maps;
 }
 /** `s`: pixels per metre. */
@@ -75,13 +79,11 @@ function paintPart(layout: Layout, f: Frame, small: boolean, [a0, a1, l0, l1]: n
   const at = ([x, z]: Pt): [number, number] => { const dx = x - f.cx * 1000, dz = z - f.cz * 1000; return [(-dx * f.uz + dz * f.ux - a0) * s, (l1 - dx * f.ux - dz * f.uz) * s]; };
   const trace = (pts: Pt[], close = false) => { c.beginPath(); pts.forEach((p, i) => { const [x, y] = at(p); if (i) c.lineTo(x, y); else c.moveTo(x, y); }); if (close) c.closePath(); };
   const fill = (pts: Pt[], color: string) => { trace(pts, true); c.fillStyle = color; c.fill(); };
-  const line = (pts: Pt[], width: number, color: string, dash: number[] = []) => { trace(pts); c.setLineDash(dash.map((d) => d * s)); c.lineWidth = Math.max(width * s, 0.6); c.strokeStyle = color; c.lineJoin = "round"; c.lineCap = dash.length ? "butt" : "round"; c.stroke(); c.setLineDash([]); };
+  const line = (pts: Pt[], width: number, color: string, dash: number[] = [], from = 0) => { trace(pts); c.setLineDash(dash.map((d) => d * s)); c.lineDashOffset = from * s; c.lineWidth = Math.max(width * s, 0.6); c.strokeStyle = color; c.lineJoin = "round"; c.lineCap = dash.length ? "butt" : "round"; c.stroke(); c.setLineDash([]); };
 
   for (const p of layout.woods) fill(p, "rgb(50 62 38)");
   for (const p of layout.golf) fill(p, "rgb(100 108 66)");
   for (const p of layout.rivers) { line(p, 34, "rgb(128 116 90)"); line(p, 15, "rgb(74 84 80)"); }
-  for (const r of layout.roads) if (r.w < 9) line(r.pts, r.w + 1, "rgb(126 119 108)");
-  for (const r of layout.roads) if (r.w >= 9) { line(r.pts, r.w + 5, "rgb(150 142 128)"); line(r.pts, r.w, "rgb(86 85 84)"); if (r.w >= 16) line(r.pts, 1.4, "rgb(196 190 176)"); }
 
   // Inside the fence: winter grass, worn in patches.
   c.save();
@@ -92,10 +94,13 @@ function paintPart(layout: Layout, f: Frame, small: boolean, [a0, a1, l0, l1]: n
     g.addColorStop(0, `rgb(${rgb} / 0.5)`); g.addColorStop(1, `rgb(${rgb} / 0)`);
     c.fillStyle = g; c.fillRect(x - r, y - r, 2 * r, 2 * r);
   }
-  for (const r of layout.roads) line(r.pts, r.w + 1, "rgb(112 110 104)");
   c.restore();
   line([...layout.fence, layout.fence[0]], 3, "rgb(178 168 146)");
 
+  // All paving is laid wider than it is; its true edge is cut on the ground itself (grounds.ts), so it is sharp and the grass can fray along it.
+  paintRoads({ c, s, rand, fill, trace, line }, layout, groundsOf(layout, f, HALF));
+  for (const t of layout.taxiways) line(t.pts, taxiWide(t) + 6, "rgb(100 100 98)");
+  for (const p of layout.aprons) line([...p, p[0]], 4, "rgb(186 182 170)");
   // Aprons: pale concrete in slabs.
   for (const p of layout.aprons) {
     fill(p, "rgb(186 182 170)");
@@ -106,10 +111,8 @@ function paintPart(layout: Layout, f: Frame, small: boolean, [a0, a1, l0, l1]: n
     for (let i = 0; i < 0.007 * (a1 - a0) * (l1 - l0); i += 1) { c.fillStyle = `rgb(${rand() < 0.5 ? "110 106 98" : "206 202 192"} / ${0.05 + rand() * 0.1})`; c.fillRect(Math.floor(rand() * w / (7.5 * s)) * 7.5 * s, Math.floor(rand() * h / (7.5 * s)) * 7.5 * s, 7.5 * s, 7.5 * s * (1 + Math.floor(rand() * 3))); }
     c.restore();
   }
-  // Taxiways: asphalt with shoulders, then one yellow line down the middle of every way an aircraft takes.
-  const ways = layout.taxiways.filter((t) => t.ref);
-  for (const t of ways) line(t.pts, 34, "rgb(136 130 110)");
-  for (const t of ways) line(t.pts, 23, "rgb(104 104 102)");
+  // Taxiways: asphalt, darker where the wheels run, then one yellow line down the middle of every way an aircraft takes.
+  for (const t of layout.taxiways) if (t.ref) { line(t.pts, 23, "rgb(100 100 98)"); line(t.pts, 22, "rgb(70 71 73 / 0.16)", [18 + rand() * 50, 90 + rand() * 200], rand() * 200); for (const k of [11, 8.5, 6, 3.5]) line(t.pts, k, "rgb(50 51 53 / 0.09)"); }
   for (const t of [...layout.taxiways.map((x) => x.pts), ...layout.stands]) { line(t, 1.1, "rgb(60 60 58 / 0.5)"); line(t, 0.55, "rgb(222 178 44)"); }
   // Where the apron gives way to the taxiway: the double yellow edge.
   for (const p of layout.aprons) for (const d of [0, 1.2]) { c.save(); trace(p, true); c.clip(); trace(p, true); c.lineWidth = (2.4 - d) * 2 * s; c.strokeStyle = d ? "rgb(186 182 170)" : "rgb(206 166 52)"; c.stroke(); c.restore(); }
@@ -119,7 +122,7 @@ function paintPart(layout: Layout, f: Frame, small: boolean, [a0, a1, l0, l1]: n
   c.save();
   c.translate(-a0 * s, l1 * s); c.scale(s, s);
   const rect = (x: number, y: number, a: number, b: number, color: string) => { c.fillStyle = color; c.fillRect(x - a / 2, y - b / 2, a, b); };
-  rect(0, 0, W + 15, L + 120, "rgb(112 108 98)");
+  rect(0, 0, W + 21, L + 126, "rgb(107 105 100)");
   rect(0, 0, W, L, "rgb(56 58 62)");
   for (let y = -L / 2; y < L / 2; y += 24) rect((rand() - 0.5) * 4, y, W * 0.96, 24, `rgb(${rand() < 0.5 ? "40 42 46" : "78 79 82"} / ${rand() * 0.16})`);
   for (const e of [-1, 1]) for (let i = 0; i < 70; i += 1) rect((rand() < 0.5 ? -1 : 1) * (4 + rand() * 3.5), e * (L / 2 - 260 - rand() * 480), 1 + rand(), 60 + rand() * 120, "rgb(22 23 26 / 0.16)");
@@ -341,7 +344,7 @@ const BRICK: Rgb = [0.33, 0.145, 0.10], SAND: Rgb = [0.60, 0.46, 0.33], METAL: R
 
 const centreOf = (pts: Pt[]) => [pts.reduce((s, p) => s + p[0], 0) / pts.length, pts.reduce((s, p) => s + p[1], 0) / pts.length];
 
-function forms(layout: Layout, f: Frame, groundY: (x: number, z: number) => number, small: boolean) {
+function forms(layout: Layout, f: Frame, bays: Bay[], groundY: (x: number, z: number) => number, small: boolean) {
   const out = collector(), rand = seeded(23), up = new Vector3(0, 1, 0), m = new Matrix4();
   const spin = (deg: number) => new Quaternion().setFromAxisAngle(up, deg);
   const alongRunway = Math.atan2(-f.uz, f.ux); // turn about y that lays +x along the runway, northward
@@ -360,7 +363,7 @@ function forms(layout: Layout, f: Frame, groundY: (x: number, z: number) => numb
   };
   /** Metres east and south of a place given across and along the runway. */
   const place = (across: number, along: number): Pt => [f.cx * 1000 - f.uz * across + f.ux * along, f.cz * 1000 + f.ux * across + f.uz * along];
-  const inFrame = ([x, z]: Pt) => { const dx = x - f.cx * 1000, dz = z - f.cz * 1000; return [-dx * f.uz + dz * f.ux, dx * f.ux + dz * f.uz]; };
+  const inFrame = inRunway(f);
   let sign: { across: number; along: number; roof: number; wall: number; ground: number } | null = null;
 
   for (const t of layout.terminals) {
@@ -416,7 +419,6 @@ function forms(layout: Layout, f: Frame, groundY: (x: number, z: number) => numb
 
   // Aircraft on the stands that are mapped: a spot is the blind end of a lead-in line on an apron.
   const all = layout.taxiways.map((t) => t.pts), ends = [...all, ...layout.stands].flatMap((p) => [p[0], p[p.length - 1]]);
-  const within = (p: Pt, poly: Pt[]) => { let k = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i, i += 1) if (poly[i][1] > p[1] !== poly[j][1] > p[1] && p[0] < ((poly[j][0] - poly[i][0]) * (p[1] - poly[i][1])) / (poly[j][1] - poly[i][1]) + poly[i][0]) k = !k; return k; };
   const spots: Array<{ at: Pt; turn: number }> = [];
   for (const pts of [...all, ...layout.stands]) for (const [tip, next] of [[pts[0], pts[1]], [pts[pts.length - 1], pts[pts.length - 2]]]) {
     if (ends.filter((e) => Math.hypot(e[0] - tip[0], e[1] - tip[1]) < 6).length > 1 || !layout.aprons.some((a) => within(tip, a))) continue;
@@ -473,7 +475,17 @@ function forms(layout: Layout, f: Frame, groundY: (x: number, z: number) => numb
       out.add(leaf, m, [0.055 + k * 0.045, 0.08 + k * 0.04, 0.04 + k * 0.015], g, 0, K.leaf);
     }
   }
-  leaf.dispose(); box.dispose();
+  // Cars in some of the marked bays, in the colours cars here mostly are.
+  const cabin = new BoxGeometry(1, 1, 1), top = cabin.getAttribute("position");
+  for (let i = 0; i < top.count; i += 1) if (top.getY(i) > 0) top.setXYZ(i, top.getX(i) * 0.62, 0.5, top.getZ(i) * 0.8);
+  const coats: Rgb[] = [WHITE, WHITE, [0.50, 0.52, 0.54], [0.15, 0.155, 0.165], [0.30, 0.31, 0.33], [0.32, 0.035, 0.03], [0.035, 0.09, 0.22], [0.62, 0.60, 0.555]];
+  for (const b of bays) {
+    if (rand() > (small ? 0.2 : 0.46)) continue;
+    const ground = groundY(b.x * M, b.z * M), q = spin(Math.atan2(-b.uz, b.ux) + (rand() - 0.5) * 0.07 + (rand() < 0.25 ? Math.PI : 0)), long = 3.7 + rand() * 0.8, slip = (rand() - 0.5) * 0.4, coat = coats[Math.floor(rand() * coats.length)];
+    const part = (geo: BufferGeometry, y0: number, y1: number, l: number, w: number, color: Rgb, kind: Kind) => { m.compose(new Vector3(slip, (y0 + y1) / 2, 0).multiplyScalar(M).applyQuaternion(q).add(new Vector3(b.x * M, ground, b.z * M)), q, new Vector3(l, y1 - y0, w).multiplyScalar(M)); out.add(geo, m, color, ground, 0, kind); };
+    part(box, 0, 0.36, long - 0.7, 1.5, DARK, K.plain); part(box, 0.3, 0.92, long, 1.7, coat, K.paint); part(cabin, 0.9, 1.5, long * 0.6, 1.56, [0.05, 0.06, 0.07], K.paint); part(box, 1.47, 1.53, long * 0.36, 1.22, coat, K.paint);
+  }
+  leaf.dispose(); box.dispose(); cabin.dispose();
   return { geometry: out.geometry(), sign };
 }
 
@@ -522,12 +534,11 @@ function groundLights(layout: Layout, f: Frame, groundY: (x: number, z: number) 
 
 export function createAirport(o: { layout: Layout; light: Light; standing: string; groundY: (x: number, z: number) => number; low: { value: number }; eye: { value: Vector3 }; range: { value: number }; pointScale: { value: number }; small: boolean }) {
   const f = frameOf(o.layout), rand = seeded(91), airside = outsideFence(o.layout);
-  const bytes = Uint8Array.from(atob(o.layout.buildings), (c) => c.charCodeAt(0)), view = new DataView(bytes.buffer);
-  const total = bytes.length / 8, count = o.small ? Math.min(total, 5200) : total;
+  const { boxes, bays, paving } = groundsOf(o.layout, f, HALF), count = o.small ? Math.min(boxes.length, 5200) : boxes.length;
   const spot: number[] = [], size: number[] = [];
   const put = (x: number, z: number, y: number, turn: number, w: number, d: number, h: number, seed: number) => { spot.push(x, y, z, turn); size.push(w, d, h, seed); };
   for (let i = 0; i < count; i += 1) {
-    const x = view.getInt16(i * 8, true) / 2 * M, z = view.getInt16(i * 8 + 2, true) / 2 * M, w = view.getUint8(i * 8 + 4), d = view.getUint8(i * 8 + 5), turn = (view.getUint8(i * 8 + 6) / 256) * Math.PI, levels = view.getUint8(i * 8 + 7);
+    const { w, d, turn, levels } = boxes[i], x = boxes[i].x * M, z = boxes[i].z * M;
     // Storeys where they are mapped; otherwise what is usual here for a plot of that size.
     const ops = airside(x, z) === 0, seed = rand(), plain = w * d > 900 ? 2 : w * d < 45 ? 1 + Math.floor(seed * 2) : 2 + Math.floor(seed * seed * 4.4);
     const tall = (levels === 255 ? 11 : ops ? 4.2 + Math.min(2, levels || (w * d > 500 ? 2 : 1)) * 2.4 : (levels || plain) * 3.1) * TALL, ground = o.groundY(x, z);
@@ -552,7 +563,7 @@ export function createAirport(o: { layout: Layout; light: Light; standing: strin
   const blockVert = BLOCK_VERT(o.standing);
   const solidVert = `${o.standing} ${STAND_VERT} attribute vec3 aTone; attribute float aGlow, aBase, aKind; varying vec3 vTone; varying float vGlow, vBase; flat varying float vKind; void main() { vTone = aTone; vGlow = aGlow; vBase = aBase; vKind = aKind; place(position, normal, aBase); }`;
   const blocks = new Mesh(geo, new ShaderMaterial({ vertexShader: blockVert, fragmentShader: BLOCK_FRAG, uniforms: shared }));
-  const built = forms(o.layout, f, o.groundY, o.small);
+  const built = forms(o.layout, f, bays, o.groundY, o.small);
   const solids = new Mesh(built.geometry, new ShaderMaterial({ vertexShader: solidVert, fragmentShader: SOLID_FRAG, uniforms: shared, defines: { TALL_KM: TALL.toFixed(6) }, side: DoubleSide }));
   const sweep = { value: -0.2 }, lit = { value: 0 };
   const lamps = groundLights(o.layout, f, o.groundY, o.pointScale)(o.standing, o.light, sweep, lit, o.low);
@@ -589,7 +600,7 @@ export function createAirport(o: { layout: Layout; light: Light; standing: strin
 
   return {
     group, frame: f, sweep, lit, signAt,
-    ground: { uField: { value: pictures[0] }, uCore: { value: pictures[1] }, uCoreBox: { value: new Vector4(...CORE.map((q) => q * M)) }, uNums: { value: numberMap() }, uFrame: { value: new Vector4(f.cx, f.cz, f.ux, f.uz) }, uHalf: { value: HALF }, uRunway: { value: new Vector2(o.layout.runway.width * M * 0.5, f.len / 2) }, uSweep: sweep, uLit: lit, uCityDepth: shared.uCityDepth, uCityView: shared.uCityView, uCityOn: shared.uCityOn },
+    ground: { uField: { value: pictures[0] }, uCore: { value: pictures[1] }, uCoreBox: { value: new Vector4(...CORE.map((q) => q * M)) }, uLots: { value: pictures[2] }, uLotsBox: { value: new Vector4(...LOTS.map((q) => q * M)) }, uPave: { value: paving }, uTurf: { value: turfMap() }, uNums: { value: numberMap() }, uFrame: { value: new Vector4(f.cx, f.cz, f.ux, f.uz) }, uHalf: { value: HALF }, uRunway: { value: new Vector2(o.layout.runway.width * M * 0.5, f.len / 2) }, uSweep: sweep, uLit: lit, uCityDepth: shared.uCityDepth, uCityView: shared.uCityView, uCityOn: shared.uCityOn },
     /** Retakes the shadows when the light has moved and there is still height to cast them. */
     prepare(renderer: WebGLRenderer) {
       const off = o.eye.value.distanceTo(middle), part = 1 - Math.min(1, Math.max(0, (off - 7) / 10)) ** 0.7;
