@@ -81,19 +81,21 @@ let roofCache: DataTexture | null = null;
 const ROOF_KM = 0.52;
 function roofMap(): DataTexture {
   if (roofCache) return roofCache;
-  const n = 512, cells = 24, rand = seeded(17), step = cells / n;
-  const pts = Array.from({ length: cells * cells }, () => ({ x: 0.15 + 0.7 * rand(), y: 0.15 + 0.7 * rand(), tone: rand(), tree: rand() < 0.14, lamp: rand() < 0.42 ? 0 : 0.35 + 1.5 * rand() ** 3 }));
+  const n = 512, cells = 36, rand = seeded(17), step = cells / n;
+  // Houses of the size they are here, loosely lined up with their neighbours, some yards left open.
+  const pts = Array.from({ length: cells * cells }, (_, i) => { const a = Math.sin(Math.floor(i / cells / 6) * 2.1 + Math.floor((i % cells) / 6) * 1.3) * 0.5 + (rand() - 0.5) * 0.2; return { x: 0.25 + 0.5 * rand(), y: 0.25 + 0.5 * rand(), w: rand() < 0.1 ? 0 : 0.25 + 0.22 * rand(), h: 0.25 + 0.22 * rand(), c: Math.cos(a), s: Math.sin(a), tone: rand(), tree: rand() < 0.13, lamp: rand() < 0.66 ? 0 : 0.3 + 2 * rand() ** 3 }; });
   const data = new Uint8Array(n * n * 4);
   for (let j = 0; j < n; j += 1) for (let i = 0; i < n; i += 1) {
-    const u = i * step, v = j * step, cu = Math.floor(u), cv = Math.floor(v);
-    let d1 = 9, d2 = 9, own = pts[0], lamp = 0;
+    // The rows bend, or from the air they would show as a grid.
+    const p = i * step, q0 = j * step, k = (2 * Math.PI) / cells, u = (p + 1.5 * Math.sin(q0 * k * 2) + cells) % cells, v = (q0 + 1.2 * Math.sin(p * k * 2 + 2) + cells) % cells, cu = Math.floor(u), cv = Math.floor(v);
+    let best = -9, own = pts[0], lamp = 0;
     for (let b = -1; b <= 1; b += 1) for (let a = -1; a <= 1; a += 1) {
-      const q = pts[((cv + b + cells) % cells) * cells + ((cu + a + cells) % cells)], dx = cu + a + q.x - u, dy = cv + b + q.y - v;
-      const l = Math.max(Math.abs(dx + dy * 0.3), Math.abs(dy - dx * 0.3));
-      if (l < d1) { d2 = d1; d1 = l; own = q; } else if (l < d2) d2 = l;
-      lamp = Math.max(lamp, Math.max(0, 1 - Math.hypot(dx, dy) / 0.17) * q.lamp);
+      const q = pts[((cv + b + cells) % cells) * cells + ((cu + a + cells) % cells)], dx = u - cu - a - q.x, dy = v - cv - b - q.y;
+      const inside = Math.min(q.w - Math.abs(dx * q.c + dy * q.s), q.h - Math.abs(dy * q.c - dx * q.s));
+      if (inside > best) { best = inside; own = q; }
+      lamp = Math.max(lamp, Math.max(0, 1 - Math.hypot(dx, dy) / 0.22) * q.lamp);
     }
-    data.set([own.tone * own.tone * 255, ramp(0.03, 0.16, d2 - d1) * 255, own.tree ? 255 : 0, Math.min(255, lamp * 130)], (j * n + i) * 4);
+    data.set([own.tone * 255, ramp(-0.04, 0.04, best) * 255, own.tree ? 255 : 0, Math.min(255, lamp * 130)], (j * n + i) * 4);
   }
   roofCache = new DataTexture(data, n, n, RGBAFormat, UnsignedByteType);
   Object.assign(roofCache, { wrapS: RepeatWrapping, wrapT: RepeatWrapping, magFilter: LinearFilter, minFilter: LinearMipmapLinearFilter, generateMipmaps: true, anisotropy: 4, needsUpdate: true });
@@ -115,6 +117,7 @@ const FRAG = /* glsl */ `
   ${SKY} ${CITY_SHADE}
   uniform sampler2D uNoise, uBumps, uShade, uRoofs, uField, uCore, uNums; uniform vec4 uCoreBox; uniform vec4 uFrame; uniform vec2 uHalf, uRunway;
   uniform vec3 uKey, uKeyColor, uAmbient, uEye, uObs, uGround; uniform vec2 uDrift;
+  uniform sampler2D uPlane; uniform mat4 uPlaneView; uniform float uPlaneOn, uPlaneSoft;
   uniform float uNight, uTime, uSpeed, uThreshold, uCover, uHaze, uRange, uPulse, uVis, uSpan, uEdge, uLow, uSweep, uLit;
   varying float vH, vOpen, vUp, vDepth; varying vec3 vN, vAt;
   float over(float v, float a, float b, float w) { return clamp((v - a) / w + 0.5, 0.0, 1.0) * clamp((b - v) / w + 0.5, 0.0, 1.0); }
@@ -164,8 +167,12 @@ const FRAG = /* glsl */ `
     town = smoothstep(0.0, 0.42, town + (b.r - 0.5) * 0.9 + 0.08) * (1.0 - smoothstep(0.04, 0.19, steep)) * step(vH, 1440.0);
     // Roofs and lanes; from afar the texture's own smaller levels leave only their average.
     vec4 roof = town > 0.0 ? texture2D(uRoofs, q / float(ROOF_KM)) : vec4(0.0);
-    vec3 roofs = mix(mix(vec3(0.23, 0.185, 0.15), vec3(0.43, 0.385, 0.34), roof.r), vec3(0.13, 0.17, 0.08), roof.b * 0.8);
-    vec3 streets = vec3(0.215, 0.195, 0.165);
+    // Concrete, brick and a little painted metal; and each house throws its shadow on the lane beside it.
+    vec3 roofs = mix(vec3(0.27, 0.235, 0.20), vec3(0.52, 0.485, 0.44), fract(roof.r * 3.7));
+    roofs = mix(roofs, vec3(0.40, 0.20, 0.135) * (0.8 + 0.5 * fract(roof.r * 7.1)), smoothstep(0.58, 0.62, roof.r) * (1.0 - smoothstep(0.90, 0.92, roof.r)));
+    roofs = mix(mix(roofs, vec3(0.22, 0.30, 0.38), smoothstep(0.955, 0.965, roof.r)), vec3(0.13, 0.17, 0.08), roof.b * 0.85);
+    vec3 streets = vec3(0.235, 0.215, 0.18);
+    if (town > 0.0) { float fall = texture2D(uRoofs, (q + normalize(uKey.xz + 1e-4) * 0.0065 * min(2.2, 0.8 / max(uKey.y, 0.2))) / float(ROOF_KM)).g; streets *= 1.0 - 0.5 * fall * (1.0 - roof.g) * (1.0 - uNight); }
 
     // The airport: everything painted flat, in the runway's own frame. Around it real buildings stand, so only streets are left under them.
     vec2 rel = q - uFrame.xy, rw = vec2(rel.y * uFrame.z - rel.x * uFrame.w, dot(rel, uFrame.zw));
@@ -196,6 +203,11 @@ const FRAG = /* glsl */ `
     float over = uCover > 0.001 ? smoothstep(uThreshold, uThreshold + 0.16, texture2D(uNoise, (q + uKey.xz / max(uKey.y, 0.25) * 1.6 - uDrift * uTime * uSpeed) / 46.0).a) * uCover : 0.0;
     float sun = max(dot(n, uKey), 0.0) * shade * (1.0 - 0.72 * over);
     if (built > 0.0) sun *= mix(1.0, cityShade(vAt + vec3(0.0, 0.002, 0.0)), built);
+    // The departing aircraft's own shadow, softer the higher it is.
+    if (uPlaneOn > 0.0) {
+      vec2 s = (uPlaneView * vec4(vAt, 1.0)).xy * 0.5 + 0.5;
+      if (max(abs(s.x - 0.5), abs(s.y - 0.5)) < 0.5) { float k = 0.0; for (int i = -2; i <= 2; i++) for (int j = -2; j <= 2; j++) k += texture2D(uPlane, s + vec2(i, j) * uPlaneSoft).r; sun *= 1.0 - 0.94 * uPlaneOn * k / 25.0; }
+    }
     float open = mix(1.0, vOpen, 0.4 + 0.6 * vUp);
     vec3 lit = col * (uKeyColor * sun + uAmbient * open * (0.6 + 0.4 * n.y) * 1.15 + uKeyColor * 0.05 * open);
     vec3 view = normalize(vAt - uEye);
@@ -334,7 +346,7 @@ export function createLand(o: { relief: Relief; elevM: number; light: Light; pal
     uniforms: {
       ...o.light, ...airport.ground, uRoofs: { value: roofMap() }, uNoise: { value: noiseMaps().flat }, uBumps: { value: noiseMaps().bumps }, uShade: { value: shade.texture }, uEye: eye, uObs: { value: o.palette.obs }, uGround: { value: o.palette.floor },
       uDrift: { value: o.drift }, uSpeed: { value: o.speed }, uTime: { value: 0 }, uThreshold: { value: o.threshold }, uCover: { value: 0 }, uHaze: { value: o.haze },
-      uRange: range, uPulse: { value: 0 }, uVis: { value: o.reach }, uSpan: { value: span }, uEdge: { value: o.relief.edge }, uLow: low,
+      uRange: range, uPulse: { value: 0 }, uVis: { value: o.reach }, uSpan: { value: span }, uEdge: { value: o.relief.edge }, uLow: low, uPlane: { value: null }, uPlaneView: { value: null }, uPlaneOn: { value: 0 }, uPlaneSoft: { value: 0 },
     },
   });
   const mesh = new Mesh(geo, material);

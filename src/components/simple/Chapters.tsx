@@ -15,11 +15,11 @@ import type { JourneyData, SkyData } from "../world/worldData";
 
 const signed = (v: number, digits: number) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v).toFixed(digits)}`;
 
-export function Chapter({ id, side = "left", label, children }: { id: keyof typeof CH; side?: "left" | "right"; label?: string; children: ReactNode }) {
+export function Chapter({ id, side = "left", label, sceneOnly = false, children }: { id: keyof typeof CH; side?: "left" | "right"; label?: string; /** It only describes the drawing, so without one it is not there. */ sceneOnly?: boolean; children: ReactNode }) {
   const index = CH[id];
   const active = useJourney((s) => s.noScene || chapterOf(s.g) === index);
   return (
-    <section className={`ch ch-${id}`} data-chapter={id} data-side={side} data-active={active ? "" : undefined} aria-label={label}>
+    <section className={`ch ch-${id}${sceneOnly ? " ch-scene-only" : ""}`} data-chapter={id} data-side={side} data-active={active ? "" : undefined} aria-label={label}>
       <div className="ch-pin"><div className="ch-body" data-world-avoid="">{children}</div></div>
     </section>
   );
@@ -46,8 +46,8 @@ export function ReportChapter({ observation, sky, measures, ageMinutes }: { obse
   const steady = sky.windKmh !== null && sky.windKmh > 0 && !sky.windVariable && sky.windFromDeg !== null;
   const rows = [
     { name: "Cloud", value: skyLines(sky.sky), note: sky.sky.kind === "layers" ? "The ring on the mast marks that height above the airport." : "Nothing is drawn overhead because the report gives no cloud height." },
-    { name: "Wind", value: [windLine(sky)], note: steady ? "The streaks run the way it blows, faster when it is stronger." : "With no steady direction, no streaks are drawn." },
     { name: "Visibility", value: [visibilityLine(sky)], note: `The orange ring lies on the ground at that distance.${model === null ? "" : ` Open-Meteo estimates ${model.toFixed(1)} km.`}` },
+    { name: "Wind", value: [windLine(sky)], note: steady ? "Aircraft prefer to take off into it." : "With no steady direction, it favours neither end of the runway." },
   ];
   return (
     <Chapter id="report" side="right">
@@ -65,6 +65,40 @@ export function ReportChapter({ observation, sky, measures, ageMinutes }: { obse
         ))}
       </ol>
       <p className="ch-note">Surveyed terrain, heights stretched 2.5 times. Ground cover, cloud shape and mist are illustrative.</p>
+    </Chapter>
+  );
+}
+
+/** The way the runway points when leaving south, in degrees from true north. */
+const RUNWAY_20 = 202;
+
+/** What the reported wind does to an aircraft leaving along runway 20: arithmetic on the report, nothing more. */
+function onRunway(sky: SkyData): Array<[string, string]> {
+  if (sky.windKmh === null) return [["Wind", "Not reported"]];
+  if (sky.windVariable || sky.windFromDeg === null || sky.windKmh === 0) return [["Wind", windLine(sky)]];
+  const off = ((sky.windFromDeg - RUNWAY_20) * Math.PI) / 180, along = Math.round(sky.windKmh * Math.cos(off)), across = Math.round(sky.windKmh * Math.sin(off));
+  return [[along >= 0 ? "Headwind" : "Tailwind", `${Math.abs(along)} km/h`], ["Crosswind", across === 0 ? "None" : `${Math.abs(across)} km/h from the ${across > 0 ? "right" : "left"}`]];
+}
+
+export function DepartureChapter({ sky }: { sky: SkyData | null }) {
+  return (
+    <Chapter id="departure" sceneOnly>
+      <h2>Leaving Kathmandu</h2>
+      <p className="ch-lead">South from runway 20, with the airport and the Himalaya behind.</p>
+      {sky && <dl className="ch-facts">{onRunway(sky).map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>}
+      <p className="ch-note">An illustration in the weather the airport reported, not a live flight or a published route. The aircraft is a generic type.</p>
+    </Chapter>
+  );
+}
+
+export function DeckChapter({ data }: { data: JourneyData }) {
+  const t = data.measures.find((m) => m.id === "temperature");
+  return (
+    <Chapter id="deck" sceneOnly>
+      <h2>Looking back at the airport</h2>
+      <p className="ch-lead">{t?.obs == null || t.obsMs === null ? "The runway you left lies behind the right wing. It has no recent temperature to report." : `The runway you left is behind the right wing. At ${clock(t.obsMs)} it measured ${t.obs.toFixed(0)} °C.`}</p>
+      <p className="ch-lead">Scroll on, and the displays here set that against the forecast.</p>
+      <p className="ch-note">Land and airport are where they really are, with heights stretched 2.5 times. The flight deck is illustrative.</p>
     </Chapter>
   );
 }
@@ -113,7 +147,7 @@ export function ReadingsChapter({ measures, comparison, unavailable, refreshing,
         <RefreshControl refreshing={refreshing} onRefresh={onRefresh} lastUpdatedAt={latestObs?.retrieved_at ?? forecastInfo.retrieved_at} error={refreshError} compact />
       </div>
       {latestObs && latestObs.age_minutes > 90 && <p className="ch-warn">The airport report is from {formatRelativeMinutes(latestObs.age_minutes)} and may not reflect conditions now.</p>}
-      <p className="ch-note">The land now lies flat, so height means only the value. Both posts share one scale that starts at zero.</p>
+      <p className="ch-note">Both columns stand on one scale that starts at zero.</p>
     </Chapter>
   );
 }
@@ -175,11 +209,11 @@ export function AheadChapter({ data, weather }: { data: JourneyData; weather: Ne
   }, [index]);
 
   const hour = hours[index];
-  if (!hour) return <Chapter id="ahead" side="right"><h2>The next 24 hours</h2><p className="ch-lead">No hourly forecast was returned.</p></Chapter>;
+  if (!hour) return <Chapter id="ahead"><h2>The next 24 hours</h2><p className="ch-lead">No hourly forecast was returned.</p></Chapter>;
   const { condition, night } = look(hour.ms);
   const value = (v: number | null, digits: number, unit: string) => (v === null ? "—" : `${v.toFixed(digits)} ${unit}`);
   return (
-    <Chapter id="ahead" side="right">
+    <Chapter id="ahead">
       <h2>The next 24 hours</h2>
       <p className="ch-lead">Open-Meteo's forecast, fetched at {clock(Date.parse(weather.forecast_retrieved_at))}.</p>
       <div className="ch-read">
@@ -207,7 +241,7 @@ export function AheadChapter({ data, weather }: { data: JourneyData; weather: Ne
         })}
       </div>
       <div className="ch-scene-only"><Segmented label="Chart shows" value={metric} options={METRICS} onChange={(v) => journey.set({ metric: v })} /></div>
-      <p className="ch-note">None of this has been measured yet. Night hours are shaded, and the light follows the real sun.</p>
+      <p className="ch-note">None of this has been measured yet. Night hours are shaded, and the light outside follows the real sun over the mountains to the north.</p>
     </Chapter>
   );
 }

@@ -2,21 +2,25 @@
  * Simple Weather: the real Kathmandu Valley, and the journey the page's scrolling takes through it.
  * Literal: relief, the airport's layout, cloud base heights and cover, wind direction, visibility distance, sun position.
  * Illustrative: ground cover, cloud shape and drift, streak paths, mist.
- * When readings are compared the land lies down, so that from there on height only ever means a value (see timeline.ts).
+ * From the runway on, the camera belongs to a departure (departure.ts), and the readings are compared on its flight deck (timeline.ts).
  */
 import { Color, Group, Vector2, Vector3 } from "three";
 import { coverFraction, type CloudLayer } from "../../../metarSky";
-import { CH, nearestTurn, presence, ramp } from "../../../journey";
+import { CH, monotone, nearestTurn, presence, ramp } from "../../../journey";
 import { solarPosition } from "../../../solar";
 import type { JourneyData, SkyData } from "../worldData";
-import { circle, FT_TO_KM, polyline, RAD, windField } from "../kit";
+import { circle, disposeTree, FT_TO_KM, polyline, RAD, windField } from "../kit";
 import { bandNow, journey } from "../journeyStore";
 import type { EnvFactory, Pose } from "../stage";
 import { createAir, createLight, decksFor, setLight } from "./air";
 import type { Layout } from "./airport";
-import { AIRPORT_M, createLand, KM_PER_DEG, reliefOf, standing, VALLEY_STRETCH, type Terrain } from "./land";
+import { AIRPORT_M, createLand, KM_PER_DEG, reliefOf, VALLEY_STRETCH, type Terrain } from "./land";
+import { createDeparture } from "./departure";
 import { createTimeline } from "./timeline";
-import { cloudName, skyLines, visibilityLine, windLine } from "../words";
+import { clock, cloudName, skyLines, visibilityLine, windLine } from "../words";
+
+/** The displays go out before the flight deck is left. */
+const LEAVING = 15.01;
 
 const unit = (azimuthDeg: number, elevationDeg: number, out = new Vector3()) => {
   const a = azimuthDeg * RAD, e = elevationDeg * RAD;
@@ -68,7 +72,7 @@ export const valley = (full: JourneyData | null, terrain: Terrain, layout: Layou
   const g = () => journey.get().g;
   /** 1 while the view is down at the airport itself. */
   const closeUp = (at: number) => ramp(0.1, 0.34, at) * (1 - ramp(1.12, 1.5, at));
-  const inAir = () => Math.max(presence(g(), CH.now, CH.report), presence(g(), CH.close)) > 0.5 && closeUp(g()) < 0.3;
+  const inAir = () => Math.max(presence(g(), CH.now, CH.report), presence(g(), CH.close)) > 0.5 && closeUp(g()) < 0.3 && (g() < 2.66 || g() > 15.8);
   const fading: Array<{ set(v: number): void }> = [];
   const fade = (material: { opacity: number }) => { const full = material.opacity; fading.push({ set: (v) => { material.opacity = full * v; } }); };
 
@@ -136,7 +140,7 @@ export const valley = (full: JourneyData | null, terrain: Terrain, layout: Layou
     windFade = wind.uniforms.uOpacity as { value: number };
     air.add(wind.mesh);
     const from = new Vector3(-drift.x * 5.4, 1.3, -drift.y * 5.4);
-    ctx.label({ text: "Wind", sub: windLine(data), kind: "obs", when: inAir, at: () => { if (!telling(2.33, 2.7)) return from; const b = (ctx.bearing() + 100) * RAD; return new Vector3(Math.sin(b) * 3.2, 1.5, -Math.cos(b) * 3.2); }, inspect: { id: "wind", title: `Wind ${windLine(data).toLowerCase()}`, body: "Streaks travel the way the wind was blowing at the airport, faster when the report is stronger. Wind elsewhere in the valley is not measured here.", zoom: 0.6, elev: 16 } });
+    ctx.label({ text: "Wind", sub: windLine(data), kind: "obs", when: inAir, at: () => { if (!telling(2.6, 3.2)) return from; const b = (ctx.bearing() + 100) * RAD; return new Vector3(Math.sin(b) * 3.2, 1.5, -Math.cos(b) * 3.2); }, inspect: { id: "wind", title: `Wind ${windLine(data).toLowerCase()}`, body: "Streaks travel the way the wind was blowing at the airport, faster when the report is stronger. Wind elsewhere in the valley is not measured here.", zoom: 0.6, elev: 16 } });
   }
 
   // The model's own visibility estimate, on the same ground at the same scale: the first hint of two accounts.
@@ -145,7 +149,7 @@ export const valley = (full: JourneyData | null, terrain: Terrain, layout: Layou
     ? polyline(circle(modelVis, 0, 220).map((v) => v.setY(yOf(heightAt(v.x, v.z)) + 0.09)), p.fc, { width: 1.8, opacity: 0 }) : null;
   if (modelRing && modelVis !== null) {
     group.add(modelRing);
-    ctx.label({ text: "Open-Meteo estimate", sub: `${modelVis.toFixed(1)} km`, kind: "fc", when: () => g() > 2.72 && g() < 3.5, at: () => { const a = (ctx.bearing() + 150) * RAD; const x = Math.sin(a) * modelVis, z = -Math.cos(a) * modelVis; return new Vector3(x, yOf(heightAt(x, z)) + 0.2, z); } });
+    ctx.label({ text: "Open-Meteo estimate", sub: `${modelVis.toFixed(1)} km`, kind: "fc", when: () => g() > 2.38 && g() < 2.62, at: () => { const a = (ctx.bearing() + 150) * RAD; const x = Math.sin(a) * modelVis, z = -Math.cos(a) * modelVis; return new Vector3(x, yOf(heightAt(x, z)) + 0.2, z); } });
   }
 
   // Two ridges everyone in the valley knows, for bearings.
@@ -158,8 +162,15 @@ export const valley = (full: JourneyData | null, terrain: Terrain, layout: Layou
 
 
   // ---- The journey ---------------------------------------------------------------------------
-  const line = full ? createTimeline(ctx, full, light) : null;
-  if (line) group.add(line.group);
+  const trip = createDeparture({
+    light, dark: p.dark, small, frame: airport.frame, groundAt: (x, z) => yOf(heightAt(x, z)), onReady: () => journey.set({ aboard: true }),
+    deck: full && data ? { temp: full.measures[0]?.obs == null ? "—" : `${full.measures[0].obs.toFixed(0)} °C`, wind: windLine(data), cloud: skyLines(data.sky)[0], time: full.measures[0]?.obsMs == null ? "" : clock(full.measures[0].obsMs) } : null,
+  });
+  Object.assign(ground, trip.craft.cast);
+  // The instrument's labels stay on the page, where they are sharp and can be pressed; only the places they name are on the flight deck.
+  let projected = 0;
+  const line = full ? createTimeline({ ...ctx, label: (l) => ctx.label({ ...l, when: () => projected > 0.5 && (l.when?.() ?? true), at: () => trip.toWorld((typeof l.at === "function" ? l.at() : l.at).clone()) }) }, full) : null;
+  if (line) trip.holo.add(line.group);
   const lowBase = layers.length ? Math.min(...layers.map((l) => l.baseFt)) * FT_TO_KM * VALLEY_STRETCH : 2.4;
   // Low cameras need a sight line: turn from the preferred bearing until no hill stands in it.
   const clearFrom = (prefer: number, elev: number, dist: number, y: number) => {
@@ -174,7 +185,6 @@ export const valley = (full: JourneyData | null, terrain: Terrain, layout: Layou
     for (let o = 0; o <= 180; o += 12) for (const s of [1, -1]) if (!blocked(prefer + o * s)) return prefer + o * s;
     return prefer;
   };
-  const windB = clearFrom(windy ? data!.windFromDeg! + 62 : 250, 14, 0.27, 0.9);
   // Under the cloud: the eye below the base, looking at it.
   const cloudY = Math.min(4, lowBase);
   const cloudElev = -Math.asin((cloudY - Math.max(0.6, Math.min(1.2, lowBase * 0.5))) / 10.8) / RAD;
@@ -189,8 +199,6 @@ export const valley = (full: JourneyData | null, terrain: Terrain, layout: Layou
   interface Key { g: number; bearing: number; elev: number; dist: number; target: Vector3; side: number; /** Distance in world units instead, for places that only work from one spot whatever the screen. */ reach?: number }
   const v = (x: number, y: number, z: number) => new Vector3(x, y, z);
   const frameR = radius * 0.62;
-  /** Distance that fits this many world units of the time axis into the free part of the screen. */
-  const fit = (span: number) => (span * 0.5 * 1.07) / frameR;
   const weekAt = line?.weekMid ?? 0, weekSpan = (line?.weekHalf ?? 8) * 2;
   // The airport from the side the sun lights, with the runway running away from the eye and the terminals on its near side.
   const portB = openB > 196 ? 214 : 152;
@@ -202,34 +210,13 @@ export const valley = (full: JourneyData | null, terrain: Terrain, layout: Layou
     // Held above the hills until it is past them, then let down again under the cloud.
     { g: 1.55, bearing: portB + (nearestTurn(portB, cloudB) - portB) * 0.5, elev: 22, dist: 0.2, reach: 8.5, target: v(0, 0.8, 0), side: 0 },
     { g: 2.15, bearing: cloudB, elev: cloudElev, dist: 0.18, reach: 10.8, target: v(0, cloudY, 0), side: -1 },
-    { g: 2.5, bearing: windB, elev: 15, dist: 0.27, reach: 14, target: v(0, 0.7, 0), side: -1 },
-    { g: 3, bearing: windB + 26, elev: 50, dist: 0.8, target: v(0, 0, 0), side: -1 },
-    // The land goes down while the eye sinks to the level of the two posts.
-    { g: 3.6, bearing: windB + 40, elev: 24, dist: 0.55, target: v(0, 0.8, 0), side: 0 },
-    { g: 4.4, bearing: 186, elev: 8.5, dist: 0.29, target: v(0, 3.1, 0), side: 1 },
-    // The day behind is laid out leftwards from now, then the eye goes in on the widest difference.
-    { g: 5.5, bearing: 174, elev: 12, dist: 0.4, target: v(-2, 3.2, 0), side: 1 },
-    { g: 6.55, bearing: 175, elev: 11, dist: fit(16.6), target: v(-7.2, 3, 0), side: 1 },
-    { g: 7, bearing: 189, elev: 10, dist: fit(16.2), target: v(-7.5, 3.1, 0), side: 1 },
-    // The day ahead: past now and along the same axis, beside the hand.
-    { g: 8, bearing: 186, elev: 12, dist: fit(17.4), target: v(6.4, 2.9, 0.4), side: -1 },
-    { g: 8.5, bearing: 180, elev: 10.5, dist: fit(17), target: v(6.9, 2.9, 0.4), side: -1 },
-    { g: 9, bearing: 173, elev: 12, dist: fit(17.4), target: v(7.4, 2.9, 0.4), side: -1 },
-    // The same axis drawn closer together, until every day stands on it.
-    { g: 10.07, bearing: 186, elev: 12, dist: fit(weekSpan * 1.1), target: v(weekAt, 2.3, 0.4), side: 1 },
-    { g: 11, bearing: 176, elev: 14, dist: fit(weekSpan * 1.1), target: v(weekAt, 2.3, 0.4), side: 1 },
-    { g: 12, bearing: openB - 14, elev: 8.5, dist: 0.82, target: v(0, 4.6, 0), side: 1 },
+    // High over the field, with the ring of what can be seen from it laid out below.
+    { g: 2.5, bearing: cloudB + 34, elev: 47, dist: 0.8, target: v(0, 0, 0), side: -1 },
+    // From here to the end the view goes with the departure; these two only hold the place it leaves from and comes back to.
+    { g: 3, bearing: cloudB + 34, elev: 47, dist: 0.8, target: v(0, 0, 0), side: -1 },
+    { g: 15, bearing: openB - 14, elev: 14, dist: 0.82, target: v(0, 4.2, 0), side: 1 },
+    { g: 16, bearing: openB - 14, elev: 8.5, dist: 0.82, target: v(0, 4.6, 0), side: 1 },
   ];
-  /** One smooth path through given values: no stop at a key on the way, and no swing past one (Fritsch and Carlson). */
-  const monotone = (xs: number[]) => (ys: number[]) => {
-    const n = ys.length, slope = ys.slice(1).map((y, i) => (y - ys[i]) / (xs[i + 1] - xs[i]));
-    const m = ys.map((_, i) => (i === 0 || i === n - 1 || slope[i - 1] * slope[i] <= 0 ? 0 : (2 * slope[i - 1] * slope[i]) / (slope[i - 1] + slope[i])));
-    return (x: number) => {
-      let i = xs.findIndex((q) => q > x) - 1; if (i < 0) i = n - 2;
-      const h = xs[i + 1] - xs[i], t = Math.min(1, Math.max(0, (x - xs[i]) / h)), t2 = t * t, t3 = t2 * t;
-      return (2 * t3 - 3 * t2 + 1) * ys[i] + (t3 - 2 * t2 + t) * h * m[i] + (3 * t2 - 2 * t3) * ys[i + 1] + (t3 - t2) * h * m[i + 1];
-    };
-  };
   // ---- The landing (g 0 to 1) ----------------------------------------------------------------
   // Flown along the real centreline, in metres across the runway (+ east), along it (+ north) and above it: over the fence at
   // threshold 02, level a few metres up with the markings running under, then up and out to the east to turn toward the terminal.
@@ -262,38 +249,38 @@ export const valley = (full: JourneyData | null, terrain: Terrain, layout: Layou
   // Always turn the short way.
   keys.forEach((k, i) => { if (i > 0) k.bearing = nearestTurn(keys[i - 1].bearing, k.bearing); });
   const times = monotone(keys.map((k) => k.g)), track = (pick: (k: Key) => number) => times(keys.map(pick));
-  const path = { bearing: track((k) => k.bearing), elev: track((k) => k.elev), x: track((k) => k.target.x), y: track((k) => k.target.y), z: track((k) => k.target.z), side: track((k) => k.side) };
+  const path = { bearing: track((k) => k.bearing), elev: track((k) => k.elev), x: track((k) => k.target.x), y: track((k) => k.target.y), z: track((k) => k.target.z), side: monotone([0, 1, 1.55, 2.15, 2.9, 3.4, 3.9, 4.4, 4.75, 5.2, 5.9, 6.4, 15, 15.4, 15.8, 16])([1, 1, 0, -1, -1, -0.4, 0, 1, 1, 0.2, 0.2, 1, 1, 0.2, 1, 1]) };
+  /** What the displays show at each point: the middle of it and how much of it, in the instrument's units. */
+  const view = [8.4, 9.5, 10.55, 11, 12, 13, 14.07, 15], shownMid = monotone(view)([0.2, -2.4, -7.3, -7.4, 6.8, 7.1, weekAt, weekAt]), shownSpan = monotone(view)([9, 12.5, 18, 17.8, 18.6, 18.6, weekSpan * 1.13, weekSpan * 1.13]);
   let distUnit = 0;
   let distAt: (at: number) => number = () => 1;
   const look = new Vector3();
 
   const windU = windFade as { value: number } | null;
   const windFull = windU?.value ?? 0;
-  let low = 0, upright = false;
+  let upright = false, seconds = 0;
   const clearRange = ground.uRange.value as number;
   const sunNow = new Vector3();
-  /** Where along the time axis the view is, so the shadows are drawn there. */
-  let cameraX = 0;
   const dayAir = p.bg.clone(), nightAir = new Color("#0b0f17"); // the dark tokens' page colour, which the text wears at night
   return {
     group, radius: frameR, journey: true,
     warm: (renderer, scene, camera) => air3.warm(renderer, scene, camera),
-    air: (out) => out.copy(dayAir).lerp(nightAir, light.uNight.value > 0.5 ? 1 : 0),
+    air: (out) => out.copy(dayAir).lerp(nightAir, journey.get().night ? 1 : 0),
     // The eye keeps well above the hills, and may come lower only over the airport.
-    ground: (x, z) => Math.max(0, yOf(heightAt(x, z))) * standing(Math.hypot(x, z), low) + 1.1 * (1 - flown(g())) ** 2 + 0.003,
+    ground: (x, z) => Math.max(0, yOf(heightAt(x, z))) + 1.1 * (1 - flown(g())) ** 2 + 0.003,
     point(eye, ray) {
       if (!line) return;
-      // Where the line of sight meets the board.
-      const k = eye && ray && ray.z < -1e-4 ? -eye.z / ray.z : -1;
-      const ms = eye && ray && k > 0 ? line.hourAt(eye.x + ray.x * k, eye.y + ray.y * k) : null;
+      // Where the line of sight meets the display.
+      const a = eye && ray ? trip.toHolo(eye.clone()) : null, b = eye && ray ? trip.toHolo(eye.clone().addScaledVector(ray.clone().normalize(), 0.001)).sub(a!) : null;
+      const k = a && b && b.z < -1e-6 ? -a.z / b.z : -1;
+      const ms = a && b && k > 0 ? line.hourAt(a.x + b.x * k, a.y + b.y * k) : null;
       if (ms !== null) { hovered = true; journey.set({ probeMs: ms }); } else if (hovered) { hovered = false; journey.set({ probeMs: null }); }
     },
     pose(_, narrow, length): Pose {
       const at = g();
       upright = narrow;
       if (length !== distUnit) { distUnit = length; distAt = track((k) => (k.reach ? k.reach / length : k.dist)); }
-      cameraX = look.x;
-      let bearing = path.bearing(at), elev = path.elev(at), dist = distAt(at) * (narrow && at > 3 && at < 5 ? 1.12 : 1);
+      let bearing = path.bearing(at), elev = path.elev(at), dist = distAt(at);
       look.set(path.x(at), path.y(at), path.z(at));
       const w = flown(at);
       if (w > 0) {
@@ -306,6 +293,12 @@ export const valley = (full: JourneyData | null, terrain: Terrain, layout: Layou
         bearing = nearestTurn(lastBearing, Math.atan2(dx, -dz) / RAD); elev = Math.asin(dy / far) / RAD; dist = far / length;
       } else if (Math.abs(nearestTurn(bearing, lastBearing) - bearing) < 60) bearing = nearestTurn(lastBearing, bearing);
       lastBearing = bearing;
+      if (trip.active(at)) {
+        const e = elev * RAD, b = bearing * RAD, d = dist * length;
+        orbitEye.set(look.x + d * Math.cos(e) * Math.sin(b), look.y + d * Math.sin(e), look.z - d * Math.cos(e) * Math.cos(b));
+        const c = trip.camera(at, narrow, orbitEye, look);
+        return { bearing, elev, dist, target: look, side: path.side(at), band: narrow ? bandNow(at) : undefined, sway: 0.12, lens: c.lens, rig: { eye: c.eye, turn: c.turn, near: c.near, hold: at < 10 ? ramp(2.5, 2.56, at) : 1 - ramp(15.9, 15.96, at) } };
+      }
       return {
         bearing, elev, dist, target: look, side: path.side(at), band: narrow ? bandNow(at) : undefined,
         sway: 1 - 0.8 * w, grip: 1 + 9 * w, lens: 30 - (narrow ? 4 : 5) * ramp(0.78, 1, at) * w + 8 * ramp(0.3, 0.5, at) * (1 - ramp(0.7, 0.95, at)),
@@ -313,39 +306,46 @@ export const valley = (full: JourneyData | null, terrain: Terrain, layout: Layou
     },
     draw(renderer, scene, camera) {
       camera.updateMatrixWorld();
+      trip.load(renderer);
+      trip.prepare(renderer, seconds);
       land.prepare(renderer, camera.position);
       air3.render(renderer, scene, camera);
+      trip.render(renderer, camera, g(), seconds);
     },
-    dispose() { land.dispose(); air3.dispose(); line?.dispose(); ctx.sun.target.position.set(0, 0, 0); ctx.sun.target.updateMatrixWorld(); journey.set({ night: false }); },
+    dispose() {
+      land.dispose(); air3.dispose(); journey.set({ night: false });
+      if (line) { line.group.removeFromParent(); disposeTree(line.group); line.dispose(); }
+      trip.dispose();
+    },
     frame(t, dt) {
       const at = g();
       for (const c of clocks) c.value = t;
 
-      // The land goes down from the airport outward, and comes back the same way.
-      low = at < 6 ? ramp(3.02, 4, at) : 1 - ramp(11, 11.9, at);
-      const airA = Math.max(presence(at, CH.now, CH.report), presence(at, CH.close));
+      seconds = t;
+      trip.frame(at, t, dt);
+      // What marks the report on the valley stays behind when the view goes to the runway.
+      const marksA = at < 9 ? 1 - ramp(2.56, 2.78, at) : ramp(15.8, 16, at);
+      const airA = Math.max(presence(at, CH.now, CH.report), presence(at, CH.close)) * marksA;
       air.visible = airA > 0.01;
       for (const f of fading) f.set(airA);
       const onCloud = ramp(1.5, 2.1, at) * (1 - ramp(2.2, 2.45, at));
-      const offWind = onCloud * 0.8 + ramp(2.7, 2.9, at) * (1 - ramp(3.5, 4, at)) * 0.5;
-      // Cloud thins before the land moves and gathers again after it has risen.
-      const cloudA = at < 6 ? 1 - ramp(3.05, 3.7, at) : ramp(11.3, 11.95, at);
+      const offWind = onCloud * 0.8 + ramp(2.3, 2.5, at) * 0.5;
+      // Held back a little round the departure: the aircraft would otherwise fly its first minutes inside one.
+      const aloft = ramp(2.75, 3, at) * (1 - ramp(15.6, 16, at));
       const near = closeUp(at);
-      air3.set(t, cloudA * (1 - 0.35 * near), near);
+      air3.set(t, (1 - 0.35 * near) * (1 - 0.3 * aloft), Math.max(near, aloft));
       // The runway lights run ahead of the eye as it comes in, once, and stay on while it is there.
       airport.sweep.value = t === 0 ? 1.4 : -0.25 + 1.65 * ramp(0.26, 0.72, at);
-      airport.lit.value = Math.max(near, light.uNight.value * (1 - low));
-      airport.group.visible = low < 0.995;
+      airport.lit.value = Math.max(near, aloft * 0.8, light.uNight.value);
       if (windU) windU.value = windFull * airA * (1 - offWind) * (0.5 + 0.5 * ramp(1, 2, at)) * (1 - near);
       marks.visible = onCloud > 0.3;
-      ground.uLow.value = low;
       // An upright screen is seen from further off, which would thicken the mist for no reason in the weather.
-      ground.uHaze.value = haze * (0.1 + 0.9 * airA) * (upright ? 0.5 : 1);
+      ground.uHaze.value = haze * (0.35 + 0.65 * airA) * (upright ? 0.5 : 1);
       ground.uRange.value = clearRange * (upright ? 1.9 : 1);
-      ground.uCover.value = cloudA;
+      ground.uCover.value = 1 - 0.5 * aloft;
       ground.uVis.value = airA > 0.5 && near < 0.05 ? reach : 0;
-      mast.scale.y = 0.02 + 0.98 * airA * (1 - near); mast.visible = beacon.visible = near < 0.9;
-      if (modelRing) { modelRing.material.opacity = ramp(2.62, 2.9, at) * (1 - ramp(3, 3.5, at)); modelRing.visible = modelRing.material.opacity > 0.01; }
+      mast.scale.y = 0.02 + 0.98 * airA * (1 - near); mast.visible = beacon.visible = near < 0.9 && marksA > 0.01;
+      if (modelRing) { modelRing.material.opacity = ramp(2.3, 2.48, at) * (1 - ramp(2.55, 2.8, at)); modelRing.visible = modelRing.material.opacity > 0.01; }
 
       // Light. At the report it is the sun of that report; ahead, it is the sun of the hour the hand is on.
       const aheadA = full ? presence(at, CH.ahead) : 0;
@@ -356,17 +356,23 @@ export const valley = (full: JourneyData | null, terrain: Terrain, layout: Layou
         sunNow.lerp(sunDir, 1 - aheadA).normalize();
       }
       setLight(light, sunNow);
-      journey.set({ night: light.uNight.value > 0.5 });
+      // The cabin is a dark room whatever the hour outside, so what is read in it takes the dark colours too.
+      journey.set({ night: light.uNight.value > 0.5 || (at > 5.9 && at < 15.26) });
       const dark = light.uNight.value, key = light.uKey.value;
-      // The instrument is lit from where the land is, a little higher so its shadow stays near it.
       ctx.sun.position.set(key.x, Math.max(0.55, key.y), key.z).normalize().multiplyScalar(26);
-      const along = at > 5 && at < 11.5 ? cameraX : 0;
-      ctx.sun.target.position.set(along, 0, 0); ctx.sun.target.updateMatrixWorld(); ctx.sun.position.x += along;
       ctx.sun.intensity = 2.0 - 1.2 * dark;
       ctx.sun.color.setRGB(1 - 0.28 * dark, 0.95 - 0.12 * dark, 0.87 + 0.13 * dark);
       ctx.fill.intensity = (p.dark ? 0.7 : 0.95) - 0.2 * dark;
       ctx.fill.color.setRGB(0.86 - 0.2 * dark, 0.93 - 0.15 * dark, 1);
-      line?.frame(at, dt);
+      // The displays come up once the eye has settled in its seat, and are put away before it leaves.
+      const on = ramp(7.2, 8, at) * (1 - ramp(LEAVING, 15.2, at));
+      projected = on;
+      trip.project(on, at);
+      if (line && on > 0) {
+        const unitM = Math.min(0.048, (upright ? Math.min(0.66, 0.395 * Math.max(1, window.innerWidth / window.innerHeight / 0.46)) : 0.70) / shownSpan(at));
+        trip.holo.scale.setScalar(unitM); trip.holo.position.set(-shownMid(at) * unitM, 0, 0); trip.holo.updateWorldMatrix(true, true);
+        line.frame(at, dt);
+      }
 
       ground.uPulse.value = t === 0 ? 0 : (t * 0.11) % 1;
       const beat = (t * 0.45) % 1;

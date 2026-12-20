@@ -4,7 +4,7 @@
  * It changes on every frame of a movement, so components subscribe to a derived primitive, not to all of it.
  */
 import { useSyncExternalStore } from "react";
-import { arriving, chapterStart, glide, leaving, playTime, ramp, restFrom, restIndex, RESTS, stepsFor, textAt, type MeasureId } from "../../journey";
+import { arriving, chapterStart, END, glide, leaving, panelAt, playTime, ramp, restFrom, restIndex, RESTS, stepsFor, textAt, type MeasureId } from "../../journey";
 
 export type Shown = "both" | "obs" | "fc" | "diff";
 export type AheadMetric = "temperature_2m" | "precipitation_probability" | "precipitation" | "wind_speed_10m";
@@ -24,11 +24,13 @@ export interface JourneyState {
   arrived: number;
   /** The browser cannot draw the scene, so the page must stand alone. */
   noScene: boolean;
+  /** The aircraft has arrived and can be flown. */
+  aboard: boolean;
   /** It is night in the scene, so whatever lies over it takes the dark colours. */
   night: boolean;
 }
 
-let state: JourneyState = { g: 0, shown: "both", measure: "temperature", metric: "temperature_2m", probeMs: null, still: false, bands: [], arrived: 0, noScene: false, night: false };
+let state: JourneyState = { g: 0, shown: "both", measure: "temperature", metric: "temperature_2m", probeMs: null, still: false, bands: [], arrived: 0, noScene: false, aboard: false, night: false };
 const listeners = new Set<() => void>();
 
 export const journey = {
@@ -52,7 +54,9 @@ export function bandNow(g: number): { top: number; bottom: number } | undefined 
   if (i < 0) return undefined;
   const over = ramp(2 * i + 1, 2 * i + 2, g), from = bands[i], to = bands[i + 1] ?? from;
   const top = i === 0 ? from.top + (arrived - from.top) * ramp(0.3, 0.8, g) : from.top;
-  return { top: top + (to.top - top) * over, bottom: from.bottom + (to.bottom - from.bottom) * over };
+  // While the departure plays it has the whole screen, as there is nothing to read.
+  const panel = panelAt(g), full = (g > 3.2 && g < 6.5) || g > 15.1 ? 1 - Math.max(panel.left, panel.right) : 0, bottom = from.bottom + (to.bottom - from.bottom) * over;
+  return { top: top + (to.top - top) * over, bottom: bottom + (view + 40 - bottom) * full };
 }
 
 /** How small the temperature becomes as it settles over the airport. */
@@ -196,7 +200,7 @@ export function trackJourney(root: HTMLElement): () => void {
     window.clearTimeout(quiet);
     quiet = window.setTimeout(settle, QUIET_MS);
 
-    if (y >= end() - 1) { head(12); begin(y); return; }
+    if (y >= end() - 1) { head(END); begin(y); return; }
     if (y <= 0) { head(0); begin(y); return; }
     // Coming back up out of the page below: land on the last view first.
     if (outside) { begin(end() - span() * 0.5); return; }
@@ -260,7 +264,7 @@ export function trackJourney(root: HTMLElement): () => void {
   bodies.forEach((el) => ro.observe(el));
   measure();
   // Arriving with a scroll position already (reload, back): be there, without playing the way.
-  goal = window.scrollY >= end() - 1 ? 12 : RESTS[Math.max(0, Math.min(RESTS.length - 1, Math.round(window.scrollY / span())))];
+  goal = window.scrollY >= end() - 1 ? END : RESTS[Math.max(0, Math.min(RESTS.length - 1, Math.round(window.scrollY / span())))];
   journey.set({ g: goal, still: reduce.matches });
   paint();
   root.addEventListener("focusin", onFocus);

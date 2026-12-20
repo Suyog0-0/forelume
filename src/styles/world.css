@@ -6,7 +6,7 @@
   background: var(--bg);
   height: var(--stage-h);
   inset: var(--stage-top) 0 auto;
-  overflow: hidden;
+  overflow: clip;
   position: fixed;
   z-index: 0;
 }
@@ -215,7 +215,7 @@ button.world-label:focus-visible { opacity: 1; outline: 2px solid var(--focus); 
 :root[data-nav="hidden"] .bottomnav:not(:has(:focus-visible)) { transform: translateY(101%); transition-duration: 260ms; }
 
 .simple-page { animation: none; }
-.ch-track[data-ready] { height: calc(var(--stage-h) * 17.2); } /* twelve stretches of 1.35 stages, and the stage itself */
+.ch-track[data-ready] { height: calc(var(--stage-h) * 19.9); } /* fourteen stretches of 1.35 stages, and the stage itself */
 .ch-stage { height: var(--stage-h); overflow: clip; overflow-clip-margin: 60px; position: sticky; top: 0; }
 .ch { inset: 0; position: absolute; }
 /* Away until the journey brings it (journeyStore.ts), also for the moment between arriving in the page and being found by it. */

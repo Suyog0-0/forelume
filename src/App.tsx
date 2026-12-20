@@ -1,3 +1,4 @@
+import { END } from "./journey";
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { getLatest, getNepalWeather, getStationReport, getStations } from "./api";
@@ -62,7 +63,7 @@ export default function App() {
   const [simpleApiStatus, setSimpleApiStatus] = useState<WeatherApiStatus>("checking");
   const [theme, toggleTheme] = useTheme();
   // Over a scene at night the bar takes the night's colours too.
-  const night = useJourney((s) => s.night && !s.noScene && s.g < 11.99);
+  const night = useJourney((s) => s.night && !s.noScene && s.g < END - 0.01);
   const topbarRef = useRef<HTMLElement | null>(null);
   useQuietNavigation(page === "simple");
 

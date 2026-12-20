@@ -211,12 +211,12 @@ const BLOCK_FRAG = /* glsl */ `
       // Inside the fence nothing is a house: sheds, hangars and offices, in sheet metal and pale render.
       bool hangar = vSeed >= 4.0; float up = vBox.y * vSize.z / 0.0015, side = (abs(vBox.x) > 0.499 ? vBox.z * vSize.y : vBox.x * vSize.x) * 1000.0;
       float rib = fract((n.y > 0.5 ? vBox.x * vSize.x * 1000.0 : side) / 1.2), soft = 1.0 - smoothstep(0.2, 0.7, fwidth(side / 1.2));
-      col = mix(vec3(0.47, 0.49, 0.50), vec3(0.56, 0.52, 0.45), pick(5.3)); if (n.y > 0.5) col = mix(vec3(0.34, 0.40, 0.46), vec3(0.44, 0.45, 0.45), pick(3.1));
+      col = mix(vec3(0.33, 0.35, 0.36), vec3(0.45, 0.41, 0.34), pick(5.3)); if (n.y > 0.5) col = mix(vec3(0.34, 0.40, 0.46), vec3(0.44, 0.45, 0.45), pick(3.1));
       col *= 1.0 - 0.16 * smoothstep(0.6, 0.9, rib) * soft;
       if (n.y < 0.5) {
         float wide = (abs(vBox.x) > 0.499 ? vSize.y : vSize.x) * 1000.0;
         if (hangar) col = mix(col, vec3(0.20, 0.24, 0.29), step(abs(side), wide * 0.38) * step(up, 7.6) * 0.85);
-        else { float pane = step(0.2, fract(side / 3.4)) * step(1.1, mod(up, 3.4)) * step(mod(up, 3.4), 2.5); col = mix(col, vec3(0.06, 0.08, 0.10), pane * 0.85); own = vec3(1.0, 0.80, 0.55) * uNight * pane * step(0.4, fract(sin(floor(side / 3.4) * 12.9 + vSeed * 91.0) * 437.5)) * 0.55; }
+        else { float pane = step(0.2, fract(side / 3.4)) * step(1.1, mod(up, 3.4)) * step(mod(up, 3.4), 2.5) * step(19.0, wide); col = mix(col, vec3(0.06, 0.08, 0.10), pane * 0.8); own = vec3(1.0, 0.80, 0.55) * uNight * pane * step(0.4, fract(sin(floor(side / 3.4) * 12.9 + vSeed * 91.0) * 437.5)) * 0.55; }
       }
       gl_FragColor = vec4(stand(col, n, n.y > 0.5 ? 1.0 : smoothstep(0.0, 0.5, vBox.y), own), 1.0);
       return;

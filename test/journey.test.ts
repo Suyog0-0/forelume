@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { CHAPTERS, chapterOf, glide, nearestTurn, pairAt, panelAt, playTime, presence, RESTS, restFrom, restIndex, scaleFor, stepsFor, textAt, unrolled, widestPair } from "../src/journey.ts";
+import { CHAPTERS, chapterOf, END, glide, nearestTurn, pairAt, panelAt, playTime, presence, RESTS, restFrom, restIndex, scaleFor, stepsFor, textAt, unrolled, widestPair } from "../src/journey.ts";
 
 test("one gesture earns one rest, and only a long one earns more", () => {
   assert.equal(stepsFor(10, 900), 0);
@@ -13,11 +13,11 @@ test("restFrom moves by rests from anywhere, including between two", () => {
   assert.equal(restFrom(0, 1), 1);
   assert.equal(restFrom(1, 1), 2.15);
   assert.equal(restFrom(1, -1), 0);
-  assert.equal(restFrom(8.3, 1), 8.5);
-  assert.equal(restFrom(8.3, -1), 8);
-  assert.equal(restFrom(12, 1), 12);
+  assert.equal(restFrom(12.3, 1), 12.5);
+  assert.equal(restFrom(12.3, -1), 12);
+  assert.equal(restFrom(END, 1), END);
   assert.equal(restFrom(0, -1), 0);
-  assert.equal(RESTS[restIndex(8.3)], 8);
+  assert.equal(RESTS[restIndex(12.3)], 12);
 });
 
 test("a movement always arrives, never jumps, and keeps its speed when redirected", () => {
@@ -32,12 +32,12 @@ test("a movement always arrives, never jumps, and keeps its speed when redirecte
 });
 
 test("long trips are shortened, and going back is quicker", () => {
-  assert.ok(playTime(0, 12) < 10);
-  assert.ok(playTime(3, 4.4) > playTime(4.4, 3));
+  assert.ok(playTime(0, END) < 10);
+  assert.ok(playTime(3, 4.5) > playTime(4.5, 3));
 });
 
 test("no two chapters show text at once, and each is fully there at its rests", () => {
-  for (let g = 0; g <= 12; g += 0.01) assert.ok(CHAPTERS.filter((_, i) => textAt(g, i) > 0.02).length <= 1, `two at ${g}`);
+  for (let g = 0; g <= END; g += 0.01) assert.ok(CHAPTERS.filter((_, i) => textAt(g, i) > 0.02).length <= 1, `two at ${g}`);
   for (const r of RESTS) assert.equal(textAt(r, chapterOf(r)), 1);
 });
 
@@ -53,17 +53,17 @@ test("a chapter is present while pinned and gone once the next is pinned", () =>
 test("turning takes the short way round", () => assert.equal(nearestTurn(350, 10), 370));
 
 test("wherever text is readable its panel is behind it, and only there", () => {
-  const right = new Set([1, 4]);
-  for (let g = 0; g <= 12; g += 0.01) CHAPTERS.forEach((_, i) => { if (textAt(g, i) > 0.3) assert.ok(panelAt(g)[right.has(i) ? "right" : "left"] > 0.6, `no panel at ${g}`); });
+  const right = new Set([1]);
+  for (let g = 0; g <= END; g += 0.01) CHAPTERS.forEach((_, i) => { if (textAt(g, i) > 0.3) assert.ok(panelAt(g)[right.has(i) ? "right" : "left"] > 0.6, `no panel at ${g}`); });
   for (const r of RESTS) { const p = panelAt(r); assert.equal(p.left + p.right, 1); }
 });
 
 test("the last day unrolls backwards from now, then rests on the widest difference", () => {
   const now = 24 * 3_600_000;
   const pairs = [{ ms: 2 * 3_600_000, obs: 5, fc: 9 }, { ms: 12 * 3_600_000, obs: 10, fc: 9 }, { ms: 23 * 3_600_000, obs: 12, fc: 12 }];
-  assert.equal(unrolled(5), 0);
-  assert.equal(pairAt(5.35, pairs, now), 2);
-  assert.equal(pairAt(6.9, pairs, now), 0);
+  assert.equal(unrolled(9), 0);
+  assert.equal(pairAt(9.35, pairs, now), 2);
+  assert.equal(pairAt(10.9, pairs, now), 0);
   assert.equal(widestPair([]), -1);
 });
 

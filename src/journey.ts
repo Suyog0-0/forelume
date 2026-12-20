@@ -2,7 +2,7 @@
  * The Simple Weather journey, as arithmetic: where it can rest, how it plays from one rest to the next,
  * and which values stand side by side. No DOM and no WebGL, so it can be tested.
  *
- * Progress `g` runs 0 to 12. Chapter i is on stage from 2i to 2i + 1, and 2i + 1 to 2i + 2 is the
+ * Progress `g` runs 0 to 16. Chapter i is on stage from 2i to 2i + 1, and 2i + 1 to 2i + 2 is the
  * stretch where it leaves and the next one arrives. The visitor's scroll chooses a rest; time plays the way there.
  */
 import type { NepalWeatherResponse } from "./contracts";
@@ -11,22 +11,37 @@ import { parseNptIso, type ComparisonSummary } from "./simpleComparison.ts";
 export const CHAPTERS = [
   { id: "now", label: "Now" },
   { id: "report", label: "Report" },
+  { id: "departure", label: "Departure" },
+  { id: "deck", label: "Flight deck" },
   { id: "readings", label: "Compare" },
   { id: "behind", label: "Last 24 h" },
   { id: "ahead", label: "Next 24 h" },
   { id: "week", label: "Week" },
   { id: "close", label: "In short" },
 ] as const;
-export const CH = { now: 0, report: 1, readings: 2, behind: 3, ahead: 4, week: 5, close: 6 } as const;
-export const REPORT_STEPS = ["cloud", "wind", "visibility"] as const;
+export const CH = { now: 0, report: 1, departure: 2, deck: 3, readings: 4, behind: 5, ahead: 6, week: 7, close: 8 } as const;
+/** Where the journey ends. */
+export const END = 16;
+export const REPORT_STEPS = ["cloud", "visibility", "wind"] as const;
 
 export const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
 export const ramp = (from: number, to: number, v: number) => { const t = clamp01((v - from) / (to - from)); return t * t * (3 - 2 * t); };
 
+/** One smooth path through given values: no stop at a key on the way, and no swing past one (Fritsch and Carlson). */
+export const monotone = (xs: number[]) => (ys: number[]) => {
+  const n = ys.length, slope = ys.slice(1).map((y, i) => (y - ys[i]) / (xs[i + 1] - xs[i]));
+  const m = ys.map((_, i) => (i === 0 || i === n - 1 || slope[i - 1] * slope[i] <= 0 ? 0 : (2 * slope[i - 1] * slope[i]) / (slope[i - 1] + slope[i])));
+  return (x: number) => {
+    let i = xs.findIndex((q) => q > x) - 1; if (i < 0) i = x < xs[0] ? 0 : n - 2;
+    const h = xs[i + 1] - xs[i], t = Math.min(1, Math.max(0, (x - xs[i]) / h)), t2 = t * t, t3 = t2 * t;
+    return (2 * t3 - 3 * t2 + 1) * ys[i] + (t3 - 2 * t2 + t) * h * m[i] + (3 * t2 - 2 * t3) * ys[i + 1] + (t3 - t2) * h * m[i + 1];
+  };
+};
+
 /** Where the journey can stand still: the composed views. */
-export const RESTS = [0, 1, 2.15, 2.5, 3, 4.4, 6.55, 7, 8, 8.5, 9, 10.07, 12] as const;
+export const RESTS = [0, 1, 2.15, 2.5, 3, 4.5, 6.5, 8.4, 10.55, 11, 12, 12.5, 13, 14.07, 16] as const;
 /** Seconds each stretch between two rests is given, forwards. */
-const STRETCH = [9.2, 3.8, 3.4, 3.6, 4.9, 6.0, 3.6, 4.4, 6.2, 6.2, 4.7, 4.7] as const;
+const STRETCH = [9.2, 3.8, 3.4, 4.6, 14, 11, 4.2, 4.4, 3.6, 4.4, 6.2, 6.2, 4.7, 7] as const;
 /** Scroll this short is a nudge, not an intention. */
 export const NUDGE_PX = 34;
 
@@ -47,7 +62,7 @@ export function playTime(a: number, b: number): number {
   const sum = STRETCH.reduce<number>((s, secs, i) => s + secs * clamp01((hi - RESTS[i]) / (RESTS[i + 1] - RESTS[i])) - secs * clamp01((lo - RESTS[i]) / (RESTS[i + 1] - RESTS[i])), 0);
   // One stretch plays at its own pace; only trips across several are pressed together.
   const one = hi <= RESTS[Math.min(RESTS.length - 1, restIndex(lo) + 1)] + 1e-6;
-  const long = sum > 5.6 && !one ? 5.6 + (sum - 5.6) * 0.07 : sum;
+  const long = sum > 5.6 && !one ? 5.6 + (sum - 5.6) * 0.05 : sum;
   return Math.max(0.9, long * (b < a ? 0.72 : 1));
 }
 
@@ -63,7 +78,7 @@ export function glide(from: number, speed: number, to: number, secs: number): (t
     const u = clamp01(t / secs), w = 1 - (1 - u) ** WARP;
     const g = from + v * w + (10 * d - 6 * v) * w ** 3 + (-15 * d + 8 * v) * w ** 4 + (6 * d - 3 * v) * w ** 5;
     const dw = v + 3 * (10 * d - 6 * v) * w ** 2 + 4 * (-15 * d + 8 * v) * w ** 3 + 5 * (6 * d - 3 * v) * w ** 4;
-    return u >= 1 ? { g: to, speed: 0, done: true } : { g: Math.min(12, Math.max(0, g)), speed: (dw * WARP * (1 - u) ** (WARP - 1)) / secs, done: false };
+    return u >= 1 ? { g: to, speed: 0, done: true } : { g: Math.min(END, Math.max(0, g)), speed: (dw * WARP * (1 - u) ** (WARP - 1)) / secs, done: false };
   };
 }
 
@@ -82,7 +97,7 @@ export const nearestTurn = (from: number, to: number) => to + 360 * Math.round((
 // ---- Last 24 hours -------------------------------------------------------------------------
 
 /** Hours of the past already laid out along the time axis. */
-export const unrolled = (g: number) => 24 * clamp01((g - 5.35) / 1.2);
+export const unrolled = (g: number) => 24 * clamp01((g - 9.35) / 1.2);
 
 export interface Pair { ms: number; obs: number; fc: number }
 export const widestPair = (pairs: Pair[]) => pairs.reduce((best, p, i) => (best < 0 || Math.abs(p.fc - p.obs) > Math.abs(pairs[best].fc - pairs[best].obs) ? i : best), -1);
@@ -90,7 +105,7 @@ export const widestPair = (pairs: Pair[]) => pairs.reduce((best, p, i) => (best 
 /** The matched hour on show: the one just unrolled, then the widest difference. */
 export function pairAt(g: number, pairs: Pair[], nowMs: number): number {
   if (!pairs.length) return -1;
-  if (g > 6.62) return widestPair(pairs);
+  if (g > 10.62) return widestPair(pairs);
   return nearestPair(pairs, nowMs - unrolled(g) * 3_600_000);
 }
 export const nearestPair = (pairs: Pair[], ms: number) => pairs.reduce((best, p, i) => (best < 0 || Math.abs(p.ms - ms) < Math.abs(pairs[best].ms - ms) ? i : best), -1);
@@ -158,19 +173,23 @@ export function measuresNow(weather: NepalWeatherResponse, comparison: Compariso
 }
 
 /** The first and last progress at which each chapter's text is up. */
-const TEXT: ReadonlyArray<readonly [number, number]> = [[0, 1], [2.15, 3], [4.4, 4.4], [6.55, 7], [8, 9], [10.07, 11], [12, 12]];
+const TEXT: ReadonlyArray<readonly [number, number]> = [[0, 1], [2.15, 3], [4.5, 4.5], [6.5, 6.5], [8.4, 8.4], [10.55, 11], [12, 13], [14.07, 15], [16, 16]];
 export const chapterStart = (chapter: number) => TEXT[chapter][0];
 /** How far a chapter's text is there, and whether it is on its way in or out: the scene has the middle of each crossing to itself. */
-export const arriving = (g: number, chapter: number) => (chapter === 0 ? 1 : ramp(TEXT[chapter][0] - 0.46, TEXT[chapter][0] - 0.06, g));
-export const leaving = (g: number, chapter: number) => ramp(TEXT[chapter][1] + 0.05, TEXT[chapter][1] + 0.5, g);
+/** How long before its first rest a chapter's panel and then its text begin to come, and are there. The take-off has nearly all its movement just before its own. */
+const LEAD = (chapter: number) => (chapter === 2 ? [0.04, 0.012, 0.025, 0.001] : chapter === 3 ? [0.52, 0.2, 0.42, 0.05] : [0.7, 0.25, 0.46, 0.06]);
+export const arriving = (g: number, chapter: number) => (chapter === 0 ? 1 : ramp(TEXT[chapter][0] - LEAD(chapter)[2], TEXT[chapter][0] - LEAD(chapter)[3], g));
+/** How long after its last rest the text and then the panel are gone. The flight deck is left quickly, so its text goes with the displays. */
+const LAG = (chapter: number) => (chapter === 7 ? [0.01, 0.16, 0.04, 0.22] : [0.05, 0.5, 0.2, 0.62]);
+export const leaving = (g: number, chapter: number) => ramp(TEXT[chapter][1] + LAG(chapter)[0], TEXT[chapter][1] + LAG(chapter)[1], g);
 export const textAt = (g: number, chapter: number) => arriving(g, chapter) * (1 - leaving(g, chapter));
 
 /** Neighbouring chapters that keep their text on the same side share one panel, so it stays put between them. */
-const PANELS: ReadonlyArray<readonly [side: "left" | "right", first: number, last: number]> = [["left", 0, 0], ["right", 1, 1], ["left", 2, 3], ["right", 4, 4], ["left", 5, 6]];
+const PANELS: ReadonlyArray<readonly [side: "left" | "right", first: number, last: number]> = [["left", 0, 0], ["right", 1, 1], ["left", 2, 2], ["left", 3, 7], ["left", 8, 8]];
 /** How far the panel behind the text is in, on each side: it leads its text in and follows it out. */
 export function panelAt(g: number): { left: number; right: number } {
   const out = { left: 0, right: 0 };
-  for (const [side, a, b] of PANELS) out[side] = Math.max(out[side], (a === 0 ? 1 : ramp(TEXT[a][0] - 0.7, TEXT[a][0] - 0.25, g)) * (1 - ramp(TEXT[b][1] + 0.2, TEXT[b][1] + 0.62, g)));
+  for (const [side, a, b] of PANELS) out[side] = Math.max(out[side], (a === 0 ? 1 : ramp(TEXT[a][0] - LEAD(a)[0], TEXT[a][0] - LEAD(a)[1], g)) * (1 - ramp(TEXT[b][1] + LAG(b)[2], TEXT[b][1] + LAG(b)[3], g)));
   return out;
 }
 

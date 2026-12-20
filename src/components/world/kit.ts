@@ -1,33 +1,20 @@
 /** Shared materials, shaders and geometry for the world's environments. */
 import {
-  BackSide,
   BufferGeometry,
-  CircleGeometry,
   Color,
-  CylinderGeometry,
   DoubleSide,
   FrontSide,
   Float32BufferAttribute,
-  Group,
   InstancedBufferAttribute,
   InstancedBufferGeometry,
-  LatheGeometry,
   Mesh,
-  MeshBasicMaterial,
-  MeshPhysicalMaterial,
   MeshStandardMaterial,
-  PlaneGeometry,
-  PMREMGenerator,
   Points,
-  Scene,
   ShaderMaterial,
-  SphereGeometry,
   Vector2,
   Vector3,
   type Material,
   type Object3D,
-  type Texture,
-  type WebGLRenderer,
 } from "three";
 import { Line2 } from "three/examples/jsm/lines/Line2.js";
 import { LineGeometry } from "three/examples/jsm/lines/LineGeometry.js";
@@ -281,33 +268,6 @@ export function windField(o: { towardDeg: number; speed: number; count: number; 
 
 // ---- Instrument parts --------------------------------------------------------------------
 
-let studioCache: { for: WebGLRenderer; map: Texture } | null = null;
-/** A quiet studio for polished parts to reflect: one large window, one strip, a darker floor. Made once. */
-export function studio(renderer: WebGLRenderer): Texture {
-  if (studioCache?.for === renderer) return studioCache.map;
-  const room = new Scene();
-  const panel = (w: number, h: number, at: [number, number, number], power: number) => {
-    const m = new Mesh(new PlaneGeometry(w, h), new MeshBasicMaterial({ color: new Color(power, power, power * 0.97), side: DoubleSide }));
-    m.position.set(...at); m.lookAt(0, 0, 0); room.add(m);
-  };
-  const shell = new Mesh(new SphereGeometry(20, 24, 16), new MeshBasicMaterial({ color: new Color(0.34, 0.37, 0.41), side: BackSide }));
-  const floor = new Mesh(new CircleGeometry(19, 32), new MeshBasicMaterial({ color: new Color(0.2, 0.18, 0.15), side: DoubleSide }));
-  floor.rotation.x = -Math.PI / 2; floor.position.y = -5;
-  room.add(shell, floor);
-  panel(9, 14, [-13, 7, 6], 7); panel(2.5, 16, [13, 6, 3], 5); panel(14, 6, [0, 16, -4], 3);
-  const maker = new PMREMGenerator(renderer);
-  const map = maker.fromScene(room, 0.03).texture;
-  maker.dispose();
-  disposeTree(room);
-  studioCache = { for: renderer, map };
-  return map;
-}
-
-/** Lacquered colour with a clear coat: holds its hue from every side, and catches the window. */
-export function lacquer(color: Color, env: Texture, o: { rough?: number; metal?: number; opacity?: number; env?: number } = {}): MeshPhysicalMaterial {
-  return new MeshPhysicalMaterial({ color, roughness: o.rough ?? 0.42, metalness: o.metal ?? 0, clearcoat: 0.7, clearcoatRoughness: 0.18, envMap: env, envMapIntensity: o.env ?? 0.34, transparent: true, opacity: o.opacity ?? 1 });
-}
-
 /** Clear tube: nearly nothing face-on, bright at its edges. */
 export function glass(color: Color): ShaderMaterial {
   return new ShaderMaterial({
@@ -315,38 +275,4 @@ export function glass(color: Color): ShaderMaterial {
     vertexShader: "varying vec3 vN, vV; void main() { vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }",
     fragmentShader: "uniform vec3 uColor; uniform float uAlpha; varying vec3 vN, vV; void main() { float f = 1.0 - abs(dot(normalize(vN), normalize(vV))); float streak = smoothstep(0.93, 0.99, dot(normalize(vN), normalize(vec3(-0.62, 0.1, 0.78)))); gl_FragColor = vec4(mix(uColor, vec3(1.0), streak), uAlpha * (0.05 + 0.5 * pow(f, 2.6) + 0.5 * streak));\n#include <colorspace_fragment>\n}",
   });
-}
-
-const turned = (points: Array<[number, number]>, steps = 56) => new LatheGeometry(points.map(([x, y]) => new Vector2(x, y)), steps);
-
-export interface Column { group: Group; /** Stands the column from y0 to y1, both exact. */ set(y0: number, y1: number, width: number, opacity: number): void }
-/** A round column with softened ends. The ends keep their shape whatever the length, and lie inside it. */
-export function columnOf(color: Color, env: Texture, radius: number): Column {
-  const bevel = 0.07, material = lacquer(color, env);
-  const body = new Mesh(new CylinderGeometry(radius, radius, 1, 56, 1, true), material);
-  const arc: Array<[number, number]> = Array.from({ length: 7 }, (_, i) => { const a = (i / 6) * (Math.PI / 2); return [radius - bevel + Math.cos(a) * bevel, Math.sin(a) * bevel]; });
-  const cap = new Mesh(turned([...arc, [0, bevel]]), material);
-  const foot = new Mesh(cap.geometry, material);
-  foot.rotation.x = Math.PI;
-  const group = new Group();
-  for (const m of [body, cap, foot]) { m.castShadow = true; m.receiveShadow = true; group.add(m); }
-  return {
-    group,
-    set(y0, y1, width, opacity) {
-      const h = Math.max(0.002, y1 - y0), b = Math.min(bevel, h / 2), inner = Math.max(0.0005, h - 2 * b);
-      body.position.y = y0 + h / 2; body.scale.set(width, inner, width);
-      cap.position.y = y1 - b; cap.scale.set(width, b / bevel, width);
-      foot.position.y = y0 + b; foot.scale.set(width, b / bevel, width);
-      material.opacity = opacity; material.depthWrite = opacity > 0.6;
-      group.visible = opacity > 0.01;
-    },
-  };
-}
-
-/** A ring with a softened section, for the dial's rim and the posts' feet. Its top is at `top`. */
-export function rimOf(inner: number, outer: number, top: number, material: Material, steps = 180): Mesh {
-  const b = Math.min(0.05, (outer - inner) / 4, top / 2);
-  const m = new Mesh(turned([[outer, 0], [outer, top - b], [outer - b * 0.3, top - b * 0.3], [outer - b, top], [inner + b, top], [inner + b * 0.3, top - b * 0.3], [inner, top - b], [inner, 0]], steps), material);
-  m.receiveShadow = true;
-  return m;
 }

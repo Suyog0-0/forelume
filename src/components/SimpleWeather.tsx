@@ -15,7 +15,7 @@ import Skeleton from "./ui/Skeleton";
 import Panel from "./ui/Panel";
 import DeferredSection from "./ui/DeferredSection";
 import StatusBadge from "./ui/StatusBadge";
-import { AheadChapter, BehindChapter, Chapter, ChapterBar, CloseChapter, ReadingsChapter, ReportChapter, WeekChapter } from "./simple/Chapters";
+import { AheadChapter, BehindChapter, Chapter, ChapterBar, CloseChapter, ReadingsChapter, ReportChapter, WeekChapter, DeckChapter, DepartureChapter } from "./simple/Chapters";
 import SkyFacts from "./world/SkyFacts";
 import { skyDataFrom } from "./world/fromReport";
 import { trackJourney, travel, useJourney } from "./world/journeyStore";
@@ -375,6 +375,8 @@ export default function SimpleWeather({ active = false, onStatusChange }: { acti
           {reportObs && scene.sky
             ? <ReportChapter observation={reportObs} sky={scene.sky} measures={scene.measures} ageMinutes={comparison.latestObs?.age_minutes ?? reportAgeMinutes} />
             : <Chapter id="report" side="right"><h2>What the airport sees</h2><p className="ch-lead">There is no airport report right now, so only the terrain is drawn.</p></Chapter>}
+          <DepartureChapter sky={scene.sky} />
+          <DeckChapter data={scene} />
           <ReadingsChapter
             measures={scene.measures}
             comparison={comparison}

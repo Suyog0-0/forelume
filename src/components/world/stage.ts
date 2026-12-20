@@ -19,6 +19,7 @@ import {
   PCFShadowMap,
   PerspectiveCamera,
   PlaneGeometry,
+  Quaternion,
   Scene,
   ShaderMaterial,
   Vector2,
@@ -38,6 +39,8 @@ export interface Pose {
   grip?: number;
   /** How much of the idle sway is left, 1 by default. A view from a few metres up cannot take all of it. */
   sway?: number;
+  /** A camera carried by something that moves: exact, not followed. `hold` is how much of it there is, 0 to 1. */
+  rig?: { eye: Vector3; turn: Quaternion; near: number; hold: number };
   /** Vertical field of view in degrees, when a place wants a longer lens than the usual one. */
   lens?: number;
 }
@@ -112,6 +115,7 @@ export interface Stage {
 }
 
 const FOV = 30;
+const UP = new Vector3(0, 1, 0), RIGHT = new Vector3(1, 0, 0), head = new Quaternion(), nod = new Quaternion();
 const damp = (from: number, to: number, rate: number, dt: number) => to + (from - to) * Math.exp(-rate * dt);
 
 const MIST_FRAG = /* glsl */ `
@@ -407,12 +411,18 @@ export function createStage(o: {
     const e = (cam.elev + 8 * left) * RAD;
     const away = cam.dist * (1 + 0.3 * left);
     camera.position.set(cam.target.x + away * Math.cos(e) * Math.sin(b), cam.target.y + away * Math.sin(e), cam.target.z - away * Math.cos(e) * Math.cos(b));
-    if (env.ground) camera.position.y = Math.max(camera.position.y, env.ground(camera.position.x, camera.position.z));
+    if (env.ground && !pose.rig) camera.position.y = Math.max(camera.position.y, env.ground(camera.position.x, camera.position.z));
     // Close to the ground the near plane comes closer too; from afar it stays out, which keeps depth exact at the horizon.
-    const near = Math.min(0.5, Math.max(0.0025, away * 0.03)), lens = pose.lens ?? FOV;
+    const near = pose.rig?.near ?? Math.min(0.5, Math.max(0.0025, away * 0.03)), lens = pose.lens ?? FOV;
     if (Math.abs(near - camera.near) > camera.near * 0.04 || Math.abs(lens - camera.fov) > 0.005) { camera.near = near; camera.fov = lens; pointScale.value = (height * ratio) / 2 / Math.tan((lens * RAD) / 2); }
     camera.lookAt(cam.target);
     if (bank) camera.rotateZ(bank * RAD);
+    if (pose.rig) {
+      // Looking round from a carried camera turns the head, not the path.
+      const { eye, turn, hold: held } = pose.rig;
+      head.setFromAxisAngle(UP, -(yaw + (Math.sin(t * 0.11) * 3.2 + lean.atX * 14) * sway) * RAD).premultiply(turn).multiply(nod.setFromAxisAngle(RIGHT, -(Math.sin(t * 0.083) * 1.6 + lean.atY * 9) * sway * RAD));
+      camera.position.lerp(eye, held); camera.quaternion.slerp(head, held);
+    }
     camera.setViewOffset(width, height, cam.shiftX, cam.shiftY, width, height);
     const after = cam.bearing + cam.elev + cam.dist + cam.shiftX + cam.shiftY + cam.target.x + cam.target.y + cam.target.z;
     return Math.abs(after - before) > 0.0008 || spin !== 0;
