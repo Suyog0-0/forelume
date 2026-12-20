@@ -17,4 +17,5 @@ Do not record secrets, connection strings, account identifiers, private raw data
 - [memory-2026-12-19-13-32-47.md](memory-2026-12-19-13-32-47.md) — Simple Weather: mapped airport, time-axis stages, performance (frontend)
 - [memory-2026-12-19-17-30-31.md](memory-2026-12-19-17-30-31.md) — Loader, deterministic 3D startup, airport reconstruction and theme unification (frontend)
 - [memory-2026-12-19-19-22-32.md](memory-2026-12-19-19-22-32.md) — Departure, flight deck and projected weather displays (frontend)
+- [memory-2026-12-20-04-56-02.md](memory-2026-12-20-04-56-02.md) — Weather glass, aircraft detail and text without a panel (frontend)
 <!-- MEMORY_INDEX:END -->

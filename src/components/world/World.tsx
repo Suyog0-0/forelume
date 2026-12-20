@@ -33,8 +33,8 @@ export default function World({ page }: { page: PageId }) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const labelsRef = useRef<HTMLDivElement | null>(null);
-  const scrimRef = useRef<HTMLDivElement | null>(null);
-  const scrimFarRef = useRef<HTMLDivElement | null>(null);
+  const roomRef = useRef<HTMLDivElement | null>(null);
+  const roomFarRef = useRef<HTMLDivElement | null>(null);
   const stageRef = useRef<Stage | null>(null);
   const syncRef = useRef<(() => void) | null>(null);
   const pageRef = useRef(page);
@@ -75,19 +75,17 @@ export default function World({ page }: { page: PageId }) {
           onSelect: (next) => { setItem(next); sceneIndex.set({ selected: next?.id ?? null }); }, onBackdrop: setBackdrop, onLost: () => setStatus("error"),
           onDrawn: () => { setStatus("ready"); viewDrawn(); },
           onIndex: (items) => sceneIndex.set({ items }),
-          // The journey's text stands in haze that gathers and thins with it: from the sides, or from above and below on a narrow screen.
-          // The two boxes are only the room it takes, which labels keep clear of.
+          // The journey's text stands straight on the scene. These two boxes draw nothing: they are the room it takes, which labels keep clear of.
           onFrame: (wide) => {
             const write = (el: HTMLElement | null, v: string) => { if (el && el.style.transform !== v) el.style.transform = v; };
-            if (pageRef.current !== "simple") { write(scrimRef.current, ""); write(scrimFarRef.current, ""); return null; }
+            if (pageRef.current !== "simple") { write(roomRef.current, ""); write(roomFarRef.current, ""); return; }
             const { g } = journey.get(), { left, right } = panelAt(g);
-            if (wide) { write(scrimRef.current, `translateX(${((left - 1) * 104).toFixed(2)}%)`); write(scrimFarRef.current, `translateX(${((1 - right) * 104).toFixed(2)}%)`); return { left, right }; }
+            if (wide) { write(roomRef.current, `translateX(${((left - 1) * 104).toFixed(2)}%)`); write(roomFarRef.current, `translateX(${((1 - right) * 104).toFixed(2)}%)`); return; }
             const band = bandNow(g), height = hostRef.current?.clientHeight ?? 0;
-            if (!band) return null;
+            if (!band) return;
             const top = (band.top - 4) * (1 - ramp(1.2, 1.6, g)), bottom = (height - band.bottom - 8) * ramp(1.35, 1.85, g);
-            write(scrimRef.current, `translateY(calc(${top.toFixed(1)}px - 101%))`);
-            write(scrimFarRef.current, `translateY(${(height - bottom).toFixed(1)}px)`);
-            return { top, bottom };
+            write(roomRef.current, `translateY(calc(${top.toFixed(1)}px - 101%))`);
+            write(roomFarRef.current, `translateY(${(height - bottom).toFixed(1)}px)`);
           },
         });
         stageRef.current = stage;
@@ -151,8 +149,8 @@ export default function World({ page }: { page: PageId }) {
   return (
     <section className={page === "simple" && night ? "world night" : "world"} ref={hostRef} data-page={page} data-status={status} data-backdrop={backdrop} aria-label="3D view">
       <canvas ref={canvasRef} className="world-canvas" aria-hidden="true" />
-      <div className="world-scrim" ref={scrimRef} aria-hidden="true" data-world-avoid={page === "simple" ? "" : undefined} />
-      <div className="world-scrim is-far" ref={scrimFarRef} aria-hidden="true" data-world-avoid={page === "simple" ? "" : undefined} />
+      <div className="world-room" ref={roomRef} aria-hidden="true" data-world-avoid={page === "simple" ? "" : undefined} />
+      <div className="world-room is-far" ref={roomFarRef} aria-hidden="true" data-world-avoid={page === "simple" ? "" : undefined} />
       <div className="world-labels" ref={labelsRef} role="group" aria-label="Things to inspect in the 3D view" />
       <div className="world-foot">
         <p className="world-note" data-world-avoid="">

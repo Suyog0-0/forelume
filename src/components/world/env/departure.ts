@@ -3,7 +3,7 @@
  * wing looking back, so the airport is already beyond the aircraft; it then goes in through the captain's window, still looking the
  * same way, and the glass on the far side frames the airport that has just been left. There is no cut, and nothing is turned round.
  */
-import { AdditiveBlending, BufferGeometry, DoubleSide, Float32BufferAttribute, Group, Matrix4, Mesh, Quaternion, ShaderMaterial, Vector3, type PerspectiveCamera, type WebGLRenderer } from "three";
+import { Group, Matrix4, Quaternion, Vector3, type PerspectiveCamera, type WebGLRenderer } from "three";
 import { BOARD, CLIMB, clockAt, flightFrom, flownAt, LIFT, OFF, spareAt } from "../../../flight";
 import { monotone, ramp } from "../../../journey";
 import type { Light } from "./air";
@@ -34,8 +34,14 @@ const SEATED = curveOf([
 const LEAVING = curveOf([
   [LEAVE, 0.33, 4.71, -14.60, 3, -8, 49], [15.13, -0.62, 4.70, -14.98, 6, -5, 49], [15.24, -1.74, 4.69, -15.16, 16, -4, 47], [15.31, -4.8, 5.1, -13.5, 40, -3, 46], [15.4, -11.5, 6.4, 2, 48, -5, 44], [15.5, -17, 8.6, 26, 33, -8, 42], [15.62, -17, 12.5, 58, 17, -9, 38], [16, -10, 22, 130, 6, -9, 32],
 ]);
-/** Where the displays stand, seen from the seat: beside the visitor over the console, then round to the front as the hours ahead come up. */
-const BESIDE = 102, BEFORE = 9, REACH = 0.8;
+/**
+ * The two recorders the weather is read on, each a housing built into the model (aircraft.py, `recorder`) with a slot that its glass
+ * rises from: what has happened stands on the side console, under the window the airport is seen through; what is to come stands on
+ * the hood, against the land ahead. Degrees right of the nose from the seat, metres away, height of the slot, lean, and scale.
+ */
+export const RECORDERS = [{ right: 102, reach: 0.8, up: 4.173, lean: -17, scale: 1 }, { right: 9, reach: 1.18, up: 4.421, lean: -6, scale: 1.36 }] as const;
+/** Halfway round from one to the other, while both are empty. */
+export const AHEAD_FROM = 11.5;
 const TALL_SEATED = { right: 1, up: -5, lens: 15 };
 
 const turnOf = (right: number, up: number, out: Quaternion) => out.setFromAxisAngle(Y, -right * RAD).multiply(tip.setFromAxisAngle(X, up * RAD));
@@ -51,19 +57,11 @@ export function createDeparture(o: { light: Light; dark: boolean; small: boolean
   /** The ground under the wheels while there is any, then the height at which it left it. */
   const lifted = flight.at(LIFT), base = o.groundAt(lifted.x, lifted.z);
 
-  // ---- The stand the displays are projected from -------------------------------------------------
+  // ---- Where the glass stands --------------------------------------------------------------------
   // `holo` is in the instrument's own units; everything outside it is in metres about the aircraft.
   const stand = new Group(), holo = new Group();
-  stand.rotation.order = "YXZ"; stand.rotation.x = -17 * RAD;
+  stand.rotation.order = "YXZ";
   stand.add(holo); craft.craft.add(stand);
-  const beamMat = new ShaderMaterial({
-    transparent: true, depthWrite: false, side: DoubleSide, blending: AdditiveBlending, uniforms: { uAlpha: { value: 0 }, uTime: { value: 0 } },
-    vertexShader: "varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
-    fragmentShader: "uniform float uAlpha, uTime; varying vec2 vUv; void main() { float rays = 0.72 + 0.28 * sin(vUv.x * 61.0 + sin(vUv.x * 17.0 + uTime * 0.35) * 2.0); float side = smoothstep(0.0, 0.12, vUv.x) * smoothstep(1.0, 0.88, vUv.x); gl_FragColor = vec4(vec3(0.42, 0.62, 0.92), uAlpha * rays * side * mix(0.34, 0.05, vUv.y)); }",
-  });
-  const beamGeo = new BufferGeometry();
-  beamGeo.setAttribute("position", new Float32BufferAttribute([-0.3, -0.205, 0.028, 0.3, -0.205, 0.028, 0.36, 0.0, 0, -0.36, 0.0, 0], 3)); beamGeo.setAttribute("uv", new Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 1], 2)); beamGeo.setIndex([0, 1, 2, 0, 2, 3]);
-  const beam = new Mesh(beamGeo, beamMat); beam.renderOrder = 1; stand.add(beam);
 
   let lastG = 0, place = flight.at(0), metres = 0, within = 0, failed = false, asked = false, rehearsed = false;
   const eye = new Vector3(), turn = new Quaternion(), level = new Quaternion(), body = new Quaternion(), frameTurn = new Quaternion(), row: number[] = [0, 0, 0, 0, 0, 0], from = new Vector3(), to = new Vector3(), look = new Matrix4(), lookTurn = new Quaternion(), here = new Vector3();
@@ -91,13 +89,13 @@ export function createDeparture(o: { light: Light; dark: boolean; small: boolean
       metres = (place.y - under) / M;
       within = g < 10 ? ramp(5.84, 5.92, g) : 1 - ramp(15.2, 15.25, g);
       craft.place(place, Math.max(0, metres), t, within);
-      beamMat.uniforms.uTime.value = t;
     },
-    /** How strongly the displays stand, 0 to 1: the beam they ride on and the light they give. */
-    project(v: number, g: number) {
-      const round = ramp(11.12, 11.92, g), a = (BESIDE + (BEFORE - BESIDE) * round) * RAD; SEATED(Math.min(LEAVE, Math.max(8.4, g)), seat);
-      stand.position.set(seat[0] + Math.sin(a) * (REACH + 0.04 * round), 4.185 + 0.085 * round, seat[2] - Math.cos(a) * (REACH + 0.04 * round)); stand.rotation.y = -a; craft.glow.position.copy(stand.position).y += 0.13;
-      beamMat.uniforms.uAlpha.value = v; beam.visible = v > 0.01; stand.visible = v > 0.001; craft.lit(v);
+    /** Sets the glass on the recorder in use, risen by `v`, 0 to 1. Returns how large it is drawn there. */
+    project(v: number, g: number, upright: boolean): number {
+      const r = RECORDERS[g < AHEAD_FROM ? 0 : 1], a = r.right * RAD; SEATED(g < AHEAD_FROM ? 8.4 : 12, seat);
+      stand.position.set(seat[0] + Math.sin(a) * r.reach, r.up, seat[2] - Math.cos(a) * r.reach); stand.rotation.set(r.lean * RAD, -a, 0);
+      craft.glow.position.copy(stand.position).y += 0.1; stand.visible = v > 0.001; craft.lit(v, upright);
+      return r.scale;
     },
     /** The camera here, given where the valley's own camera would be. */
     camera(g: number, narrow: boolean, valleyEye: Vector3, valleyAim: Vector3): { eye: Vector3; turn: Quaternion; lens: number; near: number } {
@@ -140,7 +138,7 @@ export function createDeparture(o: { light: Light; dark: boolean; small: boolean
     /** From the instrument's own units to the world. */
     toWorld(v: Vector3): Vector3 { return holo.localToWorld(v).multiplyScalar(M).add(craft.at); },
     toHolo(v: Vector3): Vector3 { return holo.worldToLocal(v.sub(craft.at).divideScalar(M)); },
-    dispose() { beamGeo.dispose(); beamMat.dispose(); craft.dispose(); },
+    dispose() { craft.dispose(); },
   };
 }
 const seat: number[] = [0, 0, 0, 0, 0, 0];

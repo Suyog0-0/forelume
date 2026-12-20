@@ -4,7 +4,7 @@
  * It changes on every frame of a movement, so components subscribe to a derived primitive, not to all of it.
  */
 import { useSyncExternalStore } from "react";
-import { arriving, chapterStart, END, glide, leaving, panelAt, playTime, ramp, restFrom, restIndex, RESTS, stepsFor, textAt, type MeasureId } from "../../journey";
+import { arriving, CH, chapterStart, END, glide, leaving, panelAt, playTime, ramp, restFrom, restIndex, RESTS, stepsFor, textAt, type MeasureId } from "../../journey";
 
 export type Shown = "both" | "obs" | "fc" | "diff";
 export type AheadMetric = "temperature_2m" | "precipitation_probability" | "precipitation" | "wind_speed_10m";
@@ -61,6 +61,10 @@ export function bandNow(g: number): { top: number; bottom: number } | undefined 
 
 /** How small the temperature becomes as it settles over the airport. */
 const SETTLED = 0.58;
+/** How far down the view the instrument hood begins, for a seated visitor looking ahead. */
+const HOOD = 0.585;
+/** And the far edge of the runway, beside the waiting aircraft. */
+const RUNWAY = 0.53;
 
 // ---- From scroll to movement -----------------------------------------------------------------
 // The stage is pinned, so inside it the scroll position shows nothing by itself: it says which rest the
@@ -129,7 +133,12 @@ export function trackJourney(root: HTMLElement): () => void {
   const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
   const bodies = [...root.querySelectorAll<HTMLElement>(".ch-body")];
   const fills = [...root.querySelectorAll<HTMLElement>("[data-fill]")];
+  const bar = root.querySelector(".ch-bar");
   const shown: string[] = [];
+  const runwayNote = root.querySelector<HTMLElement>(".ch-report .ch-note");
+  let runwayLow = false;
+  let wide = false; // text beside the view, not above or below it
+  let lift = 0; // how far the temperature rises into the room its neighbours leave
 
   /** Text leaves upward and arrives from below, one line after another, on the same clock as the camera. */
   const paint = () => {
@@ -152,13 +161,18 @@ export function trackJourney(root: HTMLElement): () => void {
       });
       if (i === 0) settle0(body, out);
     });
+    // The bar lies low in the view, which is the dark of the cabin for as long as the visitor is seated in it.
+    // At the airport it lies over the runway.
+    bar?.toggleAttribute("data-on-dark", wide && ((state.g > 5.9 && state.g < 15.26) || (state.g > 0.6 && state.g < 1.4)));
+    // Beside the waiting aircraft the last line of the report reaches down to the runway.
+    runwayNote?.toggleAttribute("data-on-dark", runwayLow && state.g > 2.75 && state.g < 3.9);
     fills.forEach((el, i) => { el.style.transform = `scaleX(${Math.min(1, Math.max(0, (state.g - 2 * i + 0.5) / 2)).toFixed(3)})`; });
   };
   onMove = paint;
 
   /**
    * The opening, between the wide view and the airport. The temperature is one element throughout: it holds its size
-   * while the view moves off, then shrinks where it stands and the place it was measured at is set beneath it.
+   * while the view moves off, then shrinks to the head of the text and the place it was measured at is set beneath it.
    */
   const settle0 = (body: HTMLElement, out: number) => {
     const g = Math.min(1, state.g);
@@ -169,7 +183,7 @@ export function trackJourney(root: HTMLElement): () => void {
       el.style.visibility = gone === 1 ? "hidden" : "";
     });
     const temp = body.querySelector<HTMLElement>(".sw-temp"), k = ramp(0.32, 0.76, g);
-    if (temp) temp.style.transform = k === 0 ? "" : `scale(${(1 + (SETTLED - 1) * k).toFixed(4)})`;
+    if (temp) temp.style.transform = k === 0 ? "" : `translateY(${(-lift * k).toFixed(1)}px) scale(${(1 + (SETTLED - 1) * k).toFixed(4)})`;
     body.querySelectorAll<HTMLElement>(".ch-place > *").forEach((el, i) => {
       const a = ramp(0.62 + i * 0.045, 0.84 + i * 0.045, g);
       el.style.opacity = a.toFixed(3);
@@ -237,11 +251,20 @@ export function trackJourney(root: HTMLElement): () => void {
     const was = view;
     view = Math.max(1, stage?.offsetHeight ?? 1);
     const nav = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--nav-room")) || 0;
-    // Where the text stands in the stage, with room to breathe between it and the edge of the sheet it stands on.
+    // Where the text stands in the stage, with room to breathe between it and the view.
     const from = stage?.getBoundingClientRect().top ?? 0, topOf = (el: Element | null | undefined) => (el?.getBoundingClientRect().top ?? from) - from, AIR = 22;
     const bands = bodies.map((el, i) => (i === 0 ? { top: Math.min(topOf(el) + el.offsetHeight + AIR, view - nav - 56), bottom: view - nav } : { top: 24, bottom: Math.max(170, topOf(el) - AIR - 8) }));
     const temp = root.querySelector<HTMLElement>(".sw-temp"), place = root.querySelector<HTMLElement>(".ch-place");
-    if (temp && place) place.style.top = `${temp.offsetTop + temp.offsetHeight * SETTLED + 14}px`;
+    wide = bodies.length > 0 && getComputedStyle(bodies[CH.report].parentElement!).alignItems !== "end";
+    lift = wide && temp ? temp.offsetTop + topOf(temp.offsetParent) - topOf(bodies[0].firstElementChild) : 0;
+    if (temp && place) place.style.top = `${temp.offsetTop - lift + temp.offsetHeight * SETTLED + 14}px`;
+    // At the airport the caption of the picture stands low, on the grass before the runway, clear of the buildings.
+    if (temp && place) place.style.setProperty("--caption-top", `${(view * 0.75 - topOf(bodies[0]) - (topOf(place.offsetParent) - topOf(bodies[0].firstElementChild)) - parseFloat(place.style.top)).toFixed(0)}px`);
+    runwayLow = wide && !!runwayNote && runwayNote.offsetTop + runwayNote.offsetHeight / 2 > view * RUNWAY;
+    // Ahead, the hood of the instrument panel crosses the view: lines that reach below it lie on dark.
+    for (const i of [CH.ahead, CH.week]) for (const line of (bodies[i]?.children ?? []) as Iterable<HTMLElement>) for (const el of [line, ...line.querySelectorAll<HTMLElement>("li")]) {
+      el.toggleAttribute("data-on-dark", wide && line.offsetTop + topOf(el) - topOf(line) + el.offsetHeight / 2 > view * HOOD);
+    }
     journey.set({ bands, arrived: Math.min(view - 190, (temp && place ? topOf(place.offsetParent) + temp.offsetTop + temp.offsetHeight * SETTLED + 14 + place.offsetHeight : 0) + AIR) });
     if (was !== view) sync();
   };

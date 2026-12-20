@@ -44,8 +44,6 @@ export interface Pose {
   /** Vertical field of view in degrees, when a place wants a longer lens than the usual one. */
   lens?: number;
 }
-/** Where the text stands, so the scene can gather haze behind it: how far in it is on each side of a wide screen, or the px it reaches down from the top and up from the bottom of a narrow one. */
-export interface Haze { left?: number; right?: number; top?: number; bottom?: number }
 /** Something a visitor can select. `body` is the same wording the page uses. */
 export interface Inspect { id: string; title: string; body: string; zoom?: number; elev?: number; bearing?: number }
 export interface LabelOpts { text: string; sub?: string; kind?: "obs" | "fc" | "mute" | "plain" | "ok" | "warn" | "danger"; at: Vector3 | (() => Vector3); inspect?: Inspect; minor?: boolean; /** The moving readout: outranks fixed labels, never one in use. */ lead?: boolean; /** Absent, for everyone, while this is false. */ when?: () => boolean }
@@ -84,8 +82,6 @@ export interface Environment {
   draw?(renderer: WebGLRenderer, scene: Scene, camera: PerspectiveCamera): void;
   /** Compiles what `draw` uses. Without it the stage compiles the plain pass. */
   warm?(renderer: WebGLRenderer, scene: Scene, camera: PerspectiveCamera): Promise<unknown>;
-  /** The colour haze takes here and now; the page's own when absent. */
-  air?(out: Color): Color;
   /** What to list beside the view, in reading order; everything that can be inspected when absent. */
   index?: IndexItem[];
   dispose?(): void;
@@ -129,22 +125,6 @@ const MIST_FRAG = /* glsl */ `
   }
 `;
 
-const HAZE_FRAG = /* glsl */ `
-  uniform vec3 uColor; uniform vec2 uSide, uReach; uniform float uPanel, uTime, uAspect, uHeight; varying vec2 vUv;
-  ${NOISE}
-  void main() {
-    // Across a wide screen: full behind the words, then thinning over half as much again. Most of the view has none, and costs nothing.
-    vec2 x = vec2(vUv.x, 1.0 - vUv.x) / uPanel + (1.0 - uSide) * 1.7, yy = vec2(1.0 - vUv.y, vUv.y) * uHeight - uReach;
-    if ((x.x > 1.82 || uSide.x < 0.001) && (x.y > 1.82 || uSide.y < 0.001) && (yy.x > 64.0 || uReach.x < 1.0) && (yy.y > 64.0 || uReach.y < 1.0)) discard;
-    float n = fbm(vec2(vUv.x * uAspect, vUv.y) * 2.1 + vec2(uTime * 0.02, uTime * 0.008)) - 0.5;
-    vec2 a = (1.0 - smoothstep(0.8, 1.6, x + n * 0.42)) * step(0.001, uSide);
-    // On a narrow one: down from the top, or up from the bottom.
-    vec2 b = (1.0 - smoothstep(-34.0, 44.0, yy + n * 40.0)) * step(1.0, uReach);
-    gl_FragColor = vec4(uColor, max(max(a.x, a.y) * 0.93, max(b.x, b.y) * 0.96));
-    #include <colorspace_fragment>
-  }
-`;
-
 export function createStage(o: {
   canvas: HTMLCanvasElement;
   host: HTMLElement;
@@ -153,7 +133,7 @@ export function createStage(o: {
   onSelect: (item: Inspect | null) => void;
   onBackdrop: (name: string) => void;
   onLost: () => void;
-  onFrame: (wide: boolean) => Haze | null;
+  onFrame: (wide: boolean) => void;
   /** The first view has been drawn, complete, and is waiting at the start of its opening. */
   onDrawn: () => void;
   onIndex: (items: IndexItem[]) => void;
@@ -188,15 +168,6 @@ export function createStage(o: {
   mistScene.add(new Mesh(new PlaneGeometry(2, 2), mistMat));
   const mistCamera = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
 
-  // Haze gathered where the text stands. It is the scene's own air, with no edge to it, rather than a box laid on top.
-  const hazeMat = new ShaderMaterial({
-    vertexShader: mistMat.vertexShader, fragmentShader: HAZE_FRAG, transparent: true, depthTest: false, depthWrite: false,
-    uniforms: { uColor: { value: new Color() }, uSide: { value: new Vector2() }, uReach: { value: new Vector2() }, uPanel: { value: 0.36 }, uTime: { value: 0 }, uAspect: { value: 1 }, uHeight: { value: 1 } },
-  });
-  const hazeScene = new Scene();
-  hazeScene.add(new Mesh(new PlaneGeometry(2, 2), hazeMat));
-  let haze: Haze | null = null;
-
   let palette = readPalette();
   const applyPalette = () => {
     palette = readPalette();
@@ -217,7 +188,8 @@ export function createStage(o: {
   const measure = (l: Label) => { l.w = l.el.offsetWidth; l.h = l.el.offsetHeight; };
   const addLabel = (l: LabelOpts): LabelHandle => {
     const el = document.createElement(l.inspect ? "button" : "span");
-    el.className = `world-label is-${l.kind ?? "plain"}`;
+    // Placards are dark in both themes, as signs at an airport are; bare marks take the colour of the page they lie on.
+    el.className = `world-label ${l.kind === "mute" ? "" : "night "}is-${l.kind ?? "plain"}`;
     const text = document.createElement("b");
     const sub = document.createElement("small");
     el.append(text, sub);
@@ -350,7 +322,7 @@ export function createStage(o: {
   const measureClear = () => {
     const top = host.getBoundingClientRect().top;
     const text = [...document.querySelectorAll(".stage-copy [data-world-avoid]")].map((el) => el.getBoundingClientRect().bottom + window.scrollY - host.offsetTop);
-    const foot = host.querySelector(".world-foot"), covered = (host.querySelector<HTMLElement>(".world-scrim")?.offsetWidth ?? 0) / width;
+    const foot = host.querySelector(".world-foot"), covered = (host.querySelector<HTMLElement>(".world-room")?.offsetWidth ?? 0) / width;
     panel = covered > 0.1 && covered < 0.7 ? covered : 0.36;
     clear.bottom = foot ? foot.getBoundingClientRect().top - top : height;
     clear.top = Math.min(clear.bottom - 160, Math.max(0, ...text));
@@ -364,6 +336,8 @@ export function createStage(o: {
   };
 
   /** Moves the camera toward where it should be. Returns true while it still has somewhere to go. */
+  /** A carried camera cannot step back, so where the view beside the frame is nearly square its lens opens until the same width is in it. */
+  const openTo = (lens: number, held: number) => (wide() ? 2 * Math.atan(Math.tan((lens * RAD) / 2) * (1 + (Math.max(1, (1.12 * height) / (width * (1 - panel))) - 1) * held)) / RAD : lens);
   const moveCamera = (dt: number, t: number, snap: boolean): boolean => {
     if (!env) return false;
     const pose = env.pose(scroll, !wide(), framing(env.radius));
@@ -382,7 +356,7 @@ export function createStage(o: {
       elev = focus.inspect.elev ?? elev;
       if (focus.inspect.bearing !== undefined) bearing = focus.inspect.bearing + yaw;
     }
-    haze = o.onFrame(wide());
+    o.onFrame(wide());
     if (env.journey) {
       // A dragged view drifts back to the composed one by itself, so there is nothing to reset.
       if (!dragging && !selected && performance.now() - touchedAt > 2200) yaw *= Math.exp(-0.9 * dt);
@@ -413,7 +387,7 @@ export function createStage(o: {
     camera.position.set(cam.target.x + away * Math.cos(e) * Math.sin(b), cam.target.y + away * Math.sin(e), cam.target.z - away * Math.cos(e) * Math.cos(b));
     if (env.ground && !pose.rig) camera.position.y = Math.max(camera.position.y, env.ground(camera.position.x, camera.position.z));
     // Close to the ground the near plane comes closer too; from afar it stays out, which keeps depth exact at the horizon.
-    const near = pose.rig?.near ?? Math.min(0.5, Math.max(0.0025, away * 0.03)), lens = pose.lens ?? FOV;
+    const near = pose.rig?.near ?? Math.min(0.5, Math.max(0.0025, away * 0.03)), lens = openTo(pose.lens ?? FOV, pose.rig?.hold ?? 0);
     if (Math.abs(near - camera.near) > camera.near * 0.04 || Math.abs(lens - camera.fov) > 0.005) { camera.near = near; camera.fov = lens; pointScale.value = (height * ratio) / 2 / Math.tan((lens * RAD) / 2); }
     camera.lookAt(cam.target);
     if (bank) camera.rotateZ(bank * RAD);
@@ -516,14 +490,6 @@ export function createStage(o: {
     const moving = moveCamera(dt, t, dt > 0 && !motion && !dragging);
     if (env?.draw) env.draw(renderer, scene, camera);
     else { renderer.setRenderTarget(null); renderer.clear(); renderer.render(scene, camera); }
-    if (haze && env) {
-      const u = hazeMat.uniforms;
-      (u.uSide.value as Vector2).set(haze.left ?? 0, haze.right ?? 0); (u.uReach.value as Vector2).set(haze.top ?? 0, haze.bottom ?? 0);
-      u.uPanel.value = panel; u.uTime.value = t;
-      const c = u.uColor.value as Color;
-      if (env.air) env.air(c); else c.copy(palette.bg);
-      renderer.render(hazeScene, mistCamera);
-    }
     if (mist > 0) {
       mistMat.uniforms.uMist.value = mist;
       mistMat.uniforms.uTime.value = t;
@@ -609,8 +575,7 @@ export function createStage(o: {
     camera.updateProjectionMatrix();
     pointScale.value = (height * ratio) / 2 / Math.tan((FOV * RAD) / 2);
     resolution.value.set(width, height);
-    mistMat.uniforms.uAspect.value = hazeMat.uniforms.uAspect.value = width / height;
-    hazeMat.uniforms.uHeight.value = height;
+    mistMat.uniforms.uAspect.value = width / height;
     for (const l of items) l.w = 0;
     wake();
   };

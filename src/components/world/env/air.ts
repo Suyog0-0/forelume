@@ -83,8 +83,9 @@ export function noiseMaps() {
 // ---- Shared shading --------------------------------------------------------------------------
 
 export const SKY = /* glsl */ `
-  uniform vec3 uSunAt; uniform float uExposure; uniform vec3 uGrade;
-  vec3 film(vec3 c) { c *= uExposure * uGrade; c = clamp(c * (2.51 * c + 0.03) / (c * (2.43 * c + 0.59) + 0.14), 0.0, 1.0); c = pow(c, vec3(1.22)) * 1.02; return clamp(mix(vec3(dot(c, vec3(0.3, 0.59, 0.11))), c, 1.04), 0.0, 1.0); }
+  uniform vec3 uSunAt; uniform float uExposure, uHold; uniform vec3 uGrade;
+  vec3 film(vec3 c) { c *= uExposure * uGrade; c = clamp(c * (2.51 * c + 0.03) / (c * (2.43 * c + 0.59) + 0.14), 0.0, 1.0); c = pow(c, vec3(1.22)) * 1.02; c = clamp(mix(vec3(dot(c, vec3(0.3, 0.59, 0.11))), c, 1.04), 0.0, 1.0);
+    float top = max(c.r, max(c.g, c.b)); return top > 0.18 ? c * mix(1.0, (0.18 + 0.09 * (1.0 - exp((0.18 - top) / 0.09))) / top, uHold) : c; }
   vec3 skyAt(vec3 d) {
     float e = uSunAt.y;
     float day = smoothstep(-0.14, 0.2, e);
@@ -102,12 +103,20 @@ export const SKY = /* glsl */ `
 
 /** What lights the valley now. One object, shared by every material, so nothing can disagree about the time of day. */
 export function createLight(dark: boolean) {
-  return {
+  const light = {
     uSunAt: { value: new Vector3(0, 1, 0) }, uKey: { value: new Vector3(0, 1, 0) }, uKeyColor: { value: new Vector3(1, 1, 1) }, uAmbient: { value: new Vector3(1, 1, 1) },
     uExposure: { value: 1 }, uGrade: { value: new Vector3() }, uNight: { value: 0 },
-    // The dark theme holds the day back and cools it. Moonlight is already both, so at night the two themes meet.
-    day: { value: dark ? 0.3 : 0.52 }, dayGrade: { value: dark ? new Vector3(0.82, 0.94, 1.14) : new Vector3(1.03, 1, 0.96) },
+    // Pale text stands straight on the dark theme's day, so there snow and cloud stop short of white.
+    uHold: { value: 0 }, hold: { value: 0 },
+    day: { value: 0 }, dayGrade: { value: new Vector3() },
   };
+  holdDay(light, dark);
+  return light;
+}
+/** The dark theme holds the day back and cools it. Moonlight is already both, so at night the two themes meet. */
+export function holdDay(light: Pick<Light, "hold" | "day" | "dayGrade">, held: boolean) {
+  light.hold.value = held ? 1 : 0; light.day.value = held ? 0.3 : 0.52;
+  if (held) light.dayGrade.value.set(0.82, 0.94, 1.14); else light.dayGrade.value.set(1.03, 1, 0.96);
 }
 export type Light = ReturnType<typeof createLight>;
 const MOON = new Vector3(-0.55, 0.62, 0.5).normalize();
@@ -119,6 +128,7 @@ export function setLight(light: Light, sun: Vector3) {
   light.uSunAt.value.copy(sun);
   light.uNight.value = 1 - day;
   light.uExposure.value = light.day.value + (NIGHT_EXPOSURE - light.day.value) * (1 - day);
+  light.uHold.value = light.hold.value * day;
   light.uGrade.value.lerpVectors(light.dayGrade.value, NIGHT_GRADE, 1 - day);
   // A very low sun would leave the land black, so the key light keeps a little height.
   const key = light.uKey.value.set(sun.x, Math.max(sun.y, 0.13), sun.z).normalize().multiplyScalar(day).addScaledVector(MOON, 1 - day);

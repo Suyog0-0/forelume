@@ -2,8 +2,7 @@
 
 /* ---------- Top bar — Stitch observatory app shell ---------- */
 .topbar {
-  background: color-mix(in srgb, var(--surface) 95%, transparent);
-  backdrop-filter: blur(4px);
+  background: var(--surface);
   border-bottom: 1px solid var(--border-subtle);
   position: sticky;
   top: 0;
@@ -772,8 +771,7 @@
 }
 .detail-nav {
   align-items: center;
-  backdrop-filter: blur(12px);
-  background: color-mix(in srgb, var(--bg) 92%, transparent);
+  background: var(--bg);
   border-bottom: 1px solid var(--border);
   display: flex;
   flex-wrap: wrap;

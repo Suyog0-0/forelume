@@ -1,5 +1,5 @@
 import { useId } from "react";
-import type { CSSProperties, HTMLAttributes, ReactNode } from "react";
+import type { HTMLAttributes, ReactNode } from "react";
 
 export type StatusTone = "ok" | "warn" | "danger" | "accent" | "neutral";
 
@@ -16,18 +16,10 @@ interface StatusBadgeProps extends Omit<HTMLAttributes<HTMLSpanElement>, "childr
 export default function StatusBadge({ tone = "neutral", className = "", children, ...rest }: StatusBadgeProps) {
   const id = useId();
 
-  const toneStyles: Record<StatusTone, CSSProperties> = {
-    ok: { background: "var(--ok-soft)", color: "var(--ok-text)" },
-    warn: { background: "var(--warn-soft)", color: "var(--warn-text)" },
-    danger: { background: "var(--danger-soft)", color: "var(--danger-text)" },
-    accent: { background: "var(--accent-soft)", color: "var(--accent-text)" },
-    neutral: { background: "var(--surface-3)", color: "var(--text-2)" },
-  };
-
   return (
     <span
       id={id}
-      style={toneStyles[tone]}
+      data-tone={tone}
       className={`status-badge ${className}`.trim()}
       {...rest}
     >

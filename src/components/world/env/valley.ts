@@ -12,15 +12,17 @@ import type { JourneyData, SkyData } from "../worldData";
 import { circle, disposeTree, FT_TO_KM, polyline, RAD, windField } from "../kit";
 import { bandNow, journey } from "../journeyStore";
 import type { EnvFactory, Pose } from "../stage";
-import { createAir, createLight, decksFor, setLight } from "./air";
+import { createAir, createLight, decksFor, holdDay, setLight } from "./air";
 import type { Layout } from "./airport";
 import { AIRPORT_M, createLand, KM_PER_DEG, reliefOf, VALLEY_STRETCH, type Terrain } from "./land";
-import { createDeparture } from "./departure";
+import { AHEAD_FROM, createDeparture } from "./departure";
 import { createTimeline } from "./timeline";
 import { clock, cloudName, skyLines, visibilityLine, windLine } from "../words";
 
-/** The displays go out before the flight deck is left. */
+/** The glass goes down before the flight deck is left. */
 const LEAVING = 15.01;
+/** Height of the glass against its length: low enough to leave the land above it in view, taller where a narrow screen makes it short. */
+const LOW = 0.8, LOW_NARROW = 1.5;
 
 const unit = (azimuthDeg: number, elevationDeg: number, out = new Vector3()) => {
   const a = azimuthDeg * RAD, e = elevationDeg * RAD;
@@ -169,7 +171,7 @@ export const valley = (full: JourneyData | null, terrain: Terrain, layout: Layou
   Object.assign(ground, trip.craft.cast);
   // The instrument's labels stay on the page, where they are sharp and can be pressed; only the places they name are on the flight deck.
   let projected = 0;
-  const line = full ? createTimeline({ ...ctx, label: (l) => ctx.label({ ...l, when: () => projected > 0.5 && (l.when?.() ?? true), at: () => trip.toWorld((typeof l.at === "function" ? l.at() : l.at).clone()) }) }, full) : null;
+  const line = full ? createTimeline({ ...ctx, label: (l) => ctx.label({ ...l, when: () => projected > 0.9 && (l.when?.() ?? true), at: () => trip.toWorld((typeof l.at === "function" ? l.at() : l.at).clone()) }) }, full) : null;
   if (line) trip.holo.add(line.group);
   const lowBase = layers.length ? Math.min(...layers.map((l) => l.baseFt)) * FT_TO_KM * VALLEY_STRETCH : 2.4;
   // Low cameras need a sight line: turn from the preferred bearing until no hill stands in it.
@@ -251,7 +253,7 @@ export const valley = (full: JourneyData | null, terrain: Terrain, layout: Layou
   const times = monotone(keys.map((k) => k.g)), track = (pick: (k: Key) => number) => times(keys.map(pick));
   const path = { bearing: track((k) => k.bearing), elev: track((k) => k.elev), x: track((k) => k.target.x), y: track((k) => k.target.y), z: track((k) => k.target.z), side: monotone([0, 1, 1.55, 2.15, 2.9, 3.4, 3.9, 4.4, 4.75, 5.2, 5.9, 6.4, 15, 15.4, 15.8, 16])([1, 1, 0, -1, -1, -0.4, 0, 1, 1, 0.2, 0.2, 1, 1, 0.2, 1, 1]) };
   /** What the displays show at each point: the middle of it and how much of it, in the instrument's units. */
-  const view = [8.4, 9.5, 10.55, 11, 12, 13, 14.07, 15], shownMid = monotone(view)([0.2, -2.4, -7.3, -7.4, 6.8, 7.1, weekAt, weekAt]), shownSpan = monotone(view)([9, 12.5, 18, 17.8, 18.6, 18.6, weekSpan * 1.13, weekSpan * 1.13]);
+  const view = [8.4, 9.5, 10.55, 11.499, 11.5, 13, 14.07, 15], shownMid = monotone(view)([0.2, -2.4, -7.6, -7.6, 6.5, 6.5, weekAt, weekAt]), shownSpan = monotone(view)([9, 12.5, 18, 18, 18.6, 18.6, weekSpan * 1.13, weekSpan * 1.13]);
   let distUnit = 0;
   let distAt: (at: number) => number = () => 1;
   const look = new Vector3();
@@ -259,13 +261,14 @@ export const valley = (full: JourneyData | null, terrain: Terrain, layout: Layou
   const windU = windFade as { value: number } | null;
   const windFull = windU?.value ?? 0;
   let upright = false, seconds = 0;
+  // A phone on its side (the same test as in world.css): text covers half of everything there is to see.
+  const onSide = window.matchMedia("(min-width: 640px) and (max-height: 520px)");
   const clearRange = ground.uRange.value as number;
   const sunNow = new Vector3();
-  const dayAir = p.bg.clone(), nightAir = new Color("#0b0f17"); // the dark tokens' page colour, which the text wears at night
+
   return {
     group, radius: frameR, journey: true,
     warm: (renderer, scene, camera) => air3.warm(renderer, scene, camera),
-    air: (out) => out.copy(dayAir).lerp(nightAir, journey.get().night ? 1 : 0),
     // The eye keeps well above the hills, and may come lower only over the airport.
     ground: (x, z) => Math.max(0, yOf(heightAt(x, z))) + 1.1 * (1 - flown(g())) ** 2 + 0.003,
     point(eye, ray) {
@@ -355,22 +358,26 @@ export const valley = (full: JourneyData | null, terrain: Terrain, layout: Layou
         unit(sunAt.azimuthDeg, sunAt.elevationDeg, sunNow);
         sunNow.lerp(sunDir, 1 - aheadA).normalize();
       }
+      holdDay(light, p.dark || onSide.matches);
       setLight(light, sunNow);
-      // The cabin is a dark room whatever the hour outside, so what is read in it takes the dark colours too.
-      journey.set({ night: light.uNight.value > 0.5 || (at > 5.9 && at < 15.26) });
+      // Text stands straight on the scene, so it is pale when what is behind it is dark: at night, and on a narrow screen, where it
+      // lies over the runway and then over the cabin itself. On a wide one it stays within the window, against the land.
+      // On its side a phone has no quiet place for it, so there the day itself is held back, as in the dark theme.
+      journey.set({ night: light.uNight.value > 0.5 || onSide.matches || (upright && at > 3.9 && at < 15.26) });
       const dark = light.uNight.value, key = light.uKey.value;
       ctx.sun.position.set(key.x, Math.max(0.55, key.y), key.z).normalize().multiplyScalar(26);
       ctx.sun.intensity = 2.0 - 1.2 * dark;
       ctx.sun.color.setRGB(1 - 0.28 * dark, 0.95 - 0.12 * dark, 0.87 + 0.13 * dark);
       ctx.fill.intensity = (p.dark ? 0.7 : 0.95) - 0.2 * dark;
       ctx.fill.color.setRGB(0.86 - 0.2 * dark, 0.93 - 0.15 * dark, 1);
-      // The displays come up once the eye has settled in its seat, and are put away before it leaves.
-      const on = ramp(7.2, 8, at) * (1 - ramp(LEAVING, 15.2, at));
+      // The glass comes up once the eye has settled in its seat, and is put away before it leaves. Between the hours behind and
+      // those ahead it goes down into the one recorder and up out of the other while the head is turning.
+      const on = ramp(7.2, 8, at) * (1 - ramp(LEAVING, 15.2, at)) * (at < AHEAD_FROM ? 1 - ramp(11.06, 11.4, at) : ramp(11.56, 11.94, at));
       projected = on;
-      trip.project(on, at);
+      const large = trip.project(on, at, upright);
       if (line && on > 0) {
         const unitM = Math.min(0.048, (upright ? Math.min(0.66, 0.395 * Math.max(1, window.innerWidth / window.innerHeight / 0.46)) : 0.70) / shownSpan(at));
-        trip.holo.scale.setScalar(unitM); trip.holo.position.set(-shownMid(at) * unitM, 0, 0); trip.holo.updateWorldMatrix(true, true);
+        trip.holo.scale.set(unitM * large, unitM * large * (upright ? LOW_NARROW : LOW) * on, unitM * large); trip.holo.position.set(-shownMid(at) * unitM * large, 0, 0); trip.holo.updateWorldMatrix(true, true);
         line.frame(at, dt);
       }
 

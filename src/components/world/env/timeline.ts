@@ -1,23 +1,25 @@
 /**
- * The instrument projected over the side console of the flight deck in the Simple journey: two posts for now, and one time axis
- * through them. It is drawn as light: thin where there is nothing to say, brightest where the values are, and the land stays visible behind it. The last 24 hours lie to the left of now, the next 24 to the right, and the week is the same
- * axis drawn closer together, so a curve never has to be learned twice.
+ * The recorders on the flight deck in the Simple journey: glass profiles that rise from a slot in the side console for the hours
+ * behind, and from the hood for the hours ahead. They are made as an aircraft's own light plates are: clear panels lit from their
+ * edge, so what shines is the cut edge, and the edge is the value. Nothing stands behind them but the land.
  *
  * One rule holds all of it together: height is the value, on one printed scale per quantity that always includes
- * zero. Readings are joined only when they are close enough to belong together; a gap stays a gap.
+ * zero, with the scale's lines engraved in the glass itself. Readings are joined only when they are close enough to belong together;
+ * a gap stays a gap, and the slot is seen to be empty there.
  */
 import {
-  BoxGeometry, BufferGeometry, CircleGeometry, Color, CylinderGeometry, DataTexture, DoubleSide, Float32BufferAttribute, Group, LinearFilter, Mesh, PlaneGeometry, Points,
-  RGBAFormat, RingGeometry, ShaderMaterial, SphereGeometry, Vector2, Vector3, Vector4,
+  BoxGeometry, BufferGeometry, Color, CylinderGeometry, DataTexture, DoubleSide, Float32BufferAttribute, Group, LinearFilter, Mesh, PlaneGeometry, Points,
+  RGBAFormat, ShaderMaterial, SphereGeometry, Vector2, Vector3, Vector4,
 } from "three";
 import { CH, hourIndex, pairIndex, presence, ramp, scaleFor, stepOf, unrolled, within, type Pair, type Scale } from "../../../journey";
 import { solarPosition } from "../../../solar";
 import { DAY_MS, JOIN_MS, NPT_MS, valueAt, type Reading } from "../../../worldMath";
-import { glass, polyline, segments } from "../kit";
+import { polyline, segments } from "../kit";
 import { journey, type AheadMetric } from "../journeyStore";
 import type { EnvContext } from "../stage";
 import { clock } from "../words";
 import type { JourneyData } from "../worldData";
+import { AHEAD_FROM } from "./departure";
 
 /** Width of one hour, in world units: while a day is read, and while the week is. */
 export const HOUR_W = 0.62, WEEK_W = 0.122;
@@ -93,6 +95,21 @@ function light(color: Color, o: { body?: number; alpha?: number } = {}) {
   }), { fade: (a: number) => { uniforms.uAlpha.value = a; } });
 }
 
+/** A standing plate lit from its edge, its size given in world units. Below `uLow` it is only the glass that carries the part above. */
+function plateOf(color: Color) {
+  const uniforms = { uColor: { value: color.clone() }, uAlpha: { value: 0 }, uOn: { value: 0 }, uLow: { value: 0 }, uSize: { value: new Vector3(1, 1, 1) } };
+  return new ShaderMaterial({
+    transparent: true, uniforms, depthWrite: false,
+    vertexShader: "uniform vec3 uSize; varying vec3 vN, vP; void main() { vN = normal; vP = position * uSize; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
+    fragmentShader: `uniform vec3 uColor, uSize; uniform float uAlpha, uOn, uLow; varying vec3 vN, vP;
+      void main() { float x = uSize.x * 0.5 - abs(vP.x), top = uSize.y - vP.y, w = fwidth(x), v = fwidth(top), held = smoothstep(uLow - v, uLow + v, vP.y);
+        float edge = max(1.0 - smoothstep(w, w * 2.2, x), max(1.0 - smoothstep(v, v * 2.2, top), uLow > 0.01 ? 1.0 - smoothstep(v, v * 2.2, abs(vP.y - uLow)) : 0.0)) * held;
+        float glow = held * (0.16 + 0.5 * exp(-top * 1.5) + 0.12 * exp(-x * 5.0)) * (0.8 + 0.6 * uOn), cut_ = step(0.5, vN.y);
+        vec3 c = mix(vec3(0.016, 0.026, 0.046), uColor, clamp(max(max(edge * (0.7 + 0.3 * uOn), cut_), glow), 0.0, 1.0));
+        gl_FragColor = vec4(c, uAlpha * max(max(edge * 0.95, cut_ * 0.9), mix(0.34, 0.74, held)));\n#include <colorspace_fragment>\n }`,
+  });
+}
+
 /** A sheet between two heights along the axis: under a line, or between two of them. */
 function sheet(strips: Array<Array<{ h: number; a: number; b: number }>>, axis: Axis, z: number, body: string, extra: Record<string, { value: unknown }>) {
   const pos: number[] = [], side: number[] = [], index: number[] = [];
@@ -137,7 +154,7 @@ export function createTimeline(ctx: EnvContext, data: JourneyData) {
   const modelPast = modelNow === null ? past(data.modelled) : [...past(data.modelled).filter((q) => q.ms < nowMs), { ms: nowMs, v: modelNow }];
   const modelNext = (modelNow === null ? [] : [{ ms: nowMs, v: modelNow }]).concat(week.filter((q) => q.ms > nowMs));
 
-  // ---- The board the curves stand against ----------------------------------------------------
+  // ---- Scales, and what the slot itself carries ----------------------------------------------
   const scales = METRICS.map((m) => ({ ...m, scale: m.id === "temperature_2m" ? tempScale : scaleFor(hours.map((h) => h[m.id]).filter((v): v is number => v !== null), m.smallest) }));
   // Differences have a scale of their own, zero in the middle, so a temperature is never read off them.
   const far = scaleFor(pairs.map((q) => Math.abs(q.fc - q.obs)), 2).max, diffScale: Scale = { min: -far, max: far, ticks: [-far, -far / 2, 0, far / 2, far] };
@@ -146,7 +163,7 @@ export function createTimeline(ctx: EnvContext, data: JourneyData) {
   const endH = Math.max(24, days.length ? (days[days.length - 1].startMs + DAY_MS - nowMs) / HOUR : 24);
   const startH = days.length ? Math.min(0, hourOf(days[0].startMs)) : 0;
 
-  // Where no report arrived, and how dark each hour is: read by the board from a strip 24 h back to the week's end.
+  // Where no report arrived, and how dark each hour is: read by the slot's own strip from a map 24 h back to the week's end.
   const gaps: Array<[number, number]> = [];
   [{ ms: nowMs - 24 * HOUR }, ...observed, { ms: nowMs }].forEach((q, i, all) => { if (i && q.ms - all[i - 1].ms > JOIN_MS) gaps.push([hourOf(all[i - 1].ms), hourOf(q.ms)]); });
   const STEPS = 1024, spanH = endH + 24;
@@ -162,35 +179,42 @@ export function createTimeline(ctx: EnvContext, data: JourneyData) {
     ...axis, uHours: { value: hoursMap }, uSpan: { value: new Vector2(-24, spanH) }, uLocal: { value: localNow }, uEvery: { value: 3 }, uAlpha: { value: 0 },
     uTicks: { value: new Float32Array(8) }, uCount: { value: 0 }, uTop: { value: BASE + TALL }, uBase: { value: BASE }, uWeek: { value: 0 }, uFit: { value: new Vector4(0, 0, 1, 1) },
   };
-  const BOARD_VERT = `${AXIS} uniform vec4 uFit; varying vec2 vAt; varying float vH; void main() { vAt = position.xy * uFit.zw + uFit.xy; vH = vAt.x / uW; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
-  const back = new Mesh(new PlaneGeometry(1, 1), new ShaderMaterial({
-    transparent: true, depthWrite: false, side: DoubleSide, uniforms: board, vertexShader: BOARD_VERT,
-    fragmentShader: `${AXIS} uniform sampler2D uHours; uniform vec2 uSpan; uniform float uLocal, uEvery, uAlpha, uTicks[8], uTop, uBase, uWeek; uniform int uCount; varying vec2 vAt; varying float vH;
+  /** The front of the slot: pale where the sun is up, dark where it is not, notched at the hours, and struck through where no report came. */
+  const band = new Mesh(new PlaneGeometry(1, 1), new ShaderMaterial({
+    transparent: true, depthWrite: false, side: DoubleSide, uniforms: board,
+    vertexShader: `${AXIS} uniform vec4 uFit; varying vec2 vAt; varying float vH; void main() { vAt = position.xy * uFit.zw + uFit.xy; vH = vAt.x / uW; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `${AXIS} uniform sampler2D uHours; uniform vec2 uSpan; uniform float uLocal, uEvery, uAlpha; varying vec2 vAt; varying float vH;
       float rule(float d, float w) { float f = fwidth(d); return 1.0 - smoothstep(w * f, (w + 1.0) * f, abs(d)); }
       void main() { ${CUT}
         vec4 k = texture2D(uHours, vec2((vH - uSpan.x) / uSpan.y, 0.5));
-        // A thin dark film for the light to stand on; everything else on it is drawn as light.
-        vec3 ink = vec3(0.62, 0.74, 0.92), c = mix(vec3(0.016, 0.026, 0.046), vec3(0.004, 0.008, 0.020), k.r); float a = mix(0.50, 0.66, k.r);
-        float slant = fract((vAt.x + vAt.y) * 2.2), hatch = smoothstep(0.0, 0.08, slant) * (1.0 - smoothstep(0.08, 0.16, slant)), lines = 0.0;
-        // Hours ahead, which only a model can speak for, carry a fine hatching; where no report came it is coarser and the other way.
-        lines = max(lines, step(0.0, vH) * hatch * 0.06 * (1.0 - uWeek));
-        lines = max(lines, k.g * step(fract((vAt.x - vAt.y) * 3.0), 0.22) * 0.3);
-        float rise = vAt.y - uBase;
-        for (int i = 0; i < 8; i++) if (i < uCount) lines = max(lines, rule(vAt.y - uTicks[i], 0.35) * (i == 0 ? 0.62 : 0.26));
-        float hour = (vH + uLocal) / uEvery, near = abs(fract(hour + 0.5) - 0.5) * uEvery * uW; lines = max(lines, rule(near, 0.3) * 0.17 * step(0.0, rise));
-        float midnight = abs(fract((vH + uLocal) / 24.0 + 0.5) - 0.5) * 24.0 * uW; lines = max(lines, rule(midnight, 0.6) * 0.5 * step(0.0, rise));
-        // Corners rather than a frame: enough to say where it ends.
-        float ex = min(vH - uOut.x, uOut.y - vH) * uW, ey = min(uTop - vAt.y, vAt.y);
-        float corner = max((1.0 - smoothstep(0.02, 0.045, ex)) * step(ey, 0.7), (1.0 - smoothstep(0.02, 0.045, ey)) * step(ex, 0.7)); lines = max(lines, corner * 0.85);
-        // It thins toward its ends and its head, as a projection does.
-        a *= smoothstep(0.0, 0.9, ex) * (1.0 - 0.35 * smoothstep(uTop * 0.55, uTop, vAt.y)) * smoothstep(0.0, 0.35, ey + 0.1);
-        a *= 1.0 + 0.05 * sin(vAt.y * 46.0);
-        gl_FragColor = vec4(mix(c, ink, lines), uAlpha * max(a, lines));\n#include <colorspace_fragment>\n }`,
+        vec3 c = mix(vec3(0.46, 0.43, 0.36), vec3(0.014, 0.024, 0.056), k.r), notch = mix(vec3(0.03), vec3(0.45, 0.52, 0.62), k.r);
+        c = mix(c, vec3(0.02), k.g * 0.85); c = mix(c, vec3(0.34, 0.36, 0.39), k.g * step(fract((vAt.x - vAt.y) * 4.0), 0.28));
+        c = mix(c, notch, rule(abs(fract((vH + uLocal) / uEvery + 0.5) - 0.5) * uEvery * uW, 0.4));
+        c = mix(c, vec3(0.9, 0.93, 0.97), rule(abs(fract((vH + uLocal) / 24.0 + 0.5) - 0.5) * 24.0 * uW, 0.9));
+        gl_FragColor = vec4(c, uAlpha);\n#include <colorspace_fragment>\n }`,
   }));
-  back.renderOrder = 1; back.frustumCulled = false; back.position.z = -0.42;
-  // The line of light it rises from.
-  const footMat = light(new Color("#9cc0f2")), foot = new Mesh(new BoxGeometry(1, 0.035, 0.035), footMat);
-  foot.renderOrder = 3; group.add(back, foot);
+  band.renderOrder = 6; band.frustumCulled = false; band.position.set(0, 0.13, 0.3);
+  /** The scale stands at the left end, a plate of its own with a mark at every number beside it. */
+  const ruler = new Mesh(new PlaneGeometry(0.2, 1).translate(0, 0.5, 0), new ShaderMaterial({
+    transparent: true, depthWrite: false, side: DoubleSide, uniforms: board,
+    vertexShader: `uniform float uTop; varying vec2 vAt; void main() { vAt = vec2(position.x, position.y * uTop); gl_Position = projectionMatrix * modelViewMatrix * vec4(position.x, vAt.y, position.z, 1.0); }`,
+    fragmentShader: `uniform float uTicks[8], uTop, uAlpha; uniform int uCount; varying vec2 vAt;
+      void main() { float f = fwidth(vAt.y), mark = 0.0, w = fwidth(vAt.x);
+        for (int i = 0; i < 8; i++) if (i < uCount) { mark = max(mark, 1.0 - smoothstep(0.8 * f, 1.8 * f, abs(vAt.y - uTicks[i]))); if (i + 1 < uCount) mark = max(mark, step(vAt.x, -0.02) * 0.6 * (1.0 - smoothstep(0.4 * f, 1.4 * f, abs(vAt.y - 0.5 * (uTicks[i] + uTicks[i + 1]))))); }
+        float edge = 1.0 - smoothstep(w, 2.0 * w, 0.1 - abs(vAt.x));
+        gl_FragColor = vec4(mix(vec3(0.016, 0.026, 0.046), vec3(0.72, 0.80, 0.92), max(mark, edge * 0.45)), uAlpha * max(0.72, mark));\n#include <colorspace_fragment>\n }`,
+  }));
+  ruler.renderOrder = 6; ruler.frustumCulled = false;
+  // The line of light at the foot of the glass, and the line a difference is measured from.
+  const footMat = light(new Color("#9cc0f2")), foot = new Mesh(new BoxGeometry(1, 0.03, 0.03), footMat), zeroMat = light(new Color("#e6ebf2"), { body: 0.9 }), zero = new Mesh(new BoxGeometry(1, 0.04, 0.04), zeroMat);
+  foot.renderOrder = 3; zero.renderOrder = 6; group.add(band, ruler, foot, zero);
+  /** Glass under a line: smoked so that it can be read against daylight, brightest just under the cut edge, with the scale engraved in it. */
+  const GLASS = `uniform vec3 uTint; uniform float uTicks[8], uBase; uniform int uCount;
+    void main() { ${CUT} float deep = max(0.0, vY - uBase - vSide), lit = 0.05 + 0.50 * exp(-deep * 3.2) + 0.09 * exp(-deep * 0.6), mark = 0.0, f = fwidth(vY);
+      for (int i = 0; i < 8; i++) if (i < uCount) mark = max(mark, 1.0 - smoothstep(0.35 * f, 1.35 * f, abs(vY - uTicks[i])));
+      vec3 c = mix(vec3(0.014, 0.024, 0.044), uTint, lit); c = mix(c, vec3(0.74, 0.82, 0.94), mark * 0.42);
+      gl_FragColor = vec4(c, uAlpha * (0.76 + 0.10 * exp(-deep * 2.0)));\n#include <colorspace_fragment>\n }`;
+  const glassUnder = (list: Reading[], y: (v: number) => number, tint: Color, z: number) => sheet(runsOf(list, nowMs, y).map((run) => run.map((q) => ({ h: q.h, a: BASE, b: q.y }))), axis, z, GLASS, { uTint: { value: tint }, uTicks: board.uTicks, uCount: board.uCount, uBase: board.uBase });
 
   // ---- Printed scale and hours ---------------------------------------------------------------
   const leftEdge = () => axis.uOut.value.x * axis.uW.value;
@@ -198,40 +222,38 @@ export function createTimeline(ctx: EnvContext, data: JourneyData) {
     const label = ctx.label({ text: "", kind: "mute", at: () => {
       const s = shownMetric().scale, v = s.ticks[i] ?? s.max;
       label.set(s.ticks[i] === undefined ? "" : `${s === diffScale && v > 0 ? "+" : ""}${v < 0 ? "−" : ""}${Math.abs(v)} ${shownMetric().unit}`);
-      return new Vector3(leftEdge() - 0.55 * (axis.uW.value < 0.3 ? 1.3 : 1), toY(s)(v) - 0.12, -0.4);
+      return new Vector3(leftEdge() - 0.85 * (axis.uW.value < 0.3 ? 1.3 : 1), toY(s)(v) - 0.2, 0);
     }, when: () => (behindOn() || aheadOn() || weekOn()) && i < shownMetric().scale.ticks.length });
   }
+  /** Where the cut edge is at a moment, so that what names it can stand on it. */
+  const edgeAt = (ms: number) => { const m = shownMetric(), list = m.id === "temperature_2m" || !inAhead() ? (ms <= nowMs ? modelPast : modelNext) : hours.map((h) => ({ ms: h.ms, v: h[m.id] ?? 0 })); return diffOn() ? BASE + TALL * 0.8 : toY(m.scale)(valueAt(list, ms) ?? 0); };
   const first = Math.ceil((localNow - 24) / 3) * 3 - localNow;
   for (let h = first; h <= 24; h += 3) {
     const ms = nowMs + h * HOUR;
     if (Math.abs(h) < 0.9) continue;
-    ctx.label({ text: clock(ms), kind: "mute", minor: (Math.round((h - first) / 3) % 2) === 1, at: () => new Vector3(xOf(ms), -0.62, h < 0 ? 0.6 : 2.2), when: () => (h < 0 ? behindOn() && h > axis.uOut.value.x : aheadOn()) });
+    ctx.label({ text: clock(ms), kind: "mute", minor: (Math.round((h - first) / 3) % 2) === 1, at: () => new Vector3(xOf(ms), -0.95, 0.4), when: () => (h < 0 ? behindOn() && h > axis.uOut.value.x : aheadOn()) });
   }
-  ctx.label({ text: "Now", sub: clock(nowMs), kind: "plain", at: () => new Vector3(0, BASE + TALL + 0.12, -0.4), when: () => behindOn() || aheadOn() });
+  ctx.label({ text: "Now", sub: clock(nowMs), kind: "plain", at: () => new Vector3(0, edgeAt(nowMs) + 0.3, 0), when: () => behindOn() || aheadOn() });
 
-  // ---- Now: two posts, one scale -------------------------------------------------------------
+  // ---- Now: two plates, one scale ------------------------------------------------------------
   const posts = new Group();
   group.add(posts);
   const tangent = new Vector3(-1, 0, 0);
   const nowAt = new Vector3(0, 0, 0);
-  const postBase = 0.14;
+  const postBase = BASE;
   const postY = (s: Scale) => (v: number) => postBase + ((v - s.min) / (s.max - s.min)) * TALL;
   const nowScales = Object.fromEntries(measures.map((m) => [m.id, m.id === "temperature" ? tempScale : scaleFor([m.obs, m.fc].filter((v): v is number => v !== null), SMALLEST[m.id])])) as Record<string, Scale>;
   const measure = () => measures.find((m) => m.id === journey.get().measure) ?? measures[0];
-  const full = new CylinderGeometry(0.47, 0.47, TALL, 56, 1, true);
+  const block = new BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
   const post = (color: Color, side: 1 | -1) => {
-    const bodyMat = light(color, { body: 0.42 }), body = new Mesh(new CylinderGeometry(0.36, 0.36, 1, 56, 1, true), bodyMat), lid = new Mesh(new CircleGeometry(0.36, 56).rotateX(-Math.PI / 2), light(color, { body: 0.8 }));
-    // A clear tube to the top of the scale: what is empty is as readable as what is filled.
-    const tube = new Mesh(full, glass(p.ink.clone().set("#cfe0f7")));
-    tube.position.y = postBase + TALL / 2; tube.renderOrder = 4; body.renderOrder = 3; lid.renderOrder = 4;
-    const seat = new Mesh(new RingGeometry(0.50, 0.56, 64).rotateX(-Math.PI / 2), light(color, { body: 0.9 })); seat.position.y = postBase;
-    const reach = new Mesh(new CylinderGeometry(0.016, 0.016, 1, 8), light(color, { body: 0.9 }));
+    const mat = plateOf(color), body = new Mesh(block, mat); body.renderOrder = 4;
+    const reach = new Mesh(new CylinderGeometry(0.014, 0.014, 1, 8), light(color, { body: 0.9 }));
     reach.quaternion.setFromUnitVectors(new Vector3(0, 1, 0), tangent);
     const stand = new Group();
-    stand.add(body, lid, tube, seat);
+    stand.add(body);
     posts.add(stand, reach);
-    const set = (y0: number, y1: number, width: number, alpha: number) => { const h = Math.max(0.002, y1 - y0); body.scale.set(width, h, width); body.position.y = y0 + h / 2; lid.position.y = y1; lid.scale.set(width, 1, width); bodyMat.fade(alpha * 0.8); lid.material.fade(alpha); body.visible = lid.visible = alpha > 0.01; };
-    return { set, tube, seat, stand, reach, side, height: 0, at: new Vector3() };
+    const set = (h: number, width: number, alpha: number) => { body.scale.copy(mat.uniforms.uSize.value.set(1.15 * width, postBase + h, 0.12)); mat.uniforms.uAlpha.value = alpha; body.visible = alpha > 0.01; };
+    return { set, stand, reach, side, height: 0, at: new Vector3() };
   };
   const obsPost = post(obsNight, 1), fcPost = post(fcNight, -1);
   const ladder = segments(Array.from({ length: 7 }, (_, i) => [0, i, 0, 0.42, i, 0]).flat(), inkNight, { width: 1.4, opacity: 0.75 });
@@ -250,8 +272,8 @@ export function createTimeline(ctx: EnvContext, data: JourneyData) {
   const postLabel = (which: "obs" | "fc") => ctx.label({
     text: which === "obs" ? "Airport" : "Open-Meteo", kind: which, at: () => (which === "obs" ? obsPost : fcPost).at, when: () => readingsOn() && measure()[which] !== null,
     inspect: which === "obs"
-      ? { id: "post-obs", title: "Measured at the airport", body: "The height of the orange post is the value in the latest airport report, read against the marked scale.", zoom: 0.8 }
-      : { id: "post-fc", title: "Estimated by Open-Meteo", body: "The height of the blue post is the model's value for the same time, on the same scale. It is a calculation, not a measurement.", zoom: 0.8 },
+      ? { id: "post-obs", title: "Measured at the airport", body: "The height of the orange plate is the value in the latest airport report, read against the marked scale.", zoom: 0.8 }
+      : { id: "post-fc", title: "Estimated by Open-Meteo", body: "The height of the blue plate is the model's value for the same time, on the same scale. It is a calculation, not a measurement.", zoom: 0.8 },
   });
   const obsLabel = postLabel("obs"), fcLabel = postLabel("fc");
 
@@ -268,6 +290,7 @@ export function createTimeline(ctx: EnvContext, data: JourneyData) {
   const diffWire = wire(pairs.map((q) => ({ ms: q.ms, v: q.fc - q.obs })), p.ink, inkNight, diffY, nowMs, axis, 0.05, 0.055);
   const diffFill = sheet(joined.filter((r) => r.length > 1).map((r) => r.map((q) => ({ h: hourOf(q.ms), a: diffY(q.fc - q.obs), b: zeroY }))), axis, 0,
     `uniform vec3 uObs, uFc; uniform float uZero; void main() { ${CUT} gl_FragColor = vec4(vY > uZero ? uObs : uFc, uAlpha * 0.35);\n#include <colorspace_fragment>\n }`, { uObs: { value: warmInk }, uFc: { value: fcInk }, uZero: { value: zeroY } });
+  const obsGlass = glassUnder(observed, tempY, obsNight, 0.04), fcGlass = glassUnder(modelPast, tempY, fcNight, -0.06);
   // Every report the airport sent, as its own bead.
   const beads = new BufferGeometry();
   beads.setAttribute("position", new Float32BufferAttribute(observed.flatMap((q) => [hourOf(q.ms), tempY(q.v), 0.13]), 3));
@@ -278,7 +301,7 @@ export function createTimeline(ctx: EnvContext, data: JourneyData) {
   });
   const reports = new Points(beads, beadMat);
   reports.frustumCulled = false; reports.renderOrder = 6;
-  group.add(fcWire.mesh, obsWire.mesh, between.mesh, diffWire.mesh, diffFill.mesh, reports);
+  group.add(fcGlass.mesh, obsGlass.mesh, fcWire.mesh, obsWire.mesh, between.mesh, diffWire.mesh, diffFill.mesh, reports);
 
   const peak = (list: Reading[], sign: 1 | -1) => list.reduce<Reading | null>((best, q) => (best === null || (q.v - best.v) * sign > 0 ? q : best), null);
   for (const [sign, word] of [[1, "High"], [-1, "Low"]] as const) {
@@ -286,16 +309,14 @@ export function createTimeline(ctx: EnvContext, data: JourneyData) {
     if (o) ctx.label({ text: `${word} ${o.v.toFixed(0)} °C`, sub: clock(o.ms), kind: "obs", at: () => new Vector3(xOf(o.ms), tempY(o.v) + (sign > 0 ? 0.18 : -0.95), 0.1), when: () => behindOn() && !diffOn() && journey.get().shown !== "fc" });
     if (f) ctx.label({ text: `${word} ${f.v.toFixed(0)} °C`, sub: clock(f.ms), kind: "fc", at: () => new Vector3(xOf(f.ms), tempY(f.v) + (sign > 0 ? 0.18 : -0.95), 0.1), when: () => aheadOn() && journey.get().metric === "temperature_2m" });
   }
-  for (const [a, b] of gaps) if (b - a > 2) ctx.label({ text: "No reports", sub: `${clock(nowMs + a * HOUR)} to ${clock(nowMs + b * HOUR)}`, kind: "plain", at: new Vector3(((a + b) / 2) * HOUR_W, BASE + TALL * 0.45, -0.3), when: behindOn });
+  for (const [a, b] of gaps) if (b - a > 2) ctx.label({ text: "No reports", sub: `${clock(nowMs + a * HOUR)} to ${clock(nowMs + b * HOUR)}`, kind: "plain", at: new Vector3(((a + b) / 2) * HOUR_W, BASE + TALL * 0.2, 0), when: behindOn });
   ctx.label({ text: "Model warmer", sub: "above the line", at: () => new Vector3(leftEdge() + 1.6, zeroY + 1.1, 0), when: diffOn });
   ctx.label({ text: "Model cooler", sub: "below the line", at: () => new Vector3(leftEdge() + 1.6, zeroY - 0.9, 0), when: diffOn });
 
   // ---- Next 24 hours -------------------------------------------------------------------------
-  const areaFrag = `uniform vec3 uColor, uDark; uniform float uBase; void main() { ${CUT} float up = clamp((vY - uBase) / ${TALL.toFixed(1)}, 0.0, 1.0); gl_FragColor = vec4(mix(uColor, uDark, uNight), uAlpha * (0.10 + 0.34 * up));\n#include <colorspace_fragment>\n }`;
-  const areaOf = (list: Reading[], y: (v: number) => number) => sheet(runsOf(list, nowMs, y).map((r) => r.map((q) => ({ h: q.h, a: BASE, b: q.y }))), axis, -0.06, areaFrag, { uColor: { value: p.fc }, uDark: { value: fcNight }, uBase: { value: BASE } });
   const ahead = scales.map((s) => {
     const list = s.id === "temperature_2m" ? modelNext : hours.filter((h) => h[s.id] !== null).map((h) => ({ ms: h.ms, v: h[s.id]! }));
-    const line = wire(list, p.fc, fcNight, toY(s.scale), nowMs, axis, 0, 0.06), area = areaOf(list, toY(s.scale));
+    const line = wire(list, p.fc, fcNight, toY(s.scale), nowMs, axis, 0, 0.06), area = glassUnder(list, toY(s.scale), fcNight, -0.06);
     group.add(area.mesh, line.mesh);
     return { id: s.id, y: toY(s.scale), line, area, alpha: 0 };
   });
@@ -303,60 +324,48 @@ export function createTimeline(ctx: EnvContext, data: JourneyData) {
   const turns = hours.filter((h, i) => i === 0 || h.condition !== hours[i - 1].condition);
   turns.forEach((h, i) => {
     const until = turns[i + 1]?.ms ?? (hours.at(-1)?.ms ?? h.ms) + HOUR;
-    ctx.label({ text: h.condition, sub: `from ${clock(h.ms)}`, kind: "plain", minor: until - h.ms < 2 * HOUR, at: () => new Vector3(xOf((h.ms + until) / 2), BASE + TALL - 0.55, -0.3), when: () => aheadOn() });
+    ctx.label({ text: h.condition, sub: `from ${clock(h.ms)}`, kind: "plain", minor: until - h.ms < 2 * HOUR, at: () => new Vector3(xOf((h.ms + until) / 2), edgeAt((h.ms + until) / 2) + 0.35, 0), when: () => aheadOn() });
   });
 
-  // Rain chance has a lane of its own in front, so it is there whatever the board shows.
+  // Rain chance stands in front of the slot, so it is there whatever the glass shows.
   const lane = new Group();
-  lane.position.z = 1.75;
-  const tray = new Mesh(new PlaneGeometry(1, 0.62).rotateX(-Math.PI / 2), light(new Color("#5f86bd"), { body: 0.22 }));
-  lane.add(tray);
+  lane.position.z = 0.62;
   const rainMat = light(fcNight, { body: 0.6 });
-  const column = new BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
-  const rainHours = hours.map((h) => { const m = new Mesh(column, rainMat); lane.add(m); return { m, at: h.ms + HOUR / 2, v: h.precipitation_probability ?? 0, w: 0.72 }; });
-  const rainDays = days.map((d) => { const m = new Mesh(column, rainMat); lane.add(m); return { m, at: d.startMs + DAY_MS / 2, v: d.rain ?? 0, w: 11 }; });
+  const rainHours = hours.map((h) => { const m = new Mesh(block, rainMat); lane.add(m); return { m, at: h.ms + HOUR / 2, v: h.precipitation_probability ?? 0, w: 0.72 }; });
+  const rainDays = days.map((d) => { const m = new Mesh(block, rainMat); lane.add(m); return { m, at: d.startMs + DAY_MS / 2, v: d.rain ?? 0, w: 11 }; });
   group.add(lane);
   const wettest = (list: Array<{ at: number; v: number }>) => list.reduce<{ at: number; v: number } | null>((b, q) => (b === null || q.v > b.v ? q : b), null);
   const wetHour = wettest(rainHours), wetDay = wettest(rainDays);
   const laneText = (top: { v: number } | null, dry: string) => (top === null ? "Rain chance not given" : top.v <= 0 ? dry : `Rain chance up to ${Math.round(top.v)}%`);
-  ctx.label({ text: laneText(wetHour, "No rain expected: 0% every hour"), kind: "fc", at: () => new Vector3(wetHour && wetHour.v > 0 ? xOf(wetHour.at) : 12 * axis.uW.value, 0.14 + (Math.max(0, wetHour?.v ?? 0) / 100) * LANE, 1.75), when: aheadOn });
-  ctx.label({ text: laneText(wetDay, "No rain expected: 0% every day"), kind: "fc", at: () => new Vector3(wetDay && wetDay.v > 0 ? xOf(wetDay.at) : (endH / 2) * axis.uW.value, 0.14 + (Math.max(0, wetDay?.v ?? 0) / 100) * LANE, 1.75), when: weekOn });
+  ctx.label({ text: laneText(wetHour, "No rain expected: 0% every hour"), kind: wetHour && wetHour.v > 0 ? "fc" : "mute", at: () => (wetHour && wetHour.v > 0 ? new Vector3(xOf(wetHour.at), 0.14 + (wetHour.v / 100) * LANE, 0.62) : new Vector3(12 * axis.uW.value, -1.95, 0.4)), when: aheadOn });
+  ctx.label({ text: laneText(wetDay, "No rain expected: 0% every day"), kind: wetDay && wetDay.v > 0 ? "fc" : "mute", at: () => (wetDay && wetDay.v > 0 ? new Vector3(xOf(wetDay.at), 0.14 + (wetDay.v / 100) * LANE, 0.62) : new Vector3((endH / 2) * axis.uW.value, -3.7, 0.4)), when: weekOn });
 
   // ---- The hand ------------------------------------------------------------------------------
   const hand = new Group();
   const staffMat = light(inkNight, { body: 0.8 });
-  const staff = new Mesh(new CylinderGeometry(0.016, 0.016, TALL + 0.35, 10), staffMat);
-  staff.position.set(0, BASE + (TALL + 0.35) / 2, 0.22);
+  const staff = new Mesh(new CylinderGeometry(0.018, 0.018, 1, 10).translate(0, 0.5, 0), staffMat);
+  staff.position.set(0, BASE, 0.22);
   const bead = (color: Color) => new Mesh(new SphereGeometry(0.17, 32, 22), light(color, { body: 0.85 }));
   const obsBead = bead(obsNight), fcBead = bead(fcNight), diffBead = bead(inkNight);
   for (const b of [obsBead, fcBead, diffBead]) { b.position.z = 0.22; hand.add(b); }
   hand.add(staff);
   group.add(hand);
-  let handX = 0;
-  const handLabel = ctx.label({ text: "", lead: true, at: () => new Vector3(handX, BASE + TALL + 0.42, 0.22), when: () => (behindOn() && pairs.length > 0) || (aheadOn() && hours.length > 0) });
+  let handX = 0, handTop = BASE + TALL;
+  const handLabel = ctx.label({ text: "", lead: true, at: () => new Vector3(handX, handTop + 0.1, 0.22), when: () => (behindOn() && pairs.length > 0) || (aheadOn() && hours.length > 0) });
 
-  // ---- The week: each day a block from its low to its high, the hourly curve running through them ----
+  // ---- The week: each day a plate lit from its low to its high, the hourly curve running through them ----
   const blocks = days.map((d, i) => {
     if (d.low === null || d.high === null) return null;
-    const uniforms = { uColor: { value: p.fc }, uDark: { value: fcNight }, uNight: ink, uAlpha: { value: 0 }, uOn: { value: 0 }, uSize: { value: new Vector3(1, 1, 1) } };
-    const m = new Mesh(column, new ShaderMaterial({
-      transparent: true, uniforms, depthWrite: false,
-      vertexShader: "uniform vec3 uSize; varying vec3 vN, vP; void main() { vN = normal; vP = position * uSize; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
-      fragmentShader: `uniform vec3 uColor, uDark, uSize; uniform float uNight, uAlpha, uOn; varying vec3 vN, vP;
-        void main() { vec3 c = mix(uColor, uDark, uNight); vec3 d = vec3(uSize.x * 0.5 - abs(vP.x), min(vP.y, uSize.y - vP.y), uSize.z * 0.5 - abs(vP.z)) + abs(vN) * 9.0;
-          float e = min(d.x, min(d.y, d.z)), w = fwidth(e), rim = 1.0 - smoothstep(w, w * 2.2, e); float face = vN.y > 0.5 ? 1.35 : abs(vN.z) > 0.5 ? 1.0 : 0.72;
-          float up = clamp(vP.y / uSize.y, 0.0, 1.0);
-          gl_FragColor = vec4(c * face, uAlpha * max(rim * (0.55 + 0.45 * uOn), (vN.y > 0.5 ? 0.62 : 0.14 + 0.26 * up) * (0.75 + 0.95 * uOn)));\n#include <colorspace_fragment>\n }`,
-    }));
-    m.renderOrder = 2;
+    const mat = plateOf(fcNight), { uniforms } = mat, m = new Mesh(block, mat);
+    m.renderOrder = 4;
     group.add(m);
     const [weekday, ...date] = d.label.split(" ");
     ctx.label({
-      text: weekday, sub: date.join(" "), kind: "mute", at: () => new Vector3(xOf(d.startMs + DAY_MS / 2), -1.5, 2.2), when: weekOn,
+      text: weekday, sub: date.join(" "), kind: "mute", at: () => new Vector3(xOf(d.startMs + DAY_MS / 2), -2.2, 0.4), when: weekOn,
     });
     ctx.label({
       text: degrees(d.high), sub: degrees(d.low), kind: "plain", at: () => new Vector3(xOf(d.startMs + DAY_MS / 2), tempY(d.high!) + 0.1, 0.2), when: weekOn,
-      inspect: { id: `day-${i}`, title: d.label, body: `${d.condition}. Forecast low ${Math.round(d.low)} °C, high ${Math.round(d.high)} °C${d.rain === null ? "" : `, rain chance ${Math.round(d.rain)}%`}. The block runs from the low to the high; the line through it is the forecast hour by hour.`, zoom: 0.8 },
+      inspect: { id: `day-${i}`, title: d.label, body: `${d.condition}. Forecast low ${Math.round(d.low)} °C, high ${Math.round(d.high)} °C${d.rain === null ? "" : `, rain chance ${Math.round(d.rain)}%`}. The plate is lit from the low to the high; the line through it is the forecast hour by hour.`, zoom: 0.8 },
     });
     return { m, uniforms, low: tempY(d.low), high: tempY(d.high), mid: hourOf(d.startMs) + 12, grow: 0 };
   });
@@ -379,23 +388,19 @@ export function createTimeline(ctx: EnvContext, data: JourneyData) {
     const real = g();
     group.visible = presence(at, CH.readings, CH.week) > 0.001;
     if (!group.visible) return;
-    // Posts rise out of the console, then close up into the first edge of the two lines.
+    // The plates rise out of the console, then close up into the first edge of the two lines.
     const rise = presence(at, CH.readings), closing = ramp(9, 9.7, at);
     posts.visible = rise > 0.01;
     const m = measure(), y = postY(nowScales[m.id]);
     for (const [q, v] of [[obsPost, m.obs], [fcPost, m.fc]] as const) {
       q.height = ease(q.height, v === null ? 0 : y(v) - postBase, 5, dt);
-      // The stand comes up first, the colour fills it a beat later, and the second source follows the first.
+      // The second source follows the first.
       const late = q.side === 1 ? 0 : 0.12;
-      const stands = at < 8.4 ? ramp(7.42 + late, 7.95 + late, at) : 1, fills = at < 8.4 ? ramp(7.66 + late, 8.28 + late, at) : 1;
-      const h = Math.max(0.002, q.height * fills), gone = ramp(9, 9.5, at), off = q.side * 0.85 * (1 - closing);
+      const fills = at < 8.4 ? ramp(7.66 + late, 8.28 + late, at) : 1;
+      const h = Math.max(0.002, q.height * fills), off = q.side * 0.8 * (1 - closing);
       q.reach.visible = v !== null;
       q.stand.position.copy(nowAt).addScaledVector(tangent, off).setY(0);
-      q.set(postBase, postBase + h, at < 9 ? 1 : Math.max(0.12, 1 - closing), v === null ? 0 : 1 - ramp(9.5, 9.75, at));
-      q.tube.scale.set(1, Math.max(0.001, stands * (1 - gone)), 1);
-      q.tube.position.y = postBase + (TALL / 2) * q.tube.scale.y;
-      (q.tube.material as ShaderMaterial).uniforms.uAlpha.value = stands * (1 - gone);
-      q.seat.scale.setScalar(Math.max(0.001, stands * (1 - gone)));
+      q.set(h, at < 9 ? 1 : Math.max(0.12, 1 - closing), v === null ? 0 : fills * (1 - ramp(9.5, 9.75, at)));
       q.at.copy(q.stand.position).setX(q.stand.position.x - q.side * (1.5 + 0.2 * closing)).setY(postBase + h - 0.2);
       q.reach.position.copy(nowAt).setY(postBase + h);
       q.reach.scale.y = 2.4 * (1 - closing) * fills;
@@ -410,21 +415,21 @@ export function createTimeline(ctx: EnvContext, data: JourneyData) {
     if (m.fc !== null) fcLabel.set(`${m.fc.toFixed(m.digits)} ${m.unit}`, "Open-Meteo, modelled");
 
     // The axis: back from now, then on past it, then the same hours drawn closer until the week fits.
-    const weekK = ramp(13.12, 13.95, at), onward = ramp(11.12, 11.9, at);
+    const weekK = ramp(13.12, 13.95, at), onward = at < AHEAD_FROM ? 0 : 1, out = ramp(AHEAD_FROM + 0.12, 11.97, at);
     const w = (axis.uW.value = HOUR_W * (WEEK_W / HOUR_W) ** weekK);
     const left = -unrolled(at) * (1 - onward) - 2.2 * onward * (1 - weekK) + startH * weekK;
-    const right = 0.45 * ramp(9.2, 9.5, at) * (1 - onward) + 24.2 * onward * (1 - weekK) + (onward > 0 ? endH : 0) * weekK;
+    const right = 0.45 * ramp(9.2, 9.5, at) * (1 - onward) + (0.1 + 24.1 * out) * onward * (1 - weekK) + (onward > 0 ? endH : 0) * weekK;
     axis.uOut.value.set(left, right);
     const alpha = ramp(9.2, 9.5, at) * (1 - ramp(15, 15.6, at)), wide = Math.max(0.001, (right - left) * w), mid = ((left + right) / 2) * w;
     board.uAlpha.value = alpha; board.uWeek.value = weekK; board.uEvery.value = w > 0.35 ? 3 : 24;
     const s = shownMetric();
     s.scale.ticks.forEach((v, i) => { if (i < 8) board.uTicks.value[i] = toY(s.scale)(v); });
     board.uCount.value = Math.min(8, s.scale.ticks.length);
-    back.visible = alpha > 0.01; foot.visible = Math.max(rise, alpha) > 0.01;
-    const tall = (BASE + TALL + 0.15) * (0.02 + 0.98 * alpha);
-    back.position.x = mid; back.position.y = tall / 2; back.scale.set(wide, tall, 1); board.uFit.value.set(mid, tall / 2, wide, tall);
-    board.uTop.value = BASE + TALL + 0.15;
-    foot.position.set(mid * alpha, 0, 0.05); foot.scale.x = Math.max(3.6 * rise, wide * alpha); footMat.fade(0.75 * Math.max(rise, alpha));
+    band.visible = ruler.visible = alpha > 0.01; foot.visible = Math.max(rise, alpha) > 0.01; zero.visible = diff > 0.01;
+    band.position.x = mid; band.scale.set(wide, 0.2, 1); board.uFit.value.set(mid, 0.13, wide, 0.2);
+    board.uTop.value = BASE + TALL + 0.1; ruler.position.x = left * w - 0.24;
+    foot.position.set(mid * alpha, BASE - 0.02, 0.05); foot.scale.x = Math.max(3.4 * rise * (1 - alpha), wide * alpha); footMat.fade(0.6 * Math.max(rise, alpha));
+    zero.position.set(mid, zeroY, 0.06); zero.scale.x = wide; zeroMat.fade(diff * alpha);
 
     // What is measured and what is modelled, before now.
     const fadePast = 1 - ramp(13.1, 13.5, at), tempShown = metric === "temperature_2m" || !inAhead() ? 1 : 0;
@@ -436,24 +441,23 @@ export function createTimeline(ctx: EnvContext, data: JourneyData) {
     // The model's own morning stays, so the first day of the week is whole.
     fcWire.set(fcA * Math.max(pastA, weekK * (1 - ramp(15, 15.5, at))));
     fcWire.uniforms.uR.value = 0.05 - 0.008 * weekK; fcWire.uniforms.uZ.value = -0.05 + 0.6 * weekK;
-    between.set(Math.min(obsA, fcA) * pastA); diffWire.set(diff * pastA); diffFill.set(diff * pastA);
+    obsGlass.set(obsA * pastA); fcGlass.set(fcA * Math.max(pastA, weekK * (1 - ramp(15, 15.5, at))) * (obsA > 0.5 ? 0.55 : 1) * (1 - weekK)); between.set(Math.min(obsA, fcA) * pastA); diffWire.set(diff * pastA); diffFill.set(diff * pastA);
     beadMat.uniforms.uAlpha.value = obsA * pastA; reports.visible = obsA * pastA > 0.01;
 
     // And after it.
-    const nextA = ramp(11.15, 11.4, at) * (1 - ramp(15, 15.5, at));
+    const nextA = ramp(AHEAD_FROM, 11.55, at) * (1 - ramp(15, 15.5, at));
     for (const a of ahead) {
       a.alpha = ease(a.alpha, (inAhead() ? a.id === metric : a.id === "temperature_2m") ? 1 : 0, 8, dt);
-      a.line.set(a.alpha * nextA); a.area.set(a.alpha * nextA * (1 - 0.85 * weekK));
+      a.line.set(a.alpha * nextA); a.area.set(a.alpha * nextA * (1 - weekK));
       a.line.uniforms.uR.value = 0.06 - 0.018 * weekK;
       a.line.uniforms.uZ.value = 0.55 * weekK;
     }
-    const laneA = ramp(11.4, 11.85, at) * (1 - ramp(15, 15.4, at));
+    const laneA = ramp(11.75, 11.98, at) * (1 - ramp(15, 15.4, at));
     lane.visible = laneA > 0.01;
-    tray.position.set((Math.max(0, left) + right) / 2 * w, 0.05, 0); tray.scale.set(Math.max(0.01, (right - Math.max(0, left)) * w), 1, 1);
     for (const [list, k] of [[rainHours, 1 - ramp(13.15, 13.45, at)], [rainDays, ramp(13.6, 13.95, at)]] as const) for (const q of list) {
       const tall = (q.v / 100) * LANE * laneA * k;
       q.m.visible = tall > 0.004 && hourOf(q.at) < right;
-      q.m.position.set(xOf(q.at), 0.1, 0); q.m.scale.set(q.w * w, Math.max(0.001, tall), 0.36);
+      q.m.position.set(xOf(q.at), 0.02, 0); q.m.scale.set(q.w * w, Math.max(0.001, tall), 0.1);
     }
 
     // The hand names one hour: measured and modelled behind us, modelled only ahead.
@@ -476,6 +480,8 @@ export function createTimeline(ctx: EnvContext, data: JourneyData) {
         handLabel.set(clock(q.ms), isDiff ? `${d > 0 ? "+" : ""}${d.toFixed(1)} °C` : `${q.obs.toFixed(0)} °C measured, ${q.fc.toFixed(1)} °C modelled`);
       }
       hand.position.x = handX;
+      // Just tall enough to clear what it points at.
+      handTop = ease(handTop, Math.max(...[obsBead, fcBead, diffBead].filter((b) => b.visible).map((b) => b.position.y), BASE) + 1.5, 10, dt); staff.scale.y = handTop - BASE;
     }
 
     const today = days.length ? stepOf(real, CH.week, days.length) : -1;
@@ -484,8 +490,8 @@ export function createTimeline(ctx: EnvContext, data: JourneyData) {
       const up = at < 14.5 ? ramp(13.45 + i * 0.05, 13.8 + i * 0.05, at) : 1 - ramp(15, 15.5, at);
       b.m.visible = up > 0.01;
       b.grow = ease(b.grow, i === today ? 1 : 0, 6, dt);
-      const size = b.uniforms.uSize.value.set(24 * w * 0.9, Math.max(0.01, (b.high - b.low) * up), 0.5 + 0.22 * b.grow);
-      b.m.position.set(b.mid * w, b.low, 0); b.m.scale.copy(size);
+      b.m.scale.copy(b.uniforms.uSize.value.set(24 * w * 0.88, Math.max(0.01, b.high * up), 0.12 + 0.1 * b.grow)); b.uniforms.uLow.value = b.low * up;
+      b.m.position.set(b.mid * w, 0, -0.1);
       b.uniforms.uAlpha.value = up; b.uniforms.uOn.value = b.grow;
     });
   }
@@ -493,7 +499,7 @@ export function createTimeline(ctx: EnvContext, data: JourneyData) {
   return {
     group, frame, handHour,
     weekMid: ((startH + endH) / 2) * WEEK_W, weekHalf: ((endH - startH) / 2) * WEEK_W,
-    /** Pointing at the board picks the nearest hour on it. */
+    /** Pointing at the glass picks the nearest hour on it. */
     hourAt(x: number, y: number): number | null {
       const at = g();
       if (y < -0.6 || y > BASE + TALL + 0.8) return null;

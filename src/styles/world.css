@@ -19,16 +19,15 @@
 .world-canvas { cursor: grab; display: block; height: 100%; inset: 0; position: absolute; touch-action: pan-y; width: 100%; }
 .world-canvas:active { cursor: grabbing; }
 .world:is([data-status="unsupported"], [data-status="error"]) .world-canvas { visibility: hidden; }
-/* Keeps page text on near-page background whatever the scene does behind it. */
-.world-scrim { background: linear-gradient(90deg, var(--bg) 0%, color-mix(in srgb, var(--bg) 88%, transparent) 18%, color-mix(in srgb, var(--bg) 52%, transparent) 34%, color-mix(in srgb, var(--bg) 14%, transparent) 50%, transparent 62%); inset: 0; pointer-events: none; position: absolute; }
-
-@media (min-width: 1000px) { .world:not([data-page="simple"]) .world-scrim { display: none; } }
+/* The room the journey's text takes. Nothing is drawn here on any page: text stands straight on the scene. */
+.world-room { inset: 0; pointer-events: none; position: absolute; }
+.world:not([data-page="simple"]) .world-room { display: none; }
 
 .world-labels { inset: 0; overflow: hidden; pointer-events: none; position: absolute; }
 .world-label {
-  background: color-mix(in srgb, var(--surface) 88%, transparent);
-  border: 1px solid var(--border);
-  border-radius: 6px;
+  background: rgb(15 18 22 / 0.9);
+  border: 0;
+  border-radius: 3px;
   color: var(--text);
   font: 500 12px/1.3 var(--font-sans);
   font-variant-numeric: tabular-nums;
@@ -38,7 +37,7 @@
   position: absolute;
   text-align: left;
   top: 0;
-  transition: opacity 160ms ease, border-color 150ms ease;
+  transition: opacity 160ms ease, background-color 150ms ease;
   white-space: nowrap;
 }
 .world-label b { display: block; font-weight: 600; }
@@ -48,19 +47,21 @@
 button.world-label { cursor: pointer; pointer-events: auto; }
 button.world-label::after { content: ""; inset: -6px; position: absolute; }
 button.world-label[data-off] { pointer-events: none; }
-button.world-label[aria-pressed="true"] { border-color: var(--text); box-shadow: 0 0 0 1px var(--text); }
+button.world-label[aria-pressed="true"] { box-shadow: inset 0 -2px 0 currentColor; }
+/* A placard stands on a short stem, its foot on what it names. */
+.world-label:not(.is-mute)::before { background: rgb(15 18 22 / 0.9); content: ""; height: 7px; left: calc(50% - 1px); position: absolute; top: 100%; width: 2px; }
 button.world-label:focus-visible { opacity: 1; outline: 2px solid var(--focus); outline-offset: 2px; }
-@media (hover: hover) and (pointer: fine) { button.world-label:hover { border-color: var(--border-strong); } }
+@media (hover: hover) and (pointer: fine) { button.world-label:hover { background: rgb(38 44 52 / 0.96); } }
 .world-label.is-obs b { color: var(--obs-color); }
 .world-label.is-fc b { color: var(--fc-color); }
 .world-label.is-ok small { color: var(--ok-text); }
 .world-label.is-warn small { color: var(--warn-text); }
 .world-label.is-danger small { color: var(--danger-text); }
-.world-label.is-mute { background: none; border-color: transparent; color: var(--text-2); font-size: 11px; padding: 2px 4px; }
+.world-label.is-mute { background: none; color: var(--text-2); font-size: 11px; padding: 2px 4px; }
 .world-label.is-mute b { font-weight: 500; }
-/* Scale and hour marks lie on the scene itself, so they carry a little of the page colour round them. */
-.world[data-page="simple"] .world-label.is-mute { color: var(--text); text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg), 0 0 8px var(--bg); }
-.world[data-page="simple"] .world-label.is-mute small { color: var(--text); }
+/* Scale and hour marks are printed on the scene itself. */
+.world[data-page="simple"] .world-label.is-mute { background: rgb(15 18 22 / 0.62); color: #f3f5f7; padding: 1px 4px; }
+.world[data-page="simple"] .world-label.is-mute small { color: inherit; }
 
 .world-foot {
   align-items: end;
@@ -172,7 +173,6 @@ button.world-label:focus-visible { opacity: 1; outline: 2px solid var(--focus); 
 
 @media (max-width: 999px) {
   :root { --stage-h: clamp(600px, calc(100svh - var(--stage-top) - 40px), 900px); }
-  .world-scrim { background: linear-gradient(180deg, var(--bg) 0%, color-mix(in srgb, var(--bg) 80%, transparent) 24%, transparent 46%); }
   .stage-copy { padding-top: var(--space-5); }
   .stage-copy .sw-hero { max-width: none; }
   .stage-copy .sw-temp { font-size: clamp(4.5rem, 20vw, 7rem); }
@@ -199,14 +199,35 @@ button.world-label:focus-visible { opacity: 1; outline: 2px solid var(--focus); 
    The scroll is the browser's own; journeyStore.ts reads it and plays the movement. */
 :root:has(.world[data-page="simple"]) { --stage-h: max(460px, 100svh); --stage-top: 0px; --nav-room: 0px; --bar-h: var(--topbar-actual-h, 57px); }
 .world[data-page="simple"] { height: 100lvh; }
-/* The text stands in haze the scene draws itself (stage.ts): no box, no edge. These two only mark the room it takes,
-   so labels keep clear of it and the view is framed beside it. */
-.world[data-page="simple"] .world-scrim { background: none; inset: 0 auto 0 0; transform: translateX(-104%); width: var(--panel-w); }
-.world[data-page="simple"] .world-scrim.is-far { inset: 0 0 0 auto; transform: translateX(104%); }
-.world[data-page="simple"] { --panel-w: calc(max(var(--space-6), 50% - 636px) + 25.5rem + var(--space-6)); }
-.world:not([data-page="simple"]) .world-scrim.is-far { display: none; }
+/* These two only mark the room the text takes, so labels keep clear of it and the view is framed beside it. */
+.world[data-page="simple"] .world-room { inset: 0 auto 0 0; transform: translateX(-104%); width: var(--panel-w); }
+.world[data-page="simple"] .world-room.is-far { inset: 0 0 0 auto; transform: translateX(104%); }
+.world[data-page="simple"] { --panel-w: calc(max(var(--space-6), 50% - 636px) + 24rem + var(--space-10)); }
 .world-label-set { display: contents; }
 .night { color: var(--text); }
+/* Placards are dark in either theme, so the model's blue on them is a light one. */
+.world .night, .world.night { --fc-color: #6ea8fe; --text-2: #b3b9c2; }
+/* The journey's ink. Text stands straight on the scene, with no surface of its own, so it takes the tone that what is behind it does
+   not have: dark over a bright day, pale in the dark theme, at night and over the dark of the cabin. Secondary text steps down in size
+   and weight, not in contrast. The edge is as wide as a stroke: it keeps a letter whole where a ridge or a window crosses it. */
+.ch-stage { --text: #080c11; --text-2: #10161d; --text-3: #10161d; --obs-color: #571a00; --fc-color: #061f75; --ok-text: #08340f; --warn-text: #4d2500; --danger-text: #6d0a08; --accent-text: var(--text); --accent: var(--text); --ink-edge: 255 255 255; --ink-line: rgb(8 12 17 / 0.3);
+  --surface-3: var(--ink-line); --border: var(--ink-line); --border-subtle: var(--ink-line); --temp-bar-track: var(--ink-line); color: var(--text); text-shadow: 0 0 2px rgb(var(--ink-edge) / 0.6), 0 0 1px rgb(var(--ink-edge) / 0.5); }
+:root[data-theme="dark"] .ch-stage, .ch-stage.night, :root:has(.world[data-page="simple"]:not([data-status="unsupported"], [data-status="error"])) .ch-stage [data-on-dark] { --text: #fff; --text-2: #eef2f6; --text-3: #eef2f6; --obs-color: #ffdab0; --fc-color: #cde1ff; --ok-text: #b9f5c4; --warn-text: #ffe08a; --danger-text: #ffc2bd; --accent-text: var(--text); --accent: var(--text); --ink-edge: 6 10 16; --ink-line: rgb(255 255 255 / 0.36); --surface-3: var(--ink-line); --border: var(--ink-line); --border-subtle: var(--ink-line); --temp-bar-track: var(--ink-line); color: var(--text); text-shadow: 0 0 2px rgb(var(--ink-edge) / 0.6), 0 1px 2px rgb(var(--ink-edge) / 0.5); }
+/* What is a filled chip on a page is plain type here; a choice is marked by a line under it. */
+.ch-stage :is(.status-badge, .sw-location-pill, .wx-chip, .meta-sample-pill, .wx-icon-badge, .wx-mini-badge, .banner, .segmented, .segmented-thumb, .segmented span, .refresh-button) { background: none; border-color: transparent; box-shadow: none; }
+.ch-stage :is(.status-badge, .sw-location-pill, .wx-chip, .meta-sample-pill, .banner, .refresh-button) { border: 0; padding: 0; }
+.ch-stage :is(.wx-chip, .meta-sample-pill, .sw-location-pill, .wx-icon-badge, .wx-mini-badge, .wx-chip svg) { color: var(--text); }
+.ch-stage .sw-condition-label { align-items: baseline; display: flex; flex-wrap: wrap; gap: 0 var(--space-4); }
+.ch-stage .wx-chip { font-size: var(--text-base); }
+.ch-stage .wx-icon-badge { height: auto; width: auto; }
+.ch-stage .sw-more-details { border: 0; padding-top: 0; }
+.ch-stage .segmented { gap: 14px; margin-left: -4px; padding: 0; }
+.ch-stage .segmented span { color: var(--text-2); font-weight: 600; padding-inline: 4px; }
+.ch-stage .segmented .segmented-thumb, .ch-stage .segmented:not(.has-thumb) input:checked + span, .ch-hours button[aria-current] { border-radius: 0; box-shadow: inset 0 -2px 0 var(--text); }
+.ch-stage .banner { margin: 0; }
+.ch-stage :is(p, dt, small, .ch-when, .sw-updated, .sw-vm-sub) { font-weight: 500; }
+.ch-stage .ch-verdict { font-weight: 600; }
+.world.night .world-card { background: rgb(15 18 22 / 0.95); border: 0; border-radius: 4px; }
 
 /* The bar floats over the stage, so hiding it moves nothing. */
 :root:has(.world[data-page="simple"]) .topbar { left: 0; position: fixed; right: 0; transition: transform 320ms var(--ease-out), visibility 0s; }
@@ -220,9 +241,14 @@ button.world-label:focus-visible { opacity: 1; outline: 2px solid var(--focus); 
 .ch { inset: 0; position: absolute; }
 /* Away until the journey brings it (journeyStore.ts), also for the moment between arriving in the page and being found by it. */
 .ch:not(.ch-now) .ch-body:not([data-held]) { opacity: 0; }
-.ch-pin { align-items: center; box-sizing: border-box; display: flex; height: 100%; padding: var(--bar-h) 0 72px; }
+/* Text begins at the top of the view, over sky and far hills, and leaves the airport, the aircraft and the instruments below it clear.
+   Looking out of the side window it stands lower, inside the pane. */
+.ch-pin { align-items: start; box-sizing: border-box; display: flex; height: 100%; padding: calc(var(--bar-h) + clamp(0px, 3svh - 14px, 28px)) 0 72px; }
+:is(.ch-deck, .ch-readings, .ch-behind) .ch-pin { align-items: center; padding-top: var(--bar-h); }
 .ch[data-side="right"] .ch-pin { justify-content: end; }
-.ch-body { display: grid; gap: var(--space-4); max-width: 25.5rem; min-width: 0; width: 100%; }
+.ch[data-side="right"] .ch-body { gap: var(--space-3); max-width: 22.5rem; }
+.ch-report .ch-note { margin-left: calc(5.5rem + 12px); } /* in line with the values, clear of the wing tip */
+.ch-body { display: grid; gap: var(--space-4); max-width: 24rem; min-width: 0; width: 100%; }
 .ch[data-active] .ch-body :is(a, button, input, label, summary, .ch-hours, .banner) { pointer-events: auto; }
 .ch-body > * { margin: 0; min-width: 0; }
 .ch-body h2 { font-size: clamp(1.75rem, 2.7vw, 2.5rem); font-weight: 600; letter-spacing: -0.03em; line-height: 1.1; text-wrap: balance; }
@@ -242,18 +268,19 @@ button.world-label:focus-visible { opacity: 1; outline: 2px solid var(--focus); 
 /* Beneath the temperature once the view is down at the airport; its top is set from the temperature's size (journeyStore.ts). */
 .sw-hero-primary { position: relative; }
 .ch .sw-temp { transform-origin: 0 0; }
-.ch-place { display: grid; gap: var(--space-2); left: 0; pointer-events: none; position: absolute; right: 0; top: 60%; }
+.ch-place { display: grid; gap: 6px; left: 0; pointer-events: none; position: absolute; right: 0; top: 60%; }
 .ch-place > * { margin: 0; opacity: 0; }
 .ch-place p { color: var(--text-2); font-size: var(--text-sm); line-height: 1.5; }
 .ch-place .ch-place-name { color: var(--text); font-size: clamp(1.35rem, 2vw, 1.75rem); font-weight: 600; letter-spacing: -0.02em; line-height: 1.2; text-wrap: balance; }
 .ch-place-name span { color: var(--obs-color); white-space: nowrap; }
-.ch-place dl { border-top: 1px solid var(--border); display: grid; gap: var(--space-3) var(--space-5); grid-template-columns: repeat(3, auto); justify-content: start; margin-top: var(--space-3); padding-top: var(--space-4); }
+.ch-place dl { display: grid; gap: var(--space-3) var(--space-5); grid-template-columns: repeat(3, auto); justify-content: start; margin-top: var(--space-1); }
 .ch-place dt { color: var(--text-2); font-size: var(--text-xs); }
 .ch-place dd { font-size: var(--text-sm); font-variant-numeric: tabular-nums; font-weight: 600; margin: 2px 0 0; }
-.ch-place .ch-note { font-size: var(--text-xs); margin-top: var(--space-2); }
+.ch-place .ch-note { font-size: var(--text-xs); margin-top: var(--space-3); }
 
 .ch-steps { display: grid; gap: 2px; list-style: none; padding: 0; }
-.ch-steps button { background: none; border: 0; border-top: 1px solid var(--border); color: var(--text-2); cursor: pointer; display: grid; font: inherit; gap: 2px 12px; grid-template-columns: 5.5rem 1fr; padding: 12px 0; text-align: left; transition: color 150ms ease; width: 100%; }
+.ch-steps button { background: none; border: 0; color: var(--text-2); cursor: pointer; display: grid; font: inherit; gap: 2px 12px; grid-template-columns: 5.5rem 1fr; padding: 5px 0; text-align: left; transition: color 150ms ease; width: 100%; }
+:is(.ch-readings, .ch-behind, .ch-ahead, .ch-week) .ch-body { gap: var(--space-3); }
 .ch-steps button > span { font-size: var(--text-sm); padding-top: 2px; }
 .ch-steps strong { display: grid; font-size: var(--text-base); font-variant-numeric: tabular-nums; font-weight: 500; }
 .ch-steps small { font-size: var(--text-sm); grid-column: 2; line-height: 1.45; opacity: 0; transition: opacity 180ms ease; }
@@ -281,21 +308,22 @@ button.world-label:focus-visible { opacity: 1; outline: 2px solid var(--focus); 
 .ch-facts dd { font-variant-numeric: tabular-nums; font-weight: 600; margin: 0; min-width: 4.2rem; }
 .ch-hours { display: flex; gap: 2px; mask-image: linear-gradient(90deg, transparent, #000 24px calc(100% - 24px), transparent); overflow-x: auto; overscroll-behavior-x: contain; padding-inline: 20px; position: relative; scrollbar-width: none; }
 .ch-hours::-webkit-scrollbar { display: none; }
-.ch-hours button { align-items: center; background: none; border: 0; border-radius: 8px; color: var(--text-2); cursor: pointer; display: grid; flex: 0 0 52px; font: 500 var(--text-xs)/1.2 var(--font-sans); font-variant-numeric: tabular-nums; gap: 6px; justify-items: center; padding: 8px 0; }
+.ch-hours button { align-items: center; background: none; border: 0; border-radius: 8px; color: var(--text-2); cursor: pointer; display: grid; flex: 0 0 52px; font: 500 var(--text-xs)/1.2 var(--font-sans); font-variant-numeric: tabular-nums; gap: 6px; justify-items: center; padding: 5px 0 8px; }
 .ch-hours b { color: var(--text); font-size: var(--text-sm); font-weight: 600; }
-.ch-hours button[aria-current] { background: var(--surface); box-shadow: inset 0 0 0 1px var(--border-strong); color: var(--text); }
+.ch-hours button[aria-current] { color: var(--text); }
 
-.ch-week .sw-day-row { gap: 8px 12px; grid-template-columns: 5.4rem minmax(0, 1fr) 3rem 8.4rem; border-bottom-color: var(--border); padding-block: 8px; position: relative; }
+.ch-week .sw-day-row { gap: 8px 12px; grid-template-columns: 5.4rem minmax(0, 1fr) 3rem 8.4rem; border-bottom: 0; padding-block: 5px; position: relative; }
 .ch-week .sw-day-date { white-space: nowrap; background: none; border: 0; color: var(--text-2); cursor: pointer; font-family: inherit; padding: 0; text-align: left; }
 .ch-week .sw-day-date::after { content: ""; inset: 0; position: absolute; }
+.ch-ahead .ch-note[data-on-dark] { margin-top: var(--space-3); } /* wholly on the hood, not across its edge */
 .ch-week li[data-on] .sw-day-date { color: var(--text); }
 .ch-week li[data-on] { box-shadow: -10px 0 0 -8px var(--fc-color); }
 .ch-sum { display: grid; gap: var(--space-4); }
 .ch-sum dd { font-size: var(--text-xl); font-variant-numeric: tabular-nums; font-weight: 600; letter-spacing: -0.02em; margin: 2px 0 0; }
 
-.ch-bar { align-items: center; background: color-mix(in srgb, var(--surface) 82%, transparent); border-radius: 999px; bottom: var(--space-5); display: flex; left: 0; padding: 0 16px 0 10px; pointer-events: auto; position: absolute; z-index: 1; }
+.ch-bar { align-items: center; bottom: var(--space-5); display: flex; left: -3px; padding: 0; pointer-events: auto; position: absolute; z-index: 1; }
 .ch-bar button { background: none; border: 0; cursor: pointer; padding: 15px 3px; width: 30px; }
-.ch-bar-track { background: color-mix(in srgb, var(--text) 20%, transparent); border-radius: 2px; display: block; height: 3px; overflow: hidden; transition: background-color 150ms ease; }
+.ch-bar-track { background: color-mix(in srgb, var(--text) 34%, transparent); border-radius: 2px; display: block; height: 3px; overflow: hidden; transition: background-color 150ms ease; }
 @media (hover: hover) and (pointer: fine) { .ch-bar button:hover .ch-bar-track { background: color-mix(in srgb, var(--text) 45%, transparent); } }
 .ch-bar-track i { background: var(--text); display: block; height: 100%; transform: scaleX(0); transform-origin: left; }
 .ch-bar-label { color: var(--text); font: 500 12px/1 var(--font-sans); margin-left: 10px; min-width: 4.6rem; }
@@ -306,13 +334,14 @@ button.world-label:focus-visible { opacity: 1; outline: 2px solid var(--focus); 
 .simple-page .sheet { position: relative; z-index: 2; }
 
 @media (max-width: 999px) and (min-height: 521px), (max-width: 639px) {
-  /* Narrow: the same panel as a sheet, from above for the opening and from below for everything after it. */
-  .world[data-page="simple"] .world-scrim, .world[data-page="simple"] .world-scrim.is-far { inset: 0; transform: translateY(-101%); width: auto; }
-  .world[data-page="simple"] .world-scrim.is-far { transform: translateY(101%); }
-  .ch-pin, .ch[data-side="right"] .ch-pin { align-items: end; justify-content: start; padding: calc(var(--bar-h) + 12px) 0 calc(var(--nav-room) + var(--space-4) + env(safe-area-inset-bottom)); }
+  /* Narrow: the text is above the view for the opening and below it for everything after. */
+  .world[data-page="simple"] .world-room, .world[data-page="simple"] .world-room.is-far { inset: 0; transform: translateY(-101%); width: auto; }
+  .world[data-page="simple"] .world-room.is-far { transform: translateY(101%); }
+  .ch .ch-pin, .ch[data-side="right"] .ch-pin { align-items: end; justify-content: start; padding: calc(var(--bar-h) + 12px) 0 calc(var(--nav-room) + var(--space-4) + env(safe-area-inset-bottom)); }
   .ch-now > .ch-pin { align-items: start; padding-top: calc(var(--bar-h) + 34px); }
-  .ch-body { gap: var(--space-3); max-width: 36rem; }
-  .ch-bar { background: none; border-radius: 0; bottom: auto; left: 0; padding: 0; right: 0; top: env(safe-area-inset-top); transform: translateY(var(--bar-h)); transition: transform 320ms var(--ease-out); }
+  .ch-body, .ch[data-side="right"] .ch-body { gap: var(--space-3); max-width: 36rem; }
+  .ch-report .ch-note { margin-left: 0; }
+  .ch-bar { bottom: auto; left: 0; padding: 0; right: 0; top: env(safe-area-inset-top); transform: translateY(var(--bar-h)); transition: transform 320ms var(--ease-out); }
   :root[data-nav="hidden"] .ch-bar { transform: none; }
   .ch-bar button { flex: 1; padding: 10px 2px 22px; width: auto; }
   .ch-bar-label { display: none; }
@@ -360,7 +389,13 @@ button.world-label:focus-visible { opacity: 1; outline: 2px solid var(--focus); 
   :root:has(.world:is([data-status="unsupported"], [data-status="error"])) .ch[data-side="right"] .ch-pin { justify-content: start; }
   :root:has(.world:is([data-status="unsupported"], [data-status="error"])) .ch-pin { align-items: start; }
 }
+@media (min-width: 1000px) and (min-height: 521px) { .ch-place .ch-note { margin: 0; position: absolute; top: var(--caption-top); } }
 @media (min-width: 1000px) and (max-width: 1199px) {
+  :is(.ch-readings, .ch-behind) .ch-body { gap: var(--space-2); }
+  .ch-bar button { width: 24px; }
+  .ch-week .sw-day-row { gap: 8px; grid-template-columns: 5rem 28px minmax(2.4rem, 1fr) 7.6rem; }
+  .ch-week .sw-day-temps { gap: 6px; grid-template-columns: 24px minmax(0, 1fr) 24px; }
+  .ch-week .sw-day-cond > span:last-child { display: none; }
   .ch-body { max-width: 21rem; }
   .world[data-page="simple"] { --panel-w: calc(var(--space-6) + 21rem + var(--space-8)); }
 }
@@ -369,7 +404,7 @@ button.world-label:focus-visible { opacity: 1; outline: 2px solid var(--focus); 
 @media (min-width: 640px) and (max-height: 520px) {
   .world[data-page="simple"] { --panel-w: 49%; }
   :root:has(.world[data-page="simple"]) { --stage-h: 100svh; }
-  .ch-pin { padding: var(--space-3) 0 36px; }
+  .ch .ch-pin { align-items: center; padding: var(--space-3) 0 36px; }
   .ch-body { align-content: start; gap: var(--space-3); max-height: calc(var(--stage-h) - 52px); max-width: 46%; overflow-y: auto; overscroll-behavior: auto; scrollbar-width: thin; }
   .ch[data-active] .ch-body { pointer-events: auto; }
   .ch-now > .ch-pin { align-items: start; padding-top: calc(var(--bar-h) + 10px); }
@@ -388,5 +423,5 @@ button.world-label:focus-visible { opacity: 1; outline: 2px solid var(--focus); 
 }
 @media (min-width: 640px) and (max-width: 767px) and (max-height: 520px) {
   .ch-bar { bottom: 68px; }
-  .ch-pin { padding-bottom: 100px; }
+  .ch .ch-pin { padding-bottom: 100px; }
 }

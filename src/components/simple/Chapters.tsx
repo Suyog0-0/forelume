@@ -97,7 +97,7 @@ export function DeckChapter({ data }: { data: JourneyData }) {
     <Chapter id="deck" sceneOnly>
       <h2>Looking back at the airport</h2>
       <p className="ch-lead">{t?.obs == null || t.obsMs === null ? "The runway you left lies behind the right wing. It has no recent temperature to report." : `The runway you left is behind the right wing. At ${clock(t.obsMs)} it measured ${t.obs.toFixed(0)} °C.`}</p>
-      <p className="ch-lead">Scroll on, and the displays here set that against the forecast.</p>
+      <p className="ch-lead">Scroll on, and the recorder under this window sets that against the forecast.</p>
       <p className="ch-note">Land and airport are where they really are, with heights stretched 2.5 times. The flight deck is illustrative.</p>
     </Chapter>
   );
@@ -147,7 +147,7 @@ export function ReadingsChapter({ measures, comparison, unavailable, refreshing,
         <RefreshControl refreshing={refreshing} onRefresh={onRefresh} lastUpdatedAt={latestObs?.retrieved_at ?? forecastInfo.retrieved_at} error={refreshError} compact />
       </div>
       {latestObs && latestObs.age_minutes > 90 && <p className="ch-warn">The airport report is from {formatRelativeMinutes(latestObs.age_minutes)} and may not reflect conditions now.</p>}
-      <p className="ch-note">Both columns stand on one scale that starts at zero.</p>
+      <p className="ch-note">Both plates of glass stand on one scale. Their lit edge is the value.</p>
     </Chapter>
   );
 }
@@ -183,7 +183,7 @@ export function BehindChapter({ data, comparison }: { data: JourneyData; compari
         </>
       ) : <p className="ch-lead">There are no matched airport and model hours for the last day yet.</p>}
       {pct !== null && mean !== null && <p className="ch-stat"><strong>{pct}%</strong> of {count} matched hours were within 2 °C. The typical difference was {mean.toFixed(1)} °C.</p>}
-      <p className="ch-note">Each dot is one airport report. Where none arrived the line stops, and the gap is hatched. Point at the chart to read any hour.</p>
+      <p className="ch-note">Each dot is one airport report. Where none arrived the orange glass stops, and the strip below is struck through. Point at the glass to read any hour.</p>
     </Chapter>
   );
 }
@@ -241,7 +241,7 @@ export function AheadChapter({ data, weather }: { data: JourneyData; weather: Ne
         })}
       </div>
       <div className="ch-scene-only"><Segmented label="Chart shows" value={metric} options={METRICS} onChange={(v) => journey.set({ metric: v })} /></div>
-      <p className="ch-note">None of this has been measured yet. Night hours are shaded, and the light outside follows the real sun over the mountains to the north.</p>
+      <p className="ch-note">None of this has been measured yet. The strip below the glass is dark for the hours of night, and the light outside follows the real sun over the mountains to the north.</p>
     </Chapter>
   );
 }
@@ -252,7 +252,7 @@ export function WeekChapter({ count, children }: { count: number; children: (act
   return (
     <Chapter id="week">
       <h2>Upcoming days</h2>
-      <p className="ch-lead">{count ? `Open-Meteo's outlook for ${count} days.${drawn ? " Each block runs from the day's low to its high, and the line through it is the forecast hour by hour." : " Each bar runs from the day's low to its high."}` : "No daily outlook values were returned."}</p>
+      <p className="ch-lead">{count ? `Open-Meteo's outlook for ${count} days.${drawn ? " Each plate is lit from the day's low to its high, and the line through it is the forecast hour by hour." : " Each bar runs from the day's low to its high."}` : "No daily outlook values were returned."}</p>
       {children(active)}
     </Chapter>
   );

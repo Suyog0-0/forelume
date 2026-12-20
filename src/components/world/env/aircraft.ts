@@ -2,7 +2,8 @@
  * The aircraft of the Simple journey and the flight deck inside it: one model (scripts/models/aircraft.py), drawn after the
  * valley in metres about itself. The world is in kilometres, and a cabin cannot be drawn exactly beside a mountain range in one
  * depth buffer. Its camera is the valley's own, so the two always agree.
- * It carries no operator's marks. Its instruments show only what is true here: how this view is flying, where the airport is, and the airport's report.
+ * It carries no operator's marks: the dark tail and grey belly are a plain finish, not a livery. Its joints, control surfaces and paint
+ * edges are worked out in the shader from where each point is on the airframe, so they stay sharp at any distance and need no textures. Its instruments show only what is true here: how this view is flying, where the airport is, and the airport's report.
  */
 import {
   AdditiveBlending, BackSide, CanvasTexture, Color, DirectionalLight, DoubleSide, Group, LinearFilter, Matrix4, Mesh, MeshBasicMaterial, MeshPhysicalMaterial, MeshStandardMaterial, OrthographicCamera,
@@ -35,6 +36,35 @@ const FINISH: Record<string, Finish> = {
   liner: { color: "#8d8e8c", rough: 0.82, env: 0.6 }, trim: { color: "#5a5b5a", rough: 0.6, env: 0.8 }, panel: { color: "#4e5051", rough: 0.56, env: 0.8 }, shield: { color: "#232322", rough: 0.95, env: 0.4 },
   seat: { color: "#3b3936", rough: 0.9, env: 0.5 }, key: { color: "#c9c7c1", rough: 0.5 }, knob: { color: "#4c4d4d", rough: 0.4 }, lens: { color: "#0a1016", rough: 0.12 },
 };
+/** Where a point is on the airframe: `vAt` is x right, y up, z metres from the nose. Lines keep their width until they are finer than a pixel, then fade. */
+const SKIN = /* glsl */ `
+  varying vec3 vAt; uniform vec3 uTail;
+  float seam(float d, float w) { float f = max(fwidth(d), 1e-5); return (1.0 - smoothstep(w, w + f, abs(d))) * min(1.0, w * 2.2 / f); }
+  float past(float d) { return smoothstep(-0.5, 0.5, d / max(fwidth(d), 1e-5)); }`;
+const PAINT = /* glsl */ `
+  float side = abs(vAt.x), joint = 0.0;
+  if (side < 2.3) {
+    joint = max(seam(vAt.z - 1.12, 0.004), max(seam(vAt.z - 4.95, 0.004), max(seam(vAt.z - 8.5, 0.004), max(seam(vAt.z - 12.6, 0.004), seam(vAt.z - 16.9, 0.004)))));
+    joint = max(joint, max(seam(vAt.z - 21.2, 0.004), max(seam(vAt.z - 25.0, 0.004), max(seam(vAt.z - 28.9, 0.004), seam(vAt.z - 33.2, 0.004)))));
+    joint = max(joint, step(5.0, vAt.z) * max(seam(vAt.y - 5.28, 0.004), seam(vAt.y - 3.02, 0.004)));
+    // The grey belly rises a little toward the tail; the dark of the fin comes down over the body in one sweep.
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.36, 0.385, 0.41), past(2.62 + 0.0016 * pow(max(vAt.z - 20.0, 0.0), 2.4) - vAt.y));
+    diffuseColor.rgb = mix(diffuseColor.rgb, uTail, past(vAt.z - 27.1 - 0.42 * pow(max(5.9 - vAt.y, 0.0), 1.7)));
+  } else joint = max(seam(vAt.z - 11.32, 0.005), max(seam(vAt.z - 12.72, 0.005), seam(vAt.y - 1.1, 0.004) * step(11.32, vAt.z)));
+  diffuseColor.rgb *= 1.0 - 0.42 * joint;`;
+const WING = /* glsl */ `
+  float side = abs(vAt.x), lead, chord, cuts = 0.0;
+  if (vAt.z < 27.0) {
+    if (side < 6.3) { float k = (side - 1.9) / 4.4; lead = mix(11.9, 14.35, k); chord = mix(6.75, 3.95, k); } else if (side < 11.5) { float k = (side - 6.3) / 5.2; lead = mix(14.35, 17.1, k); chord = mix(3.95, 2.65, k); } else { float k = (side - 11.5) / 4.5; lead = mix(17.1, 19.45, k); chord = mix(2.65, 1.6, k); }
+    float c = (vAt.z - lead) / chord, out_ = step(side, 16.1);
+    cuts = max(seam((c - 0.15) * chord, 0.006), seam((c - 0.73) * chord, 0.007));
+    cuts = max(cuts, step(0.73, c) * max(seam(side - 6.3, 0.008), max(seam(side - 11.6, 0.008), seam(side - 15.0, 0.008))));
+    cuts = max(cuts, step(c, 0.15) * max(seam(side - 7.4, 0.006), max(seam(side - 10.3, 0.006), seam(side - 13.2, 0.006)))) * out_;
+    cuts = max(cuts, step(0.5, c) * step(c, 0.73) * seam((c - 0.60) * chord, 0.004) * 0.6 * out_);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.74, 0.755, 0.77), past(0.035 - c) * out_);
+    diffuseColor.rgb = mix(diffuseColor.rgb, uTail, past(vAt.y - 4.5));
+  } else cuts = seam(vAt.z - mix(34.6, 36.2, clamp((side - 0.3) / 5.9, 0.0, 1.0)), 0.006);
+  diffuseColor.rgb *= 1.0 - 0.45 * cuts;`;
 const CABIN = new Set(["liner", "trim", "panel", "shield", "seat", "key", "knob", "lens"]);
 
 export function createAircraft(o: { light: Light; dark: boolean; small: boolean; deck: DeckData | null; runway: { heading: number; len: number } }) {
@@ -42,7 +72,7 @@ export function createAircraft(o: { light: Light; dark: boolean; small: boolean;
   scene.add(craft); craft.add(model);
   const camera = new PerspectiveCamera(30, 1, 0.03, 4000);
   const at = new Vector3(); // in the valley's kilometres
-  const shared = { uSunAt: o.light.uSunAt, uExposure: o.light.uExposure, uGrade: o.light.uGrade, uNight: o.light.uNight, uFill: { value: new Vector3() }, uYard: { value: new Vector3() } };
+  const shared = { uSunAt: o.light.uSunAt, uExposure: o.light.uExposure, uGrade: o.light.uGrade, uHold: o.light.uHold, uNight: o.light.uNight, uFill: { value: new Vector3() }, uYard: { value: new Vector3() }, uTail: { value: new Color(FINISH.fin.color) }, uFrame: { value: new Matrix4() } };
 
   const sun = new DirectionalLight(0xffffff, Math.PI);
   sun.castShadow = true; sun.shadow.mapSize.set(o.small ? 1024 : 2048, o.small ? 1024 : 2048); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.012; sun.shadow.radius = 2.5;
@@ -70,17 +100,19 @@ export function createAircraft(o: { light: Light; dark: boolean; small: boolean;
 
   // ---- Surfaces --------------------------------------------------------------------------------
   /** The valley's own film, and light baked in Blender standing in for what the sky reaches: the open air outside, the windows inside. */
-  const finish = <T extends MeshStandardMaterial>(m: T, cabin: boolean): T => {
+  const finish = <T extends MeshStandardMaterial>(m: T, cabin: boolean, name: string): T => {
+    const marks = name === "paint" ? PAINT : name === "wing" ? WING : "";
     m.vertexColors = true;
     m.onBeforeCompile = (s) => {
       Object.assign(s.uniforms, shared);
-      s.fragmentShader = s.fragmentShader.replace("#include <common>", `#include <common>\n${SKY}\nuniform vec3 uFill, uYard;`).replace("#include <color_fragment>", "")
+      if (marks) s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vAt; uniform mat4 uFrame;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvAt = (uFrame * modelMatrix * vec4(position, 1.0)).xyz; vAt.z += 17.7;");
+      s.fragmentShader = s.fragmentShader.replace("#include <common>", `#include <common>\n${SKY}\nuniform vec3 uFill, uYard;\n${marks ? SKIN : ""}`).replace("#include <color_fragment>", marks)
         .replace("#include <aomap_fragment>", cabin
           ? "float open_ = vColor.r; float sky_ = dot(reflectedLight.indirectDiffuse, vec3(0.3, 0.5, 0.2)) / max(dot(diffuseColor.rgb, vec3(0.3, 0.5, 0.2)), 1e-3); reflectedLight.indirectDiffuse = diffuseColor.rgb * mix(reflectedLight.indirectDiffuse / max(diffuseColor.rgb, vec3(1e-3)), vec3(sky_) * vec3(1.04, 1.0, 0.95), 0.82) * (0.25 + 4.2 * pow(open_, 0.75)); reflectedLight.indirectSpecular = vec3(dot(reflectedLight.indirectSpecular, vec3(0.3, 0.5, 0.2))) * open_ * 2.2; reflectedLight.indirectDiffuse += diffuseColor.rgb * uFill * (0.35 + 0.65 * open_);"
           : "float open_ = vColor.r; reflectedLight.indirectDiffuse *= open_; reflectedLight.indirectDiffuse += diffuseColor.rgb * uYard * open_; reflectedLight.indirectSpecular *= mix(0.4, 1.0, open_);")
         .replace("#include <tonemapping_fragment>", "gl_FragColor.rgb = film(gl_FragColor.rgb);");
     };
-    m.customProgramCacheKey = () => (cabin ? "cabin" : "skin");
+    m.customProgramCacheKey = () => (cabin ? "cabin" : `skin-${marks && name}`);
     return m;
   };
   const made: Array<{ dispose(): void }> = [], ports: MeshStandardMaterial[] = [];
@@ -94,7 +126,7 @@ export function createAircraft(o: { light: Light; dark: boolean; small: boolean;
     m.shadowSide = DoubleSide;
     if (name === "port") { m.emissive.set("#ffd9a0"); m.emissiveIntensity = 0; ports.push(m); }
     if (name === "wing" || name === "metal" || name === "paint") m.side = DoubleSide;
-    return keep(finish(m, cabin));
+    return keep(finish(m, cabin, name));
   };
   // Seen from outside the panes are dark and full of sky; from the seat there is only a breath of reflection on them.
   const pane = keep(new ShaderMaterial({
@@ -193,7 +225,7 @@ export function createAircraft(o: { light: Light; dark: boolean; small: boolean;
     /** Stands the aircraft where the path has it. `up` is how far it is above the ground, in metres; `within` how far the eye is inside. */
     place(p: Place, up: number, t: number, within: number) {
       at.set(p.x, p.y, p.z); euler.set(p.pitch * RAD, -p.heading * RAD, -p.bank * RAD); inside = within;
-      craft.updateMatrixWorld();
+      craft.updateMatrixWorld(); shared.uFrame.value.copy(craft.matrixWorld).invert();
       const tuck = ramp(45, 190, up), away = tuck > 0.995;
       const swing = (k: string, axis: "x" | "z", a: number) => { const q = part[k]; if (q) { q.rotation[axis] = a * tuck; q.visible = !away; } };
       swing("gearN", "x", -1.75); swing("gearL", "z", 1.5); swing("gearR", "z", -1.5);
@@ -206,8 +238,8 @@ export function createAircraft(o: { light: Light; dark: boolean; small: boolean;
       for (const m of ports) m.emissiveIntensity = night * 1.5;
       cast.uPlaneOn.value = ready && up < 420 && within < 0.5 ? 1 - ramp(150, 420, up) : 0; cast.uPlaneSoft.value = 0.002 + Math.min(0.06, up * 0.0004);
     },
-    /** How strongly the displays light the cabin, 0 to 1. */
-    lit(v: number) { screenMat.color.setScalar(1 - 0.84 * v); glow.intensity = v * (0.10 + 0.16 * o.light.uNight.value); },
+    /** How strongly the displays light the cabin, 0 to 1. `behindText` turns them low, where words stand in front of them. */
+    lit(v: number, behindText = false) { screenMat.color.setScalar((1 - 0.25 * v) * (behindText ? 1 - 0.7 * v : 1)); glow.intensity = v * (0.04 + 0.12 * o.light.uNight.value); },
     /** Draws everything once where nobody sees it, as the valley is painted over it in the same frame: otherwise the first sight of the aircraft costs half a second. */
     rehearse(renderer: WebGLRenderer) {
       for (const q of [...outer, ...inner]) q.visible = true;

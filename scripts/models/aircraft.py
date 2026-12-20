@@ -221,8 +221,17 @@ for side in (1, -1):
     for i in range(44):
         s = 7.6+i*.533
         if abs(s-15.9) < 2.0 and i % 8 == 0: continue
-        tile(s-.115, s+.115, 4.12, 4.46, side, .006, .1)
+        tile(s-.115, s+.115, 4.12, 4.46, side, .010, .1)
+    for s in (6.02, 27.62): tile(s-.07, s+.07, 4.36, 4.60, side, .010, .06)
 ports = mesh("ports", v, f, "port", smooth=False); air.append(ports)
+v, f = [], []
+# A thin bright surround to each, which is what the eye picks up from afar.
+for side in (1, -1):
+    for i in range(44):
+        s = 7.6+i*.533
+        if abs(s-15.9) < 2.0 and i % 8 == 0: continue
+        tile(s-.145, s+.145, 4.09, 4.49, side, .005, .125)
+air.append(mesh("surrounds", v, f, "belly", smooth=False))
 v, f = [], []
 def frame_(s0, s1, z0, z1, side, w=.012):
     for a, b, c, d in ((s0, s1, z0, z0+w), (s0, s1, z1-w, z1), (s0, s0+w, z0, z1), (s1-w, s1, z0, z1)):
@@ -234,6 +243,7 @@ def frame_(s0, s1, z0, z1, side, w=.012):
 for side in (1, -1):
     for s in (5.6, 27.2): frame_(s, s+.85, 3.35, 5.2, side)
     for s in (14.6, 15.6): frame_(s, s+.55, 3.75, 4.75, side)
+for a, b in ((7.7, 9.5), (22.4, 24.2)): frame_(a, b, 2.25, 3.35, 1)
 air.append(mesh("seams", v, f, "belly", smooth=False))
 
 def cyl(a, b, r, mat, n=14, r2=None):
@@ -252,6 +262,12 @@ def slab(c, size, mat, rot=None, bevel=0.0, seg=2):
         for p in o.data.polygons: p.use_smooth = True
         m = o.modifiers.new("n", "WEIGHTED_NORMAL"); m.keep_sharp = False; apply(o)
     return o
+# What stands out from the skin: aerials, probes, the tail's exhaust
+for s, z, h, up in ((8.8, 5.82, .30, 1), (20.6, 5.82, .30, 1), (9.6, 1.68, .24, -1), (23.2, 1.69, .20, -1)):
+    air.append(loft("aerial", [[Vector((w*x, GEAR-s-d0-d, z+up*k)) for x, d in ((0, 0), (1, .10), (0, l), (-1, .10))] for k, w, d0, l in ((-.02, .022, 0, .34), (h*.6, .016, .08, .30), (h, .008, .16, .28))], "belly", smooth=False))
+for side in (1, -1):
+    for s, z in ((2.35, 2.95), (2.62, 3.25)): air.append(cyl((side*(hull_x(s, z)-.01), GEAR-s, z), (side*(hull_x(s, z)+.09), GEAR-s, z-.01), .012, "metal", 8)); air.append(cyl((side*(hull_x(s, z)+.085), GEAR-s-.03, z-.01), (side*(hull_x(s, z)+.085), GEAR-s+.16, z-.01), .010, "metal", 8, .006))
+air.append(lathe("exhaust", [(-.03, .115), (-.03, .07), (-.3, .06)], (0, GEAR-37.57, 4.65), "dark", 16))
 ny = GEAR-5.07
 gearN = [cyl((0, ny, .42), (0, ny+.12, 2.2), .075, "metal"), cyl((-.3, ny, .38), (.3, ny, .38), .045, "metal"), cyl((0, ny, .95), (0, ny+.75, 2.15), .035, "metal")] + wheel(.23, ny, .38, .38, .2) + wheel(-.23, ny, .38, .38, .2) + \
         [slab((.34, ny+.1, 1.78), (.02, 1.5, .55), "paint"), slab((-.34, ny+.1, 1.78), (.02, 1.5, .55), "paint"), cyl((.1, ny+.16, 1.35), (.1, ny+.24, 1.36), .09, "key"), cyl((-.1, ny+.16, 1.35), (-.1, ny+.24, 1.36), .09, "key")]
@@ -316,7 +332,7 @@ for r in range(12):
         if (r*7+c*5) % 4 == 0: continue
         x, a = -.36+c*.09, -.4+r*.072
         deck.append(slab(O(x, a, .043), (.034, .03, .012), "key" if (r*3+c) % 7 == 0 else "knob", ov, 0))
-# Consoles down both sides, with a side-stick and the projector that the displays stand on
+# Consoles down both sides, with a side-stick
 for side in (1, -1):
     secs = []
     for s in stations(2.06, 4.5, .17):
@@ -336,9 +352,20 @@ for side in (1, -1):
 for side in (1, -1):
     deck.append(slab((side*(hull_x(2.86, 4.145, WALL)-.02), Y(2.86), 4.135), (.03, .16, .022), "knob", bevel=.008))
     for s in stations(2.9, 4.1, .4): deck.append(slab((side*(hull_x(s, 5.10, WALL)-.012), Y(s), 5.10), (.03, .30, .03), "liner", bevel=.012))
-# The projector: a slim bar let into the console, on the right where the visitor sits
+# The recorders the weather is read on: glass profiles rise from a slot in a housing on each side console, and from a rail on
+# the hood. Where they stand, and which way they face, is departure.ts's BESIDE and BEFORE.
 PROJ = []
-for side in (1, -1): PROJ += [slab((side*1.16, Y(3.02), 3.95), (.075, .74, .05), "trim", bevel=.016), slab((side*1.16, Y(3.02), 3.977), (.016, .66, .006), "lens")]
+def recorder(c, bearing, length, parts):
+    """parts: (half depth, height) from the bottom up, lofted along a line square to the bearing."""
+    a = math.radians(bearing); out, way = Vector((math.sin(a), math.cos(a), 0)), Vector((math.cos(a), -math.sin(a), 0))
+    prof = [(d, z) for d, z in parts]+[(-d, z) for d, z in reversed(parts)]
+    return loft("recorder", [[Vector(c)+way*(length*u)+out*d*k+Vector((0, 0, z)) for d, z in prof] for u, k in ((-.5, .86), (-.488, 1), (.488, 1), (.5, .86))], "panel", smooth=False)
+for side in (1, -1):
+    c = Vector((side*1.0525, Y(3.04), 0)); b = side*102
+    PROJ += [recorder(c, b, .86, [(.085, 3.90), (.070, 4.06), (.044, 4.155), (.036, 4.172)]), recorder(c, b, .80, [(.012, 4.165), (.012, 4.1735)])]
+    c = Vector((side*.535, Y(1.935), 0)); b = side*9
+    PROJ += [recorder(c, b, 1.06, [(.060, 4.375), (.052, 4.408), (.034, 4.420)]), recorder(c, b, 1.0, [(.012, 4.41), (.012, 4.4215)])]
+for o in (PROJ[1], PROJ[3], PROJ[5], PROJ[7]): o.data.materials.clear(); o.data.materials.append(MAT["lens"])
 deck += PROJ
 
 def join(parts, name, origin=None):
