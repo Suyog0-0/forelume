@@ -288,3 +288,23 @@ export function hourIndex(g: number, hours: Array<{ ms: number }>, probeMs: numb
 }
 /** The matched past hour on show, by the same rule. */
 export const pairIndex = (g: number, pairs: Pair[], nowMs: number, probeMs: number | null) => (probeMs === null ? pairAt(g, pairs, nowMs) : nearestPair(pairs, probeMs));
+
+// ---- Ink ---------------------------------------------------------------------------------------
+// Which ink reads better on a backdrop is judged by APCA (the contrast model of the WCAG 3 draft). WCAG 2's ratio misjudges light text
+// on mid-tones: on the hills and haze of a dim valley it prefers dark ink, which looks dark on dark. APCA, like the eye, does not.
+const MARGIN = 6; // Lc by which the other ink must be better before a piece of text changes, so it does not flicker
+const DARK_Y = 0.0037, PALE_Y = 0.86; // #080c11 and #eef2f6, the two inks' text colours
+
+/** APCA lightness contrast (magnitude, Lc) of text of luminance `text` on a backdrop of luminance `back`. */
+export function apca(text: number, back: number): number {
+  const soft = (y: number) => (y < 0.022 ? y + (0.022 - y) ** 1.414 : y);
+  const t = soft(text), b = soft(back);
+  const s = b > t ? (b ** 0.56 - t ** 0.57) * 1.14 : (t ** 0.62 - b ** 0.65) * 1.14;
+  return s < 0.1 ? 0 : (s - 0.027) * 100;
+}
+
+/** "pale" or "dark": the ink that reads better on a backdrop whose darker and brighter fifths have luminance `lo` and `hi`. */
+export function inkFor(lo: number, hi: number, was?: string): "pale" | "dark" {
+  const bias = was === "pale" ? -MARGIN : was === "dark" ? MARGIN : 0;
+  return apca(PALE_Y, hi) > apca(DARK_Y, lo) + bias ? "pale" : "dark";
+}

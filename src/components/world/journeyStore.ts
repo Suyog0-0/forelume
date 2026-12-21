@@ -4,7 +4,7 @@
  * It changes on every frame of a movement, so components subscribe to a derived primitive, not to all of it.
  */
 import { useSyncExternalStore } from "react";
-import { arriving, CH, chapterStart, END, FILM, filmOf, follow, leaving, paceAt, panelAt, progressAt, ramp, stopFrom, stopNear, textAt, touchReader, wheelReader, type MeasureId } from "../../journey";
+import { arriving, CH, inkFor, chapterStart, END, FILM, filmOf, follow, leaving, paceAt, panelAt, progressAt, ramp, stopFrom, stopNear, textAt, touchReader, wheelReader, type MeasureId } from "../../journey";
 
 export type Shown = "both" | "obs" | "fc" | "diff";
 export type AheadMetric = "temperature_2m" | "precipitation_probability" | "precipitation" | "wind_speed_10m";
@@ -67,8 +67,6 @@ export function bandNow(g: number): { top: number; bottom: number } | undefined 
 const SETTLED = 0.58;
 /** How far down the view the instrument hood begins, for a seated visitor looking ahead. */
 const HOOD = 0.585;
-/** Where the foot of a wide view is dark: the airport, the runway going out, the cabin, the runway coming home. The bar lies there. */
-const DARK_FOOT = [[0.6, 1.4], [2.75, 4.44], [5.6, 15.2], [16.33, 17.72]] as const;
 /** And the far edge of the runway, beside the waiting aircraft. */
 const RUNWAY = 0.53;
 
@@ -187,7 +185,6 @@ export function trackJourney(root: HTMLElement): () => void {
   const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
   const bodies = [...root.querySelectorAll<HTMLElement>(".ch-body")];
   const fills = [...root.querySelectorAll<HTMLElement>("[data-fill]")];
-  const bar = root.querySelector(".ch-bar");
   const shown: string[] = [];
   const runwayNote = root.querySelector<HTMLElement>(".ch-report .ch-note");
   let runwayLow = false;
@@ -216,7 +213,6 @@ export function trackJourney(root: HTMLElement): () => void {
       });
       if (i === 0) settle0(body, out);
     });
-    bar?.toggleAttribute("data-on-dark", wide && DARK_FOOT.some(([from, to]) => state.g > from && state.g < to));
     // Beside the waiting aircraft the last line of the report reaches down to the runway.
     runwayNote?.toggleAttribute("data-away", runwayLow && state.g > 2.75 && state.g < 3.9);
     fills.forEach((el, i) => { el.style.transform = `scaleX(${Math.min(1, Math.max(0, (state.g - 2 * i + 0.5) / 2)).toFixed(3)})`; });
@@ -380,4 +376,60 @@ export function trackJourney(root: HTMLElement): () => void {
     reduce.removeEventListener("change", onReduce);
     journey.set({ g: 0, film: 0, veil: 0, probeMs: null });
   };
+}
+
+// ---- Ink from the picture behind it -----------------------------------------------------------
+// In the light theme each piece of text takes dark or pale ink from what is actually drawn behind it, read from the frame a few
+// times a second (`stage.ts`). Rules by theme, sun or layout could not know where a ridge, the city or the cabin lies behind a line.
+// Each ink is judged (by APCA, see `inkFor`) against the part of the backdrop that is worst for it, its darkest or brightest fifth.
+// Each element that holds text of its own is judged alone, so a heading over the sky is not darkened by the cabin far below it.
+// A chapter, the reference table and the bar are judged whole as well. Text where the two inks are a close call follows its chapter or
+// table, so neighbours on like ground agree; text plainly over a pillar, the hood or the sky takes its own.
+const WHOLE = ".ch-body, .ch-ref, .ch-bar, .ch-stage svg, .ch-stage .ch-bar-track, .ch-stage .segmented-thumb";
+const SW = 240, SH = 150;
+const holdsText = (el: Element | null) => !!el && [...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent?.trim());
+// A span within a run of text (a unit, a time) goes with the run, so it keeps a colour the run has, as a source's. A wrapper such as
+// a <strong> whose only children are spans of text is a run too.
+const PHRASE = /^(STRONG|B|EM|I|SPAN|SMALL|TIME|MARK)$/;
+const isRun = (el: Element | null) => !!el && (holdsText(el) || (PHRASE.test(el.tagName) && el.children.length > 0 && [...el.children].every(holdsText)));
+const inked = (el: Element) => el.matches(WHOLE) || (isRun(el) && !isRun(el.parentElement));
+const LINEAR = Array.from({ length: 256 }, (_, i) => (i / 255) ** 2.4); // APCA's own transfer
+let worker: Worker | null | undefined, waiting: HTMLCanvasElement | null = null;
+const dark = () => document.documentElement.dataset.theme === "dark";
+
+/**
+ * Takes the frame just drawn on `canvas` (in the same task, before the browser shows it) and, once a worker has read it, sets `data-ink`
+ * on the text over it. Reading the canvas back on the main thread would stall the frame on the GPU.
+ */
+export function inkFrom(canvas: HTMLCanvasElement) {
+  if (waiting || dark() || !canvas.width) return;
+  worker ??= typeof OffscreenCanvas === "undefined" ? null : new Worker(new URL("./inkWorker.ts", import.meta.url), { type: "module" });
+  if (!worker) return; // shortcut: browsers without OffscreenCanvas (Safari before 16.4) keep the stage-wide ink
+  const to = worker;
+  to.onmessage = (e: MessageEvent<Uint8ClampedArray>) => { const c = waiting; waiting = null; if (c && !dark()) inkOver(e.data, c); };
+  waiting = canvas;
+  createImageBitmap(canvas, { resizeWidth: SW, resizeHeight: SH, resizeQuality: "low" })
+    .then((frame) => to.postMessage(frame, [frame]))
+    .catch(() => { waiting = null; }); // a lost context or a hidden page: the ink stays as it was
+}
+
+function inkOver(px: Uint8ClampedArray, canvas: HTMLCanvasElement) {
+  const c = canvas.getBoundingClientRect(), paper = 0.87; // where the canvas is clear the light page shows
+  const ys: number[] = [];
+  for (const el of document.querySelectorAll<HTMLElement | SVGElement>(".ch-stage *")) {
+    if (!inked(el)) continue;
+    const r = el.getBoundingClientRect();
+    const x0 = Math.max(0, Math.floor(((r.left - c.left) / c.width) * SW)), x1 = Math.min(SW, Math.ceil(((r.right - c.left) / c.width) * SW));
+    const y0 = Math.max(0, Math.floor(((r.top - c.top) / c.height) * SH)), y1 = Math.min(SH, Math.ceil(((r.bottom - c.top) / c.height) * SH));
+    if (x1 <= x0 || y1 <= y0) continue;
+    ys.length = 0;
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+      const i = (y * SW + x) * 4, a = px[i + 3] / 255;
+      ys.push(a * (0.2126729 * LINEAR[px[i]] + 0.7151522 * LINEAR[px[i + 1]] + 0.072175 * LINEAR[px[i + 2]]) + (1 - a) * paper);
+    }
+    ys.sort((p, q) => p - q);
+    const lo = ys[Math.floor(ys.length * 0.2)], hi = ys[Math.floor(ys.length * 0.8)], ink = inkFor(lo, hi, el.dataset.ink);
+    if (!el.matches(WHOLE) && inkFor(lo, hi, "pale") !== inkFor(lo, hi, "dark")) delete el.dataset.ink; // a close call
+    else if (el.dataset.ink !== ink) el.dataset.ink = ink;
+  }
 }

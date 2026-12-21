@@ -22,4 +22,5 @@ Do not record secrets, connection strings, account identifiers, private raw data
 - [memory-2026-12-20-15-54-21.md](memory-2026-12-20-15-54-21.md) — Simple Weather: film-paced scroll, return flight, ATR 72-500, report marks, navigation and opening (frontend)
 - [memory-2026-12-20-18-06-42.md](memory-2026-12-20-18-06-42.md) — Platform and experience upgrade (frontend)
 - [memory-2026-12-21-03-54-38.md](memory-2026-12-21-03-54-38.md) — Buddha Air livery on the ATR and pale light-theme ink at low sun (frontend)
+- [memory-2026-12-21-08-24-02.md](memory-2026-12-21-08-24-02.md) — light-mode ink from the rendered backdrop (frontend)
 <!-- MEMORY_INDEX:END -->

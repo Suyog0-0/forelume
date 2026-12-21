@@ -27,7 +27,7 @@ import {
   WebGLRenderer,
 } from "three";
 import type { PageId } from "../../pages";
-import { advance, journey } from "./journeyStore";
+import { advance, inkFrom, journey } from "./journeyStore";
 import { disposeTree, NOISE, RAD, readPalette, type Palette } from "./kit";
 
 export interface Pose {
@@ -460,6 +460,7 @@ export function createStage(o: {
   let motion = o.motion;
   let onScreen = true;
   let raf = 0;
+  let inked = 0; // frames drawn, so the ink is read on every sixth
   let last = 0;
   let t = 0;
   let hold = 0;
@@ -527,6 +528,7 @@ export function createStage(o: {
       mistMat.uniforms.uTime.value = t;
       renderer.render(mistScene, mistCamera);
     }
+    if (env?.journey && (dt === 0 || ++inked % 6 === 0)) inkFrom(canvas); // the text over the journey takes its ink from this frame
     layoutLabels();
     return moving;
   };
