@@ -389,6 +389,10 @@ export const valley = (full: JourneyData | null, terrain: Terrain, layout: Layou
       }
       holdDay(light, p.dark || onSide.matches);
       setLight(light, sunNow);
+      // In the light theme the sky and the land are already dark while the sun is still low (below about 7°): there the text turns pale,
+      // as in the dark theme, and snow and cloud stop short of white behind it, as they do there.
+      const low = !light.hold.value && sunNow.y < 0.12;
+      if (low) light.uHold.value = 1 - light.uNight.value;
       const seated = upright ? ramp(3.3, 3.9, at) * (1 - ramp(15.1, 15.4, at)) : 0, inDay = 1 - light.uNight.value;
       // More of it where text lies over the land itself: at the terminal, whose hill is in shade all afternoon, and on a narrow screen.
       const overLand = Math.max(upright ? 1 : 0, ramp(0.35, 0.62, at) * (1 - ramp(1.5, 1.8, at)));
@@ -399,8 +403,9 @@ export const valley = (full: JourneyData | null, terrain: Terrain, layout: Layou
       light.uCabinHold.value = Math.max(light.uHold.value, held); light.uCabinDay.value = light.uExposure.value * (1 - 0.42 * held);
       // Text stands straight on the scene, so it is pale when what is behind it is dark: at night, and on a narrow screen, where it
       // lies over the runway and then over the cabin itself. On a wide one it stays within the window, against the land.
+      // In the light theme it is pale while the sun is low too (above); the dark theme's ink is pale already, and its rule stays as it was.
       // On its side a phone has no quiet place for it, so there the day itself is held back, as in the dark theme.
-      journey.set({ night: light.uNight.value > 0.5 || onSide.matches || (upright && at > 3.9 && at < 15.26) });
+      journey.set({ night: light.uNight.value > 0.5 || low || onSide.matches || (upright && at > 3.9 && at < 15.26) });
       const dark = light.uNight.value, key = light.uKey.value;
       ctx.sun.position.set(key.x, Math.max(0.55, key.y), key.z).normalize().multiplyScalar(26);
       ctx.sun.intensity = 2.0 - 1.2 * dark;

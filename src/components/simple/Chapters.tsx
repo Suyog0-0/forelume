@@ -123,7 +123,7 @@ export function DepartureChapter({ sky }: { sky: SkyData | null }) {
       <h2>Leaving Kathmandu</h2>
       <p className="ch-lead">South from runway 20, with the airport and the Himalaya behind.</p>
       {sky && <dl className="ch-facts">{onRunway(sky).map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>}
-      <p className="ch-note">An illustration in the weather the airport reported, not a live flight or a published route. The aircraft is modelled on the ATR 72-500, in plain paint.</p>
+      <p className="ch-note">An illustration in the weather the airport reported, not a live flight or a published route. The aircraft is modelled on the ATR 72-500 and painted in Buddha Air's colours; it is not a particular aircraft.</p>
     </Chapter>
   );
 }

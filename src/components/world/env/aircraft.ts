@@ -2,10 +2,11 @@
  * The aircraft of the Simple journey and the flight deck inside it: one model (scripts/models/aircraft.py), drawn after the
  * valley in metres about itself. The world is in kilometres, and a cabin cannot be drawn exactly beside a mountain range in one
  * depth buffer. Its camera is the valley's own, so the two always agree.
- * It is modelled on the ATR 72-500, the main type Buddha Air flies, and carries no operator's marks: the slate fin and grey belly are a
- * plain finish, not a livery. Its joints, doors, cabin windows, de-icing boots and paint edges are worked out in the shader from where each
- * point is on the airframe, so they stay sharp at any distance and need no textures. Its instruments show only what is true here: how this
- * view is flying, where the airport is, and the airport's report.
+ * It is modelled on the ATR 72-500, the main type Buddha Air flies, and painted in Buddha Air's colours as photographs of its ATRs show
+ * them (Wikimedia Commons, 9N-AIM at Kathmandu): an illustration, not a surveyed copy of a particular aircraft, so it carries no
+ * registration. Its joints, doors, cabin windows, de-icing boots and paint edges are worked out in the shader from where each point is on
+ * the airframe, so they stay sharp at any distance; only the title and the airline's doves are drawn once into a small texture (`drawMarks`).
+ * Its instruments show only what is true here: how this view is flying, where the airport is, and the airport's report.
  */
 import {
   AdditiveBlending, BackSide, CanvasTexture, Color, DirectionalLight, DoubleSide, Group, LinearFilter, Matrix4, Mesh, MeshBasicMaterial, MeshPhysicalMaterial, MeshStandardMaterial, OrthographicCamera,
@@ -18,6 +19,30 @@ import type { Place } from "../../../flight";
 import { SKY, type Light } from "./air";
 
 const M = 0.001, RAD = Math.PI / 180;
+/** Buddha Air's navy and gold, matched by eye to sunlit photographs. */
+const NAVY = "#1b3888", GOLD = "#dba838";
+/**
+ * The two marks paint cannot be worked out from: the title (top half, white) and the logo (bottom left quarter: two doves flying left,
+ * a gold one behind a pale one, after the airline's emblem). Each sits inside its cell with a margin, so smaller mipmaps do not run into the next.
+ */
+function drawMarks() {
+  const c = document.createElement("canvas"); c.width = 1024; c.height = 512;
+  const g = c.getContext("2d")!;
+  g.fillStyle = "#fff"; g.textAlign = "center"; g.textBaseline = "middle";
+  g.font = 'italic 700 150px "Helvetica Neue", Helvetica, Arial, sans-serif';
+  const w = g.measureText("Buddha Air").width;
+  g.save(); g.translate(512, 128); g.scale(Math.min(1, 940 / w), 1); g.fillText("Buddha Air", 0, 8); g.restore();
+  // A dove flying left, in a box about 1.3 wide and 1 high: beak, head, the raised wing as a crescent, back to the tail, belly back to the chest.
+  const dove = (x: number, y: number, k: number, fill: string) => {
+    g.save(); g.translate(x, y); g.scale(k, k); g.fillStyle = fill; g.beginPath();
+    g.moveTo(0, 0.52); g.quadraticCurveTo(0.07, 0.39, 0.17, 0.40); g.quadraticCurveTo(0.27, 0.41, 0.31, 0.49);
+    g.quadraticCurveTo(0.30, 0.16, 0.56, 0); g.quadraticCurveTo(0.44, 0.30, 0.64, 0.55);
+    g.quadraticCurveTo(0.95, 0.72, 1.28, 0.80); g.quadraticCurveTo(0.98, 1.0, 0.58, 0.95);
+    g.quadraticCurveTo(0.22, 0.90, 0.12, 0.62); g.quadraticCurveTo(0.07, 0.56, 0, 0.52); g.fill(); g.restore();
+  };
+  dove(12, 338, 118, GOLD); dove(62, 322, 128, "#eceae4");
+  return c;
+}
 
 let modelCache: Promise<Group> | null = null;
 /** The model itself once it has come, so a scene rebuilt for new data or colours has its aircraft in the same frame. */
@@ -57,8 +82,8 @@ const FINISH: Record<string, Finish> = {
  * So the whole airframe is one material and one draw per moving part.
  */
 const TONES: ReadonlyArray<readonly [name: string, color: string, rough: number, metal: number, coat: number]> = [
-  ["body", "#d2d4d6", 0.40, 0, 0.85], ["nacelle", "#d2d4d6", 0.42, 0, 0.85], ["wing", "#b4b8bc", 0.46, 0, 0.5], ["stab", "#cdd0d3", 0.44, 0, 0.6], ["fin", "#34465c", 0.4, 0, 0.85], ["grey", "#7f848a", 0.46, 0, 0.6], ["white", "#d2d4d6", 0.42, 0, 0.7],
-  ["steel", "#b4b8bb", 0.42, 0.15, 0.2], ["chrome", "#d4d6d8", 0.14, 1, 0], ["dark", "#131417", 0.6, 0, 0], ["rubber", "#17171a", 0.88, 0, 0], ["blade", "#1e2022", 0.55, 0, 0.12], ["spinner", "#34465c", 0.36, 0, 0.8], ["hot", "#8f8278", 0.5, 0.55, 0], ["boot", "#101114", 0.62, 0, 0.1], ["lamp", "#e8eef2", 0.06, 0.3, 1], ["beacon", "#a51410", 0.15, 0, 1],
+  ["body", "#d2d4d6", 0.40, 0, 0.85], ["nacelle", NAVY, 0.40, 0, 0.85], ["wing", "#b4b8bc", 0.46, 0, 0.5], ["stab", "#cdd0d3", 0.44, 0, 0.6], ["fin", NAVY, 0.4, 0, 0.85], ["grey", NAVY, 0.44, 0, 0.7], ["white", "#d2d4d6", 0.42, 0, 0.7],
+  ["steel", "#b4b8bb", 0.42, 0.15, 0.2], ["chrome", "#d4d6d8", 0.14, 1, 0], ["dark", "#131417", 0.6, 0, 0], ["rubber", "#17171a", 0.88, 0, 0], ["blade", "#1e2022", 0.55, 0, 0.12], ["spinner", NAVY, 0.36, 0, 0.8], ["hot", "#8f8278", 0.5, 0.55, 0], ["boot", "#101114", 0.62, 0, 0.1], ["lamp", "#e8eef2", 0.06, 0.3, 1], ["beacon", "#a51410", 0.15, 0, 1],
 ];
 const num = (v: number) => v.toFixed(4), rgb = (hex: string) => { const c = new Color(hex); return `${num(c.r)}, ${num(c.g)}, ${num(c.b)}`; };
 /** Lines keep their width until they are finer than a pixel (`f`), then fade. Pixel sizes are taken once, before any branch. */
@@ -69,21 +94,37 @@ const LINES = /* glsl */ `
   float seam(float d, float w, float f) { return (1.0 - smoothstep(w, w + f, abs(d))) * min(1.0, w * 2.2 / f); }
   float past(float d, float f) { return smoothstep(-0.5, 0.5, d / f); }
   float box(vec2 p, vec2 at, vec2 half_, float r) { vec2 q = abs(p - at) - half_ + r; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
-  float hash_(float n) { return fract(sin(n * 12.9898 + 4.1) * 43758.5453); }`;
+  float hash_(float n) { return fract(sin(n * 12.9898 + 4.1) * 43758.5453); }
+  uniform sampler2D uMarks; const vec3 GOLD = vec3(${rgb(GOLD)}); const vec4 TITLE = vec4(0.0, 0.5, 1.0, 0.5), BIRD = vec4(0.0, 0.0, 0.25, 0.5);
+  // A cell of drawMarks() laid over the box of 'size' metres centred 'at' on the side (z, y); premultiplied. 'flip' runs it nose-wards.
+  // Its gradients come from before any branch, as the tones are.
+  vec4 decal(vec2 q, vec2 gx, vec2 gy, vec2 at, vec2 size, vec4 cell, bool flip) {
+    vec2 uv = (q - at) / size + 0.5, s = cell.zw / size; if (flip) { uv.x = 1.0 - uv.x; s.x = -s.x; }
+    vec2 in_ = step(0.0, uv) * step(uv, vec2(1.0));
+    return textureGrad(uMarks, cell.xy + clamp(uv, 0.0, 1.0) * cell.zw, gx * s, gy * s) * in_.x * in_.y;
+  }`;
 const rings = (at: readonly number[]) => at.map((z) => `joint = max(joint, seam(p.z - ${num(z)}, 0.0034, px.z));`).join(" ");
 /** p is x right, y up, z metres from the nose. */
 const SKIN = /* glsl */ `
   int tone = int(vColor.g * 16.0 + 0.5); vec3 p = vAt, px = max(fwidth(vAt), vec3(1e-5)), ray = normalize(vRay);
   float rough_ = TONE[tone].w, metal_ = GLOSS[tone].x, coat_ = GLOSS[tone].y, side = abs(p.x), joint = 0.0, pq = max(px.y, px.z); vec3 tint = TONE[tone].rgb;
+  vec3 dx_ = dFdx(vAt), dy_ = dFdy(vAt), face = normalize(cross(dx_, dy_)); vec4 mark = vec4(0.0); // face: which way this bit of skin looks
+  vec2 gx = dx_.zy, gy = dy_.zy;
   if (tone == 0) {
     vec2 q = p.zy;
     // Panels are never all quite the same white.
     tint *= 1.0 - 0.022 * hash_(floor(p.z / 2.4) + 7.0 * step(3.02, p.y) + 17.0 * step(1.62, p.y));
     ${rings([1.0, 3.34, 7.72, 10.2, 14.4, 17.2, 19.55, 22.3, 24.5])}
     joint = max(joint, step(3.34, p.z) * max(seam(p.y - 3.02, 0.0025, px.y), seam(p.y - 1.62, 0.0025, px.y)));
-    // A grey belly that rises with the tail, under one slate line
-    float belly = 1.20 + 1.78 * pow(clamp((p.z - 16.5) / 10.2, 0.0, 1.0), 1.7);
-    tint = mix(tint, TONE[4].rgb, past(belly + 0.055 - p.y, px.y)); tint = mix(tint, TONE[5].rgb, past(belly - p.y, px.y));
+    // Buddha Air: a white nose and roof; navy from the belly to below the windows, rising aft over the tail cone, edged in gold; behind the
+    // flight deck a navy wave, its front a gold crescent under the curl; the title in white on the navy, aft of the wing, read from either side.
+    float edge = 1.98 + 1.6 * pow(clamp((p.z - 14.5) / 10.5, 0.0, 1.0), 1.5);
+    float bite = length(q - vec2(5.45, 1.62)) - 0.72, crest = edge + 0.95 * exp(-pow((p.z - 6.15) / 0.8, 2.0));
+    float navy = max(max(past(edge - p.y, px.y) * past(p.z - 6.3, px.z), past(crest - p.y, px.y) * past(p.z - 4.9, px.z)), past(-bite, pq));
+    float crescent = max(bite, -(length(q - vec2(5.68, 1.70)) - 0.60));
+    float gold = max(past(crest + 0.085 - p.y, px.y) * past(p.y - crest, px.y) * past(p.z - 6.15, px.z), past(-crescent, pq));
+    tint = mix(mix(tint, TONE[4].rgb, navy), GOLD, gold);
+    mark = decal(q, gx, gy, vec2(17.0, 1.60), vec2(3.4, 0.85), TITLE, p.x > 0.0) * step(0.35, abs(face.x));
     // Doors: left, cargo behind the flight deck and passengers at the back; right, service; an exit on either side
     float door = box(q, vec2(6.60, 2.215), vec2(0.265, 0.46), 0.09), grip = box(q, vec2(6.60, 2.60), vec2(0.05, 0.012), 0.01);
     if (p.x < 0.0) { door = min(door, min(box(q, vec2(4.75, 1.97), vec2(0.64, 0.77), 0.10), box(q, vec2(20.36, 2.10), vec2(0.375, 0.86), 0.14))); grip = min(grip, min(box(q, vec2(5.22, 1.90), vec2(0.075, 0.022), 0.02), box(q, vec2(20.12, 2.02), vec2(0.022, 0.085), 0.02))); }
@@ -112,6 +153,8 @@ const SKIN = /* glsl */ `
     tint *= 1.0 - 0.85 * slots;
     // Soot behind the jet pipe
     tint *= 1.0 - 0.45 * smoothstep(0.02, 0.2, out_) * smoothstep(12.5, 13.0, p.z) * (1.0 - smoothstep(13.2, 14.9, p.z)) * exp(-pow((p.y - 3.0) / 0.17, 2.0));
+    // The doves on either side of each engine, flying forwards
+    mark = decal(q, gx, gy, vec2(10.35, 3.12), vec2(0.55, 0.55), BIRD, false) * step(0.6, abs(face.x));
   } else if (tone == 2) {
     float k = max(side - 4.65, 0.0) / 8.875, chord = 2.57 - 0.96 * k, c = (p.z - 10.98 - 0.60 * k) / chord, up = step(3.47 + max(side - 4.65, 0.0) * 0.0437 - c * 0.085, p.y);
     joint = max(0.8 * seam((c - 0.155) * chord, 0.0028, px.z), step(0.155, c) * step(c, 0.60) * max(seam(mod(side + 0.6, 1.9) - 0.95, 0.0025, px.x), 0.7 * seam((c - 0.60) * chord, 0.0025, px.z)));
@@ -130,6 +173,7 @@ const SKIN = /* glsl */ `
     float k = (p.y - 3.2) / 4.15, chord = 4.05 - 2.02 * k, c = (p.z - 21.9 - 3.0 * k) / chord;
     joint = max(0.8 * seam((c - 0.13) * chord, 0.003, px.z) * step(4.9, p.y), step(0.13, c) * step(c, 0.68) * max(seam(p.y - 4.75, 0.003, px.y), seam(p.y - 6.0, 0.003, px.y)));
     joint = max(joint, seam(box(vec2(p.y, c), vec2(4.35, 0.93), vec2(0.62, 0.05), 0.01) * chord, 0.003, pq));
+    mark = decal(p.zy, gx, gy, vec2(24.75, 5.05), vec2(1.8, 1.8), BIRD, false) * step(0.5, abs(face.x)); // the doves, large, on the fin
     float boot = past((0.048 - c) * chord, px.z) * past(p.y - 5.12, px.y);
     tint = mix(tint, TONE[14].rgb, boot); rough_ = mix(rough_, TONE[14].w, boot); coat_ = mix(coat_, 0.1, boot); joint *= 1.0 - boot;
   } else if (tone == 5) {
@@ -139,6 +183,7 @@ const SKIN = /* glsl */ `
     float well = min(box(vec2(side, p.z), vec2(0.86, 12.5), vec2(0.62, 0.50), 0.1), 9.0); well = p.y < 0.86 ? well : box(p.zy, vec2(12.34, 1.0), vec2(0.24, 0.19), 0.08);
     tint *= 1.0 - 0.95 * uGear * past(-well, pq) * step(0.35, side);
   }
+  tint = tint * (1.0 - mark.a) + mark.rgb;
   diffuseColor.rgb = tint * (1.0 - 0.5 * min(joint, 1.6));`;
 /**
  * A propeller at speed: what a short exposure sees of six blades. The share of each point they cover follows from their width and the radius;
@@ -200,6 +245,7 @@ export function createAircraft(o: { light: Light; dark: boolean; small: boolean;
     m.vertexColors = true;
     m.onBeforeCompile = (s) => {
       Object.assign(s.uniforms, shared);
+      if (marks) s.uniforms.uMarks = { value: livery };
       if (marks) s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vAt, vRay; uniform mat4 uFrame;").replace("#include <begin_vertex>", `#include <begin_vertex>\nvAt = (uFrame * modelMatrix * vec4(position, 1.0)).xyz; vRay = vAt - (uFrame * vec4(cameraPosition, 1.0)).xyz; vAt.z += ${GEAR.toFixed(1)};`);
       s.fragmentShader = s.fragmentShader.replace("#include <common>", `#include <common>\n${SKY}\nuniform vec3 uFill, uYard;\n${marks ? LINES : ""}`).replace("#include <color_fragment>", marks)
         .replace("#include <aomap_fragment>", cabin
@@ -215,6 +261,7 @@ export function createAircraft(o: { light: Light; dark: boolean; small: boolean;
   };
   const made: Array<{ dispose(): void }> = [];
   const keep = <T extends { dispose(): void }>(t: T) => { made.push(t); return t; };
+  const livery = keep(new CanvasTexture(drawMarks())); livery.colorSpace = SRGBColorSpace; livery.premultiplyAlpha = true; livery.anisotropy = 4;
   const surface = (name: string) => {
     const f = FINISH[name] ?? FINISH.dark, cabin = CABIN.has(name), color = new Color(f.color);
     // The light theme has a light cabin, the dark one a dark one, like two delivery options of the same aircraft.

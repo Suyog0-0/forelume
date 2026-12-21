@@ -10,7 +10,8 @@ Measured from ATR's figures: 27.17 m long, 27.05 m span, 7.65 m high, propellers
 4.10 m, wheelbase 10.77 m, wing 61 m2. The rest (sections, nacelles, the belly fairing, where the doors are) is drawn by eye.
 The windows are cut through one shell, so what is glass outside is the same glass from the seat. Light from the sky through
 those windows is baked into the cabin's vertex colours. The airframe carries its ambient occlusion in red and which finish a face
-has in green (TONES, the same order as in aircraft.ts), so all of it is one material. There are no textures.
+has in green (TONES, the same order as in aircraft.ts), so all of it is one material. There are no textures in the model: the
+Buddha Air livery (navy, gold, the title and the doves) is painted at run time by aircraft.ts, so it needs no new export here.
 Axes: nose +Y, right +X, up +Z, the ground at 0 under the wheels, midway between the main ones.
 Every part that moves is its own node and turns about its own X axis.
 """
@@ -33,9 +34,9 @@ MAT = {n: material(n, *a) for n, a in {
     "liner": ((0.30, 0.315, 0.33), 0.8), "trim": ((0.10, 0.108, 0.118), 0.7), "panel": ((0.075, 0.083, 0.095), 0.62), "shield": ((0.022, 0.023, 0.026), 0.92),
     "seat": ((0.045, 0.055, 0.075), 0.95), "screen": ((0.004, 0.005, 0.007), 0.16), "key": ((0.55, 0.57, 0.58), 0.5), "knob": ((0.15, 0.16, 0.17), 0.4), "lens": ((0.02, 0.03, 0.04), 0.1),
 }.items()}
-# Outside. The colours here are only for the previews; what is seen is TONES in aircraft.ts, in this order.
-TONES = {"body": ((.80, .81, .82), .32), "nacelle": ((.80, .81, .82), .32), "wing": ((.55, .57, .59), .4), "stab": ((.70, .71, .72), .35), "fin": ((.06, .09, .14), .35), "grey": ((.42, .44, .47), .4), "white": ((.80, .81, .82), .32),
-         "steel": ((.5, .52, .54), .4, .2), "chrome": ((.75, .76, .78), .2, 1), "dark": ((.03, .032, .036), .6), "rubber": ((.018, .018, .02), .85), "blade": ((.04, .042, .046), .4), "spinner": ((.06, .09, .14), .35), "hot": ((.22, .19, .17), .45, .9), "boot": ((.012, .012, .014), .6), "lamp": ((.8, .85, .9), .08), "beacon": ((.5, .02, .02), .2)}
+# Outside. The colours here are only for the previews (navy for Buddha Air's engines, fin, fairings and spinners); what is seen is TONES in aircraft.ts, in this order.
+TONES = {"body": ((.80, .81, .82), .32), "nacelle": ((.011, .039, .246), .32), "wing": ((.55, .57, .59), .4), "stab": ((.70, .71, .72), .35), "fin": ((.011, .039, .246), .35), "grey": ((.011, .039, .246), .4), "white": ((.80, .81, .82), .32),
+         "steel": ((.5, .52, .54), .4, .2), "chrome": ((.75, .76, .78), .2, 1), "dark": ((.03, .032, .036), .6), "rubber": ((.018, .018, .02), .85), "blade": ((.04, .042, .046), .4), "spinner": ((.011, .039, .246), .35), "hot": ((.22, .19, .17), .45, .9), "boot": ((.012, .012, .014), .6), "lamp": ((.8, .85, .9), .08), "beacon": ((.5, .02, .02), .2)}
 MAT |= {f"t_{n}": material(f"t_{n}", *a) for n, a in TONES.items()}
 
 # ---- The body, as a function -------------------------------------------------------------------
